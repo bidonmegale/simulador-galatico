@@ -54,7 +54,7 @@ Rastro incandescente, clarão, pluma, fragmentos e onda de choque aparecem tamb�
 
 ## Ambiente e terraformação
 
-Nos mundos rochosos e gelados, o laboratório permite adicionar água, ajustar pressão, efeito estufa e albedo e lançar meteoros. Água acrescenta massa e calor sensível, com limite de 1% da massa inicial. Os estados de gelo/líquido/vapor, temperatura e pressão alimentam o jogo. Dez por cento da energia de impacto aquece a camada térmica global. A estimativa de cratera é de ordem de grandeza; impactos globais podem ficar fora dela.
+Nos mundos rochosos e gelados, o laboratório permite adicionar água, ajustar pressão, efeito estufa e albedo e lançar meteoros. Água acrescenta massa e calor sensível, com limite de 1% da massa inicial. Na Terra, a inundação visual considera os oceanos originais e avança sobre a fração continental restante; cobertura líquida de 100% encobre todos os continentes, inclusive na alternativa sem WebGL. O relevo de inundação é ilustrativo, sem altimetria real. A iluminação permanece integral e sem sombras. Os estados de gelo/líquido/vapor, temperatura e pressão alimentam o jogo. Dez por cento da energia de impacto aquece a camada térmica global. A estimativa de cratera é de ordem de grandeza; impactos globais podem ficar fora dela.
 
 Júpiter, Saturno, Urano e Netuno usam atmosferas próprias. Explore camadas de **1 a 100 bar**, com temperatura, densidade e escala de altura. Ajuste fluxo interno, albedo e profundidade óptica; o gráfico e o equilíbrio referem-se a 1 bar. A consulta de pressão não comprime o planeta. Não há deposição de água superficial nem crateras sólidas nesses mundos.
 
@@ -264,3 +264,5 @@ A [prévia esquemática da bancada](previews/laboratorio-bancada.svg) documenta 
 Exoplanetas usam paletas ilustrativas variadas e estáveis por nome: gigantes gasosos sem a Grande Mancha de Júpiter e rochosos com tons minerais distintos. A variação também vale sem WebGL; todos permanecem iluminados, sem sombras.
 
 No modo de sistema, estrelas usam cores da classe espectral do catálogo e tamanhos visuais escalados pelo raio físico (escala comprimida para facilitar a navegação). A seleção mostra a classe espectral e uma família aproximada pelo raio. Planetas continuam iluminados sem sombras.
+
+A textura do terreno mantém amostragem estável também na borda do globo: o shader evita derivadas de textura inválidas junto ao espaço transparente, impedindo cintilação entre quadros iguais. A correção preserva a iluminação integral, sem sombras.

@@ -82,6 +82,7 @@ for(let i=0;i<3;i++){
 for(const name of ['Terra','Júpiter','Saturno','Vênus','Titan','Lua']){
  const body=env.window.ORBITA_INITIAL.bodies.find(b=>b.name===name);
  capture('tempo-0-'+name,body,{now:0});capture('tempo-60-'+name,body,{now:60000});
+ if(name==='Lua')capture('tempo-repetido-Lua',body,{now:0});
 }
 // Earth weather must keep coherent formations after hours of real time.
 for(const seconds of [0,600,3600,14400]){
@@ -100,6 +101,13 @@ for(const seconds of stormTimes){
  const body=env.window.ORBITA_INITIAL.bodies.find(b=>b.name==='Júpiter');
  capture('mancha-'+seconds,body,{...R.homeView(body,0),now:seconds*1000});
 }
+// A fully flooded Earth must hide every continent in the actual GLSL output.
+for(const yaw of [0,1.5,3]){
+ const body=JSON.parse(JSON.stringify(env.window.ORBITA_INITIAL.bodies.find(b=>b.name==='Terra')));
+ body.environment.water_liters+=4*Math.PI*(body.radius*1000)**2*3800*1000;
+ body.environment.dry_pressure_bar=0;body.environment.temperature_k=288.15;
+ capture('Terra-inundada-'+yaw,body,{yaw,light:null});
+}
 const directory=path.resolve(process.argv[3]||'/tmp/orbita-gpu');
 if(process.argv[2]==='prepare'){
  fs.mkdirSync(directory,{recursive:true});
@@ -114,6 +122,15 @@ if(process.argv[2]==='prepare'){
   const pixels=Buffer.from(frame.pixels,'base64');let visible=0;for(let i=3;i<pixels.length;i+=4)if(pixels[i]>100)visible++;
   assert(visible>frame.size**2*.03,frame.name+' empty render');images.set(frame.name,{pixels,size:frame.size});
   fs.writeFileSync(path.join(destination,frame.name+'.png'),pngImage(frame.size,frame.size,pixels));
+ }
+ for(const yaw of [0,1.5,3]){
+  const {pixels,size}=images.get('Terra-inundada-'+yaw);let checked=0;
+  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+   const qx=(x+.5)/size*2-1,qy=(y+.5)/size*2-1;
+   if(qx*qx+qy*qy>.5)continue;
+   const i=(y*size+x)*4;assert(pixels[i+2]>pixels[i+1]+10&&pixels[i+1]>pixels[i]+10,'Flooded GLSL Earth must hide continental colors');checked++;
+  }
+  assert(checked>100);
  }
  for(const [a,b] of [['Phobos','Deimos'],['Lua','Mercúrio'],['Io','Europa'],['Europa','Titan'],['Urano','Netuno'],['Terra','Terra-sem-Sol'],['Titan','Titan-sem-atmosfera'],['Vênus','Vênus-sem-atmosfera'],['impacto-rock','impacto-water'],['impacto-gas','impacto-vacuum']]){
   const x=images.get(a),y=images.get(b);let difference=0;
@@ -135,7 +152,7 @@ if(process.argv[2]==='prepare'){
  }
  for(const name of ['Terra','Júpiter','Saturno','Vênus','Titan','Lua']){
   const a=images.get('tempo-0-'+name),b=images.get('tempo-60-'+name);
-  if(name==='Lua')assert.deepEqual(a.pixels,b.pixels,'Weather must not move solid terrain.');
+  if(name==='Lua'){assert.deepEqual(a.pixels,b.pixels,'Weather must not move solid terrain.');assert.deepEqual(a.pixels,images.get('tempo-repetido-Lua').pixels,'Identical frames must keep stable terrain, including the limb.');}
   else {let changed=0;for(let i=0;i<a.pixels.length;i+=4)if(Math.abs(a.pixels[i]-b.pixels[i])>2)changed++;assert(changed>100,name+' clouds must move while the globe is stationary.');}
  }
  for(const name of ['Júpiter','Saturno']){

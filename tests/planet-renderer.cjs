@@ -133,3 +133,30 @@ const distant=navigation.bodyVisualRadius(earthBody,{scale:10000}),near=navigati
 assert(near>400&&near>distant*5,'Exploration must permit a screen-filling planet beyond the old 65px cap.');
 navigation.zoom(1e-9);assert(navigation.targetDistance>=6371/navigation.AU&&navigation.targetDistance<.0001,'Close zoom respects the focused physical radius.');
 console.log('Weather and close exploration OK: independent animation, comparison, reduced motion, projected size and camera bounds.');
+
+// Reproduce the Earth reservoir ceiling through the real intervention and draw path.
+{
+ const Lab=env.window.OrbitaLab,earth=JSON.parse(JSON.stringify(env.window.ORBITA_INITIAL.bodies.find(b=>b.name==='Terra')));
+ const state={time:0,bodies:[earth]},area=4*Math.PI*(earth.radius*1000)**2;
+ const waterUniform=()=>{calls.length=0;renderer.draw(target,earth,0,0,80,{time:0});return calls.find(c=>c[0]==='uniform1f'&&c[1]==='uLabWater')[2];};
+ assert(waterUniform()<.001,'Original Earth keeps its geographic continents');
+ const baseline=Lab.analyse(earth,state).coverage;
+ Lab.apply(state,{target:earth.id,action:'water',liters:area*3800*1000*(1-baseline)*.5,water_temperature_c:20});
+ const partial=waterUniform();assert(partial>.45&&partial<.55,'Added water fills the remaining dry fraction');
+ Lab.apply(state,{target:earth.id,action:'water',liters:area*3800*1000,water_temperature_c:20});
+ assert.equal(Lab.analyse(earth,state).coverage,1);assert.equal(waterUniform(),1,'Continents can all flood');
+ assert.equal(renderer.impactMaterial(earth,[1,0,0]),'water');
+ earth.environment.temperature_k=700;assert.equal(waterUniform(),0,'Vapor must not paint a liquid ocean');
+ earth.environment.temperature_k=250;assert.equal(waterUniform(),0,'Frozen water must not paint a liquid ocean');
+ earth.environment.temperature_k=288.15;earth.environment.dry_pressure_bar=0;
+ let pixels;
+ const software={window:{OrbitaLab:Lab},document:{createElement:()=>({addEventListener(){},getContext:()=>({createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),putImageData(image){pixels=image.data;}})})}};
+ vm.createContext(software);vm.runInContext(fs.readFileSync('static/planet-renderer.js','utf8'),software);
+ const reserve=new software.window.OrbitaPlanetRenderer();reserve.surfaceMap=()=>({pixels:{width:1,height:1,data:new Uint8ClampedArray([120,160,60,255])}});
+ for(const yaw of [0,1.5,3]){
+  assert(reserve.draw(target,earth,0,0,32,{time:0,yaw}));let visible=0;
+  for(let i=0;i<pixels.length;i+=4)if(pixels[i+3]===255){visible++;assert(pixels[i+2]>pixels[i+1]+20&&pixels[i+1]>pixels[i]+20,'Flooded Canvas globe must hide all land colors');}
+  assert(visible>100);
+ }
+ console.log('Earth flood OK: original continents, progressive inundation, full ocean, water impacts and phase changes.');
+}

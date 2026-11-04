@@ -136,8 +136,10 @@ vec4 planet(vec2 q){
   if(uType==3.||uType==4.||uType==7.||uType==8.){float compression,clearing;mapped=weatherCoordinate(shockCloudCoordinate(b,compression,clearing));}
   vec2 mapUV=vec2(atan(mapped.y,mapped.x)/(2.*PI)+.5,asin(clamp(mapped.z,-1.,1.))/PI+.5);
   /* Wrapped longitude has a derivative discontinuity; keep its mip sample
-     local so the seam never becomes a dashed, blurred stripe. */
-  color=texture2D(uSurface,mapUV,abs(mapUV.x-.5)>.49?-12.:0.).rgb;
+     local so the seam never becomes a dashed, blurred stripe. At the limb,
+     neighboring lanes may have returned as space: implicit mip derivatives
+     are undefined there, so sample the base level inside that pixel band. */
+  color=texture2D(uSurface,mapUV,(abs(mapUV.x-.5)>.49||r2>1.-8.*uPixelSize)?-12.:0.).rgb;
   if(uSurfaceStyle<-.5)color=mix(color,uTint*(.55+dot(color,vec3(.2126,.7152,.0722))*.6),.28);
   if(uType!=3.&&uType!=4.&&uType!=6.&&uType!=7.&&uType!=8.&&uType!=14.){
    float resolved=1.-smoothstep(.003,.012,uPixelSize);
@@ -369,7 +371,7 @@ vec4 planet(vec2 q){
  }
  // Environmental overlays remain dynamic after the cached albedo.
  float terrain=fbm(b*5.2);
- if(uLabWater>.0001){float flood=1.0-smoothstep(uLabWater-.02,uLabWater+.04,terrain);color=mix(color,vec3(.025,.18,.38),flood*.9);landMask*=1.-flood*.9;}
+ if(uLabWater>.0001){float flood=1.0-smoothstep(uLabWater-.02,uLabWater+.04,terrain);flood=mix(flood,1.0,step(.9999,uLabWater));color=mix(color,vec3(.025,.18,.38),flood);landMask*=1.-flood;}
  if(uLabIce>.0001){float freeze=uType==1.0?(1.0-landMask)*min(1.0,uLabIce/.69):1.0-smoothstep(uLabIce-.03,uLabIce+.04,terrain);color=mix(color,vec3(.79,.89,.94),freeze*.95);}
  // Ecosystem color changes use fixed geography, so recovery never moves continents.
  if(uType!=3.0&&uType!=4.0&&uType!=6.0&&uType!=7.0&&uType!=8.0){
@@ -661,6 +663,13 @@ function ejectaPosition(effect,age,index){
 function projectImpactPoint(body,position,spinTime,m){const world=surfaceToWorld(body,position,spinTime);return [0,1,2].map(k=>dot3(world,m.slice(k*3,k*3+3)));}
 function isVisiblePoint(q){const r2=q[0]*q[0]+q[1]*q[1];return r2>=1?q[2]>-2:q[2]>=Math.sqrt(Math.max(0,1-r2))-.003;}
 
+// Cached geography already includes the initial oceans. Flood only the remaining
+// dry fraction, so full liquid coverage can still submerge every continent.
+function surfaceFlood(body,metrics){
+ const area=4*Math.PI*(body.radius*1000)**2;
+ const baseline=Math.min(1,(body.environment?.base_water_liters||0)/1000/(area*3800));
+ return Math.max(0,Math.min(1,(metrics.coverage-baseline)/Math.max(1e-9,1-baseline)));
+}
 function civilizationAppearance(body){
  const e=body.environment,c=e?.civilization;
  if(!c)return {vegetation:body.name==='Terra'?1:0,cities:0,dust:0,damage:0};
@@ -871,6 +880,8 @@ class PlanetRenderer{
    const denseHaze=p.type===6||p.type===14,pressure=body.environment?.dry_pressure_bar??(p.pressure??92),air=1-Math.exp(-pressure/.05);
    const rock=denseHaze&&air<.999?this.surfaceMap({name:'Mercúrio',kind:'planet'})?.pixels:null;
    const weatherTime=this.weatherTime(body,options);
+   const metrics=body.environment&&window.OrbitaLab?.analyse(body,{time:options.time||0,bodies:[]});
+   const water=metrics?.supported&&!metrics.pending?surfaceFlood(body,metrics):0;
    const generic=!profiles[surfaceAliases[body.name]||body.name],seedX=p.seed*.17,seedZ=p.seed*.31,cx=Math.cos(seedX),sx=Math.sin(seedX),czSeed=Math.cos(seedZ),szSeed=Math.sin(seedZ);
    const tint=[1,3,5].map(i=>parseInt((p.tint||body.color||'#aaaaaa').slice(i,i+2),16)/255);
    for(let row=0;row<size;row++)for(let col=0;col<size;col++){
@@ -894,6 +905,11 @@ class PlanetRenderer{
       if(fixedStorm>0)value=value*(1-fixedStorm)+sampleSurface(longitude/(2*Math.PI)+.5,v,c)*fixedStorm;
       data[at+c]=value;
      }data[at+3]=255;
+     if(water>0){
+      const terrain=cloudNoise(bx*5.2,by*5.2,tz*5.2),t=Math.max(0,Math.min(1,(terrain-(water-.02))/.06));
+      const flood=water>=.9999?1:1-t*t*(3-2*t);
+      for(let c=0;c<3;c++)data[at+c]=data[at+c]*(1-flood)+[.025,.18,.38][c]*255*flood;
+     }
      if(p.type===1){
       const lon=longitude+wind,px=Math.cos(lon)*Math.cos(latitude),py=Math.sin(lon)*Math.cos(latitude);
       const broad=cloudNoise(px*4+4,py*4+1,tz*4+7);
@@ -957,6 +973,7 @@ class PlanetRenderer{
  hasActiveEffects(id){return this.activeImpacts(id).length>0;}
  impactMaterial(body,point){
   if(body.environment?.model==='giant'||[3,4,7,8].includes(profile(body).type))return 'gas';
+  if(body.environment&&window.OrbitaLab){const metrics=window.OrbitaLab.analyse(body,{time:0,bodies:[]});if(metrics.supported&&!metrics.pending&&surfaceFlood(body,metrics)>=.9999)return 'water';}
   if(body.name==='Terra'&&this.earthPixels){
    const {width,height,data}=this.earthPixels,p=unit3(point);
    const x=Math.min(width-1,Math.max(0,Math.floor((Math.atan2(p[1],p[0])/(2*Math.PI)+.5)*width)));
@@ -1070,8 +1087,8 @@ class PlanetRenderer{
   let water=0,ice=0,steam=0,heat=0;
   if(body.environment&&window.OrbitaLab){
    const m=window.OrbitaLab.analyse(body,{time:options.time||0,bodies:[]});
-   if(m.supported&&!m.pending){const e=body.environment,area=4*Math.PI*(body.radius*1000)**2;
-    water=Math.max(0,m.coverage-Math.min(1,e.base_water_liters/1000/(area*3800)));ice=m.ice_coverage;steam=m.model==='giant'?0:Math.min(1,Math.max(0,m.pressure_bar-e.dry_pressure_bar)/5);heat=Math.min(1,Math.max(0,(e.temperature_k-900)/1800));
+   if(m.supported&&!m.pending){const e=body.environment;
+    water=surfaceFlood(body,m);ice=m.ice_coverage;steam=m.model==='giant'?0:Math.min(1,Math.max(0,m.pressure_bar-e.dry_pressure_bar)/5);heat=Math.min(1,Math.max(0,(e.temperature_k-900)/1800));
    }
   }
   const appearance=civilizationAppearance(body);
