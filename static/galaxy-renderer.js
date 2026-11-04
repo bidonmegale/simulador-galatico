@@ -175,10 +175,18 @@
    for(const {star,p} of explorers){
     g.strokeStyle='#9de4ce';g.lineWidth=1.5;g.beginPath();g.arc(p.x,p.y,8,0,TAU);g.stroke();
     const w=Math.min(178,width<760?(width-36)/2:width-24),h=23;let box;
-    for(let i=0;i<200;i++){
+    if(width<760&&explorers.length>14)box={x:markers.length%2?width-w-12:12,y:100+Math.floor(markers.length/2)*27,w,h};
+    for(let i=0;i<200&&!box;i++){
      const slot=i%40,column=Math.floor(i/40),row=slot===0?0:(slot%2?1:-1)*Math.ceil(slot/2);
      const candidate={x:width<760?(column%2?12:width-w-12):clamp(p.x+15-column*(w+8),12,Math.max(12,width-w-12)),y:clamp(p.y-11+row*27,width<760?120:145,Math.max(width<760?120:145,height-(width<760?140:195)-h)),w,h};
      if(![...markers,...reserved].some(b=>candidate.x<b.x+b.w+5&&candidate.x+candidate.w+5>b.x&&candidate.y<b.y+b.h+3&&candidate.y+candidate.h+3>b.y)){box=candidate;break;}
+    }
+    if(!box){
+     const top=width<760?100:145,bottom=height-(width<760?110:195)-h;
+     for(let y=top;y<=bottom&&!box;y+=27)for(let x=12;x+w<=width-12;x+=w+8){
+      const candidate={x,y,w,h};
+      if(![...markers,...reserved].some(b=>candidate.x<b.x+b.w+5&&candidate.x+w+5>b.x&&candidate.y<b.y+b.h+3&&candidate.y+h+3>b.y)){box=candidate;break;}
+     }
     }
     if(!box)continue;
     markers.push({...box,id:star.id});
@@ -221,7 +229,9 @@ window.OrbitaExoplanets={
   const bodies=[star,...system.planets.map((p,i)=>{
    const mass=p.mass_earth??p.radius_earth**3,radius=p.radius_earth??(mass>30?11.209:Math.cbrt(mass));
    const phase=i*2.3999632297,e=p.eccentricity,a=p.semimajor_au,r=a*(1-e),v=Math.sqrt(G*(star.mass+mass*EARTH)*(1+e)/r);
-   return {id:id+'-planet-'+i,name:p.name,kind:'planet',exoplanet_class:mass>30?'gas':'rock',mass:mass*EARTH,radius:radius*6371,color:colors[i%colors.length],position:[r*Math.cos(phase),r*Math.sin(phase),0],velocity:[-v*Math.sin(phase),v*Math.cos(phase),0]};
+   const body={id:id+'-planet-'+i,name:p.name,kind:'planet',exoplanet_class:mass>30?'gas':'rock',mass:mass*EARTH,radius:radius*6371,color:colors[i%colors.length],position:[r*Math.cos(phase),r*Math.sin(phase),0],velocity:[-v*Math.sin(phase),v*Math.cos(phase),0]};
+   if(window.OrbitaLab?.giant(body)||(radius*6371>=15000&&5514*mass/radius**3<3000))body.exoplanet_class='gas';
+   return body;
   })];
   // Put the complete system in its barycentric frame.
   const total=bodies.reduce((s,b)=>s+b.mass,0),center=[0,1,2].map(k=>bodies.reduce((s,b)=>s+b.mass*b.position[k],0)/total),velocity=[0,1,2].map(k=>bodies.reduce((s,b)=>s+b.mass*b.velocity[k],0)/total);

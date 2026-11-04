@@ -1,6 +1,6 @@
 # Sistemas extrasolares exploráveis
 
-Consulta: 03/11/2026. Amostra educativa de soluções publicadas; não é um censo completo nem uma previsão de efemérides. O arquivo `star_catalog.json` conserva parâmetros, proveniência e separação entre grandezas medidas, mínimas e estimadas.
+Consulta original: 03/11/2026. Ampliação: 04/11/2026 (19 sistemas, 52 planetas). Amostra educativa de soluções publicadas; não é um censo completo nem uma previsão de efemérides. O arquivo `star_catalog.json` conserva parâmetros, proveniência e separação entre grandezas medidas, mínimas e estimadas.
 
 | Hospedeira | Planetas incluídos | Fonte |
 | --- | --- | --- |
@@ -14,8 +14,18 @@ Consulta: 03/11/2026. Amostra educativa de soluções publicadas; não é um cen
 | TRAPPIST-1 | TRAPPIST-1 b, TRAPPIST-1 c, TRAPPIST-1 d, TRAPPIST-1 e, TRAPPIST-1 f, TRAPPIST-1 g, TRAPPIST-1 h | [NASA Exoplanet Archive](https://exoplanetarchive.ipac.caltech.edu/overview/TRAPPIST-1) |
 | Kepler-186 | Kepler-186 b, Kepler-186 c, Kepler-186 d, Kepler-186 e | [NASA Exoplanet Archive](https://exoplanetarchive.ipac.caltech.edu/overview/Kepler-186) |
 | HD 209458 | HD 209458 b · Osiris | [NASA Exoplanet Archive](https://exoplanetarchive.ipac.caltech.edu/overview/HD%20209458) |
+| TOI-700 | TOI-700 b, TOI-700 c, TOI-700 e, TOI-700 d | [NASA Exoplanet Archive](https://exoplanetarchive.ipac.caltech.edu/overview/TOI-700) |
+| LHS 1140 | LHS 1140 c, LHS 1140 b | [NASA Exoplanet Archive](https://exoplanetarchive.ipac.caltech.edu/overview/LHS%201140) |
+| Kepler-10 | Kepler-10 b, Kepler-10 c, Kepler-10 d | [NASA Exoplanet Archive](https://exoplanetarchive.ipac.caltech.edu/overview/Kepler-10) |
 
-Cinco hospedeiras já existiam: Proxima Centauri, Pollux, Hamal, Algieba e Kochab. Cinco foram adicionadas ao catálogo estelar com coordenadas e distâncias do arquivo NASA. TRAPPIST-1 usa paralaxe de 80,2123 mas do [SIMBAD](https://simbad.cds.unistra.fr/simbad/sim-basic?Ident=TRAPPIST-1); sua posição no arquivo NASA é a referência angular usada. Posições são aproximadas e não incorporam movimento próprio individual.
+| GJ 1214 | GJ 1214 b | [NASA Exoplanet Archive](https://exoplanetarchive.ipac.caltech.edu/overview/GJ%201214) |
+| GJ 436 | GJ 436 b | [NASA Exoplanet Archive](https://exoplanetarchive.ipac.caltech.edu/overview/GJ%20436) |
+| HD 189733 | HD 189733 b | [NASA Exoplanet Archive](https://exoplanetarchive.ipac.caltech.edu/overview/HD%20189733) |
+| HD 219134 | HD 219134 b, HD 219134 c, HD 219134 d, HD 219134 h | [NASA Exoplanet Archive](https://exoplanetarchive.ipac.caltech.edu/overview/HD%20219134) |
+| Kepler-11 | Kepler-11 b, Kepler-11 c, Kepler-11 d, Kepler-11 e, Kepler-11 f, Kepler-11 g | [NASA Exoplanet Archive](https://exoplanetarchive.ipac.caltech.edu/overview/Kepler-11) |
+| Kepler-20 | Kepler-20 b, Kepler-20 e, Kepler-20 c, Kepler-20 f, Kepler-20 g, Kepler-20 d | [NASA Exoplanet Archive](https://exoplanetarchive.ipac.caltech.edu/overview/Kepler-20) |
+
+Cinco hospedeiras já existiam: Proxima Centauri, Pollux, Hamal, Algieba e Kochab. Na primeira ampliação, cinco foram adicionadas ao catálogo estelar com coordenadas e distâncias do arquivo NASA. TRAPPIST-1 usa paralaxe de 80,2123 mas do [SIMBAD](https://simbad.cds.unistra.fr/simbad/sim-basic?Ident=TRAPPIST-1); sua posição no arquivo NASA é a referência angular usada. Posições são aproximadas e não incorporam movimento próprio individual.
 
 Fontes adicionais: [Lee et al. (2011), Hamal](https://arxiv.org/abs/1104.4431), [Han et al. (2010), Algieba](https://arxiv.org/abs/0911.0968), [NASA Science, Kochab b](https://science.nasa.gov/exoplanet-catalog/beta-ursae-minoris-b/), [NASA Science, HD 209458 b](https://science.nasa.gov/exoplanet-catalog/hd-209458-b/). O conjunto de TRAPPIST-1 segue Agol et al. (2021), acessível nas referências de sua página no arquivo.
 
@@ -40,8 +50,18 @@ Não se infere presença de vida, água ou atmosfera da zona habitável. Sem lua
 - **Kepler-186:** Amostra dos quatro planetas internos. Kepler-186 f está marcado como controverso no arquivo e não foi incluído. Massas estimadas com densidade terrestre.
 - **HD 209458:** Gigante quente observado em trânsito.
 
-## Prévia
+A ampliação acrescenta três hospedeiras, com coordenadas equatoriais J2000, distâncias e magnitudes do NASA Exoplanet Archive. TOI-700 segue Gilbert et al. (2023), com massas estimadas por densidade terrestre e luminosidade aproximada de 0,0229 Sóis. LHS 1140 segue Cadieux et al. (2024), com luminosidade aproximada de 0,00398 Sóis. Kepler-10 usa soluções arredondadas de Bonomo et al. (2023, 2025); a massa de d é mínima e seu raio é estimado. A luminosidade adotada é 1,004 Sóis. As órbitas iniciais são circulares, exceto Kepler-10 d (e = 0,19). Nenhum desses ambientes representa detecção de vida ou oceanos.
+
+## Prévia histórica
 
 ![Materiais dos dez sistemas, iluminados por inteiro](../previews/exoplanetas.svg)
 
-Globos produzidos pelo shader real do jogo, via EGL/GLES. A imagem mostra o primeiro planeta da amostra de cada sistema; não é uma observação astronômica.
+Globos produzidos pelo shader real do jogo, via EGL/GLES. A imagem anterior à ampliação mostra o primeiro planeta dos dez sistemas originais; não é uma observação astronômica.
+
+## Segunda ampliação de 04/11/2026
+
+Seis novas hospedeiras e 19 planetas da tabela composta `pscomppars` do NASA Exoplanet Archive. Luminosidades foram convertidas de log10 para Sóis. Classes espectrais ausentes de Kepler-11 e Kepler-20 não foram inventadas. Cada planeta conserva parâmetros originais, indicadores de limite e referências em `source_parameters`. A tabela composta reúne referências distintas, sem ajuste dinâmico conjunto.
+
+HD 219134 f e g foram excluídos por controvérsia. O raio limitado de HD 219134 d e os raios calculados de HD 219134 h e Kepler-20 g usam aproximações educativas. A massa de d é limite inferior; h e Kepler-20 g usam massa mínima. Kepler-11 g e Kepler-20 e/f têm limites superiores de massa: suas massas são estimadas por densidade terrestre, com limites originais preservados nos metadados. HD 189733 inclui somente a primária. Nenhuma atmosfera ou composição é inferida dessas estimativas.
+
+Para acomodar planetas grandes de baixa densidade, a classificação educativa de atmosfera gigante também abrange raios de pelo menos 15.000 km e densidades inferiores a 3.000 kg/m³. Essa escolha habilita o modelo atmosférico do laboratório e não constitui medição de composição.

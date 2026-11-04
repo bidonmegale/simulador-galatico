@@ -37,7 +37,7 @@ module.exports=(async()=>{
  frames.shift()(900);
  assert(vm.runInContext('hits.length>0',sandbox));
  assert.equal(vm.runInContext('galaxyRenderer.builds',sandbox),1);
- assert.equal(vm.runInContext('hits.filter(h=>h.priority===2).length',sandbox),11);
+ assert.equal(vm.runInContext('hits.filter(h=>h.priority===2).length',sandbox),20);
  const marker=vm.runInContext('hits.find(h=>h.priority===2&&h.id==="simbad-proxima-centauri")',sandbox);
  const markCanvas=element('universe');markCanvas.setPointerCapture=()=>{};
  markCanvas.listeners.pointerdown[0]({pointerId:44,clientX:marker.x+marker.w/2-3,clientY:marker.y});
@@ -56,7 +56,7 @@ module.exports=(async()=>{
  assert.notEqual(vm.runInContext('JSON.stringify(galaxyRenderer.camera)',sandbox),galaxyCameraBefore);
  frames.shift()(950);assert.equal(vm.runInContext('galaxyRenderer.builds',sandbox),1);
  assert.equal(element('galaxy-date').textContent,element('sim-date').textContent);
- assert.equal(element('galaxy-star-list').children.length,128);
+ assert.equal(element('galaxy-star-list').children.length,137);
  element('galaxy-search').value='sirius';element('galaxy-search').oninput();assert.equal(element('galaxy-star-list').children.length,1);
  element('galaxy-star-list').children[0].onclick();
  assert.equal(element('galaxy-object-name').textContent,'Sirius');assert.equal(element('galaxy-inspector').hidden,false);assert.equal(element('galaxy-enter-system').hidden,true);
@@ -474,7 +474,7 @@ module.exports=(async()=>{
  await vm.runInContext("api('lab-step',{days:10})",sandbox);
  const solarOriginal=vm.runInContext('JSON.stringify(state.bodies)',sandbox);
  element('open-galaxy').onclick();element('galaxy-search').value='explorável';element('galaxy-search').oninput();
- assert.equal(element('galaxy-star-list').children.length,11);
+ assert.equal(element('galaxy-star-list').children.length,20);
  const sample=JSON.parse(vm.runInContext('JSON.stringify(window.ORBITA_STAR_CATALOG.planetary_systems)',sandbox));
  for(const system of sample){
   if(vm.runInContext('viewMode',sandbox)!=='galaxy')element('open-galaxy').onclick();
@@ -503,15 +503,15 @@ module.exports=(async()=>{
  sandbox.Blob=Blob;sandbox.URL={createObjectURL(blob){exported=blob;return 'blob:test';},revokeObjectURL(){}};
  await element('save').onclick();const bundle=JSON.parse(await exported.text());
  const savedGalaxyPhase=vm.runInContext('galaxyDays()',sandbox);assert.equal(bundle.exploration.galaxy_days,savedGalaxyPhase);
- assert.equal(bundle.system_id,sample.at(-1).star_id);assert(bundle.exploration.systems.length>=10);
+ assert.equal(bundle.system_id,sample.at(-1).star_id);assert(bundle.exploration.systems.length>=sample.length);
  await vm.runInContext("api('reset');visitedSystems.clear()",sandbox);
  await element('file').onchange({target:{files:[{size:exported.size,text:()=>exported.text()}],value:'saved.json'}});
  assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(state.bodies)',sandbox)),JSON.parse(edited));
- assert(vm.runInContext('visitedSystems.size',sandbox)>=10);
+ assert(vm.runInContext('visitedSystems.size',sandbox)>=sample.length);
  assert.equal(vm.runInContext('galaxyDays()',sandbox),savedGalaxyPhase);
  element('open-galaxy').onclick();await element('galaxy-sun').onclick();
  assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(state.bodies)',sandbox)),JSON.parse(solarOriginal));
- console.log('Exoplanet UI OK: 10 catalog destinations, explorer search, source panels, real scenario entry, provenance and preserved Solar System / edits on return.');
+ console.log('Exoplanet UI OK: 19 catalog destinations, explorer search, source panels, real scenario entry, provenance and preserved Solar System / edits on return.');
 
 
 
