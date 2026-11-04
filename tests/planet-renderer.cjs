@@ -158,5 +158,12 @@ console.log('Weather and close exploration OK: independent animation, comparison
   for(let i=0;i<pixels.length;i+=4)if(pixels[i+3]===255){visible++;assert(pixels[i+2]>pixels[i+1]+20&&pixels[i+1]>pixels[i]+20,'Flooded Canvas globe must hide all land colors');}
   assert(visible>100);
  }
+ // Canvas must not paint a dry crater over a fully flooded surface.
+ earth.environment.craters=[{time:0,diameter_km:100,energy_j:1e23,normal:[0,1,0]}];
+ let craterPaints=0;
+ const overlay=new Proxy({}, {get:(_,key)=>key==='createRadialGradient'?()=>{craterPaints++;return {addColorStop(){}};}:()=>{},set:()=>true});
+ reserve.drawImpactOverlay(overlay,earth,0,0,80,{time:0});assert.equal(craterPaints,0);
+ earth.environment.water_liters=0;earth.environment.base_water_liters=0;
+ reserve.drawImpactOverlay(overlay,earth,0,0,80,{time:0});assert.equal(craterPaints,1,'Dry terrain still shows permanent craters');
  console.log('Earth flood OK: original continents, progressive inundation, full ocean, water impacts and phase changes.');
 }

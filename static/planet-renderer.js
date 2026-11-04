@@ -112,6 +112,21 @@ vec3 shockCloudCoordinate(vec3 point,out float compression,out float clearing){
 
 vec4 planet(vec2 q){
  float r2=dot(q,q);
+ vec3 n=vec3(q,sqrt(max(0.,1.0-r2))),world=uViewToWorld*n,b=bodyNormal(world);
+ #ifdef ORBITA_AUTHORING
+ float bakeLat=vPosition.y*PI*.5,bakeLon=vPosition.x*PI;b=vec3(cos(bakeLon)*cos(bakeLat),sin(bakeLon)*cos(bakeLat),sin(bakeLat));world=b;n=vec3(0.,0.,1.);
+ #endif
+
+ vec3 stonePoint=rotateZ(rotateX(b,uSurfaceSeed*.17),uSurfaceSeed*.31);
+ vec3 cachedAlbedo=uTint;
+ if(uSurfaceReady>.5){
+  vec3 mapped=uSurfaceStyle<-.5?stonePoint:b;
+  if(uType==3.||uType==4.||uType==7.||uType==8.){float compression,clearing;mapped=weatherCoordinate(shockCloudCoordinate(b,compression,clearing));}
+  vec2 mapUV=vec2(atan(mapped.y,mapped.x)/(2.*PI)+.5,asin(clamp(mapped.z,-1.,1.))/PI+.5);
+  // Sample before any per-pixel return. Implicit mip derivatives otherwise
+  // depend on inactive lanes at the limb and can vary even in identical frames.
+  cachedAlbedo=texture2D(uSurface,mapUV,abs(mapUV.x-.5)>.49?-12.:0.).rgb;
+ }
  if(r2>1.0){
   if(uType==1.0||uType==5.0||uType==6.0||uType==7.0||uType==8.0||uType==14.0){
    float atmosphere=exp(-(sqrt(r2)-1.0)*42.0)*.32;
@@ -121,25 +136,12 @@ vec4 planet(vec2 q){
    return vec4(air,atmosphere*max(uAir,uDust));
   }return vec4(0.0);
  }
- vec3 n=vec3(q,sqrt(1.0-r2)),world=uViewToWorld*n,b=bodyNormal(world);
- #ifdef ORBITA_AUTHORING
- float bakeLat=vPosition.y*PI*.5,bakeLon=vPosition.x*PI;b=vec3(cos(bakeLon)*cos(bakeLat),sin(bakeLon)*cos(bakeLat),sin(bakeLat));world=b;n=vec3(0.,0.,1.);
- #endif
-
  float latitude=asin(clamp(b.z,-1.0,1.0)),longitude=atan(b.y,b.x);
  vec2 uv=vec2(longitude/(2.0*PI)+.5,latitude/PI+.5);
  float detail=fbm(b*19.0),macro=fbm(b*4.3);
- vec3 stonePoint=rotateZ(rotateX(b,uSurfaceSeed*.17),uSurfaceSeed*.31);
  vec3 color=uTint;float bump=1.0,specular=0.0,landMask=1.0;
  if(uSurfaceReady>.5){
-  vec3 mapped=uSurfaceStyle<-.5?stonePoint:b;
-  if(uType==3.||uType==4.||uType==7.||uType==8.){float compression,clearing;mapped=weatherCoordinate(shockCloudCoordinate(b,compression,clearing));}
-  vec2 mapUV=vec2(atan(mapped.y,mapped.x)/(2.*PI)+.5,asin(clamp(mapped.z,-1.,1.))/PI+.5);
-  /* Wrapped longitude has a derivative discontinuity; keep its mip sample
-     local so the seam never becomes a dashed, blurred stripe. At the limb,
-     neighboring lanes may have returned as space: implicit mip derivatives
-     are undefined there, so sample the base level inside that pixel band. */
-  color=texture2D(uSurface,mapUV,(abs(mapUV.x-.5)>.49||r2>1.-8.*uPixelSize)?-12.:0.).rgb;
+  color=cachedAlbedo;
   if(uSurfaceStyle<-.5)color=mix(color,uTint*(.55+dot(color,vec3(.2126,.7152,.0722))*.6),.28);
   if(uType!=3.&&uType!=4.&&uType!=6.&&uType!=7.&&uType!=8.&&uType!=14.){
    float resolved=1.-smoothstep(.003,.012,uPixelSize);
@@ -403,9 +405,9 @@ vec4 planet(vec2 q){
    float relief=clamp(.64+slope*.65,.13,1.25);
    vec3 floorColor=mix(vec3(.065,.054,.047),vec3(.18,.15,.12),noise(b*170.0));
    vec3 wallColor=vec3(.32,.27,.22)*(relief+terraces);
-   float ocean=(uType==1.0?1.0-landMask:0.0);
+   float ocean=1.0-landMask;
    // Water refills the cavity; no permanent orange hole painted over the ocean.
-   float scar=excavation*(1.0-ocean*.94);
+   float scar=excavation*(1.0-ocean);
    color=mix(color,floorColor,basin*scar*.9);
    color=mix(color,wallColor,wall*scar*.65);
    float peak=exp(-d*d/ .035)*smoothstep(.008,.02,site.w);color=mix(color,vec3(.31,.27,.22)*clamp(.8+slope*.3,.4,1.2),peak*scar*.75);
@@ -445,7 +447,9 @@ vec4 planet(vec2 q){
  float cityLand=(uType==3.0||uType==4.0||uType==6.0||uType==7.0||uType==8.0)?1.:landMask;
  color+=vec3(1.,.67,.28)*settlements*uCities*night*cityLand*citySurvival*2.8;
  float haze=uDust*(.65+.25*fbm(b*9.));
- color=mix(color,vec3(.43,.35,.25),haze*.72);
+ // Keep suspended dust above water from replacing the ocean with rock color.
+ vec3 dustySurface=mix(vec3(.24,.43,.57),vec3(.43,.35,.25),landMask);
+ color=mix(color,dustySurface,haze*.72);
  color+=vec3(1.0,.22,.025)*(uLabHeat*.65+craterGlow*.8);
  if(uType==1.0){float fresnel=pow(1.0-n.z,3.0);color+=vec3(.08,.27,.65)*fresnel*(.15+daylight)*uHasSun;}
  float coverage=smoothstep(-uPixelSize,uPixelSize,1.-sqrt(r2));
@@ -999,7 +1003,7 @@ class PlanetRenderer{
   if(!this.available&&body.environment?.craters?.length){
    g.save();g.beginPath();g.arc(x,y,radius,0,Math.PI*2);g.clip();
    for(const crater of body.environment.craters.filter(c=>c.diameter_km>0).slice(-8)){
-    const point=worldToSurface(body,crater.normal,crater.time),normal=projectImpactPoint(body,point,spinTime,m);if(normal[2]<=0)continue;
+    const point=worldToSurface(body,crater.normal,crater.time),normal=projectImpactPoint(body,point,spinTime,m);if(normal[2]<=0||this.impactMaterial(body,point)==='water')continue;
     const [sx,sy]=screen(normal),r=Math.max(1,radius*crater.diameter_km/(2*body.radius)),angle=Math.atan2(-normal[1],normal[0])+Math.PI/2;
     g.save();g.translate(sx,sy);g.rotate(angle);g.scale(1,Math.max(.15,normal[2]));
     const basin=g.createRadialGradient(-r*.2,-r*.2,r*.1,0,0,r);basin.addColorStop(0,'#1c1714');basin.addColorStop(.7,'#44372a');basin.addColorStop(.88,'#b9a080');basin.addColorStop(1,'#4a3b2c');g.fillStyle=basin;g.beginPath();g.arc(0,0,r,0,Math.PI*2);g.fill();g.restore();

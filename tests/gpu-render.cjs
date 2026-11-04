@@ -108,6 +108,16 @@ for(const yaw of [0,1.5,3]){
  body.environment.dry_pressure_bar=0;body.environment.temperature_k=288.15;
  capture('Terra-inundada-'+yaw,body,{yaw,light:null});
 }
+// Actual collisions may leave suspended dust, but must not turn liquid oceans into rock.
+for(const name of ['Terra','Marte','Lua']){
+ const engine=new env.window.OrbitaLocalSimulation(),body=engine.state.bodies.find(b=>b.name===name);
+ engine.request('lab-action',{target:body.id,action:'water',liters:4*Math.PI*(body.radius*1000)**2*3800*1000*2,water_temperature_c:20});
+ body.environment.temperature_k=288.15;body.environment.dry_pressure_bar=1;
+ const reservoir=body.environment.water_liters;
+ engine.request('lab-action',{target:body.id,action:'meteor',diameter_km:10,density:3000,speed_kms:20});engine.advance(.5);
+ assert.equal(body.environment.water_liters,reservoir);assert.equal(env.window.OrbitaLab.analyse(body,engine.state).coverage,1);
+ capture('oceano-apos-impacto-'+name,body,{comparison:true,time:engine.state.time,light:null});
+}
 const directory=path.resolve(process.argv[3]||'/tmp/orbita-gpu');
 if(process.argv[2]==='prepare'){
  fs.mkdirSync(directory,{recursive:true});
@@ -131,6 +141,13 @@ if(process.argv[2]==='prepare'){
    const i=(y*size+x)*4;assert(pixels[i+2]>pixels[i+1]+10&&pixels[i+1]>pixels[i]+10,'Flooded GLSL Earth must hide continental colors');checked++;
   }
   assert(checked>100);
+ }
+ for(const name of ['Terra','Marte','Lua']){
+  const {pixels,size}=images.get('oceano-apos-impacto-'+name);
+  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+   const qx=(x+.5)/size*2-1,qy=(y+.5)/size*2-1;if(qx*qx+qy*qy>.5)continue;
+   const i=(y*size+x)*4;assert(pixels[i+2]>pixels[i+1]+5&&pixels[i+1]>pixels[i]+5,name+' ocean must remain blue after impact, including beneath dust and crater scars');
+  }
  }
  for(const [a,b] of [['Phobos','Deimos'],['Lua','Mercúrio'],['Io','Europa'],['Europa','Titan'],['Urano','Netuno'],['Terra','Terra-sem-Sol'],['Titan','Titan-sem-atmosfera'],['Vênus','Vênus-sem-atmosfera'],['impacto-rock','impacto-water'],['impacto-gas','impacto-vacuum']]){
   const x=images.get(a),y=images.get(b);let difference=0;

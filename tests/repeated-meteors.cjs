@@ -57,5 +57,26 @@ module.exports=(async()=>{
   element('lab-cinema').checked=true;element('lab-cinema').onchange();
   await launch(5);
  }
+ // A moderate collision must preserve a flooded world's reservoir and liquid rendering.
+ for(const name of ['Terra','Marte','Lua']){
+  const engine=new env.window.OrbitaLocalSimulation(),renderer=new R(),M=env.window.OrbitaLab;
+  let body=engine.state.bodies.find(b=>b.name===name);
+  engine.request('lab-action',{target:body.id,action:'water',liters:4*Math.PI*(body.radius*1000)**2*3800*1000*2,water_temperature_c:20});
+  body.environment.temperature_k=288.15;body.environment.dry_pressure_bar=1;
+  const reservoir=body.environment.water_liters,added=body.environment.added_water_liters;
+  renderer.observeImpacts(engine.state,true);
+  engine.request('lab-action',{target:body.id,action:'meteor',diameter_km:10,density:3000,speed_kms:20});engine.advance(.5);
+  renderer.observeImpacts(engine.state);assert(engine.state.events.length);
+  assert.equal(body.environment.water_liters,reservoir);assert.equal(body.environment.added_water_liters,added);
+  assert.equal(M.analyse(body,engine.state).coverage,1);
+  for(const now of [clock+2000,clock+60000]){
+   calls.length=0;renderer.draw(graphics,body,0,0,80,{time:engine.state.time,now});
+   assert.equal(calls.find(c=>c[0]==='uniform1f'&&c[1]==='uLabWater')[2],1);
+   assert.equal(renderer.impactMaterial(body,[1,0,0]),'water');
+  }
+  const saved=engine.request('state');engine.request('load',saved);body=engine.state.bodies.find(b=>b.name===name);
+  assert.equal(body.environment.water_liters,reservoir);assert.equal(M.analyse(body,engine.state).coverage,1);
+ }
+ console.log('Ocean impacts OK: water reservoirs, liquid coverage and ocean rendering survive real contacts, effect expiry and save/load on Earth, Mars and Moon.');
  console.log('Repeated meteors OK: six consecutive contacts on Mars and Moon, cumulative crater uniforms, close-up rearming after reset/drag/exit, no stale shot, and persistent explicit opt-out.');
 })();

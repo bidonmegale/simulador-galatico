@@ -266,3 +266,5 @@ Exoplanetas usam paletas ilustrativas variadas e estáveis por nome: gigantes ga
 No modo de sistema, estrelas usam cores da classe espectral do catálogo e tamanhos visuais escalados pelo raio físico (escala comprimida para facilitar a navegação). A seleção mostra a classe espectral e uma família aproximada pelo raio. Planetas continuam iluminados sem sombras.
 
 A textura do terreno mantém amostragem estável também na borda do globo: o shader evita derivadas de textura inválidas junto ao espaço transparente, impedindo cintilação entre quadros iguais. A correção preserva a iluminação integral, sem sombras.
+
+Em mundos inundados, crateras permanecem registradas no histórico físico, mas a água encobre as marcas rochosas submersas tanto no WebGL quanto na alternativa em Canvas. Poeira suspensa mantém o oceano visualmente distinto do solo; impactos não removem o reservatório de água. Aquecimento suficiente ainda pode mudar a água para vapor, conforme o modelo térmico. A iluminação continua integral, sem sombras.
