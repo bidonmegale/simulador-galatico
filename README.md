@@ -242,13 +242,13 @@ A alternativa sem WebGL tem projeção com interpolação suave e nuvens simplif
 
 Selecione um planeta ou lua e abra **Observatório cinematográfico**. A vista ocupa toda a tela, com enquadramento amplo, nome e dados do mundo, passeio suave da câmera e botões para visitar os mundos da vista atual. Arrastar interrompe o passeio; **Iniciar passeio** o retoma. **−/+**, roda e pinça aproximam até 12×; **Reenquadrar** restaura a câmera. Escape fecha o observatório. **Contemplar**, no cabeçalho principal, recolhe os painéis; **Mostrar painéis** os restaura. O passeio e a atmosfera não alteram o tempo nem as órbitas da simulação.
 
-Júpiter e Saturno agora usam atmosferas procedurais calculadas ao vivo: faixas com velocidades diferentes, filamentos em evolução e circulação na tempestade de Júpiter. O movimento é perceptível em poucos segundos, inclusive com a física pausada e o globo congelado no laboratório. A rotação física mantém seus períodos originais; os ventos visuais são acelerados para observação. Movimento reduzido desativa tanto os ventos quanto o passeio automático. Comparações mantêm o mesmo instante atmosférico.
+Júpiter e Saturno agora usam atmosferas procedurais calculadas ao vivo: faixas com velocidades diferentes, filamentos em evolução e circulação na tempestade de Júpiter. O movimento é perceptível em poucos segundos, inclusive com a física pausada e durante o uso do laboratório. A rotação física mantém seus períodos originais; os ventos visuais são acelerados para observação. Movimento reduzido desativa tanto os ventos quanto o passeio automático. Comparações mantêm o mesmo instante atmosférico.
 
 A interface usa painéis compactos, tons de azul profundo e detalhes dourados. A vista de observação adapta o canvas à janela e pode usar até 1536 pixels de resolução interna, com redução automática quando a renderização fica lenta. Planetas, luas e anéis continuam integralmente iluminados, sem sombras ou terminador solar. A alternativa Canvas mantém o deslocamento simplificado das faixas; a circulação detalhada requer WebGL.
 
 A Grande Mancha Vermelha mantém posição e contorno oval em relação ao globo de Júpiter. Os ventos das faixas passam ao redor dela; a circulação interna continua animada sem esticar ou desfazer a tempestade. A rotação do planeta e o passeio da câmera ainda podem levá-la para o lado oposto. A alternativa sem WebGL também preserva a mancha, com interior estático. A regressão gráfica verifica sua presença, área e formato até uma hora de animação atmosférica.
 
-O laboratório usa uma bancada de pesquisa: globo e seis indicadores permanecem visíveis, ao lado das áreas **Experimentos**, **Resultados** e **Vida**. Em telas estreitas, observação, controles de tempo e bancada se organizam verticalmente. Escape ou Voltar retorna à simulação; planetas, luas e anéis permanecem integralmente iluminados, sem sombras.
+O laboratório usa um seletor discreto sobre a cena orbital com **Experimentos**, **Resultados** e **Vida**. Aproximar revela o menu; afastar o recolhe. Escape fecha os controles. A câmera e a navegação permanecem ativas; planetas, luas e anéis ficam integralmente iluminados, sem sombras.
 
 **Protocolos de investigação** preenchem controles sem executar intervenções automaticamente: glaciação, efeito estufa, camada de água de 10 m, sobrevivência microbiana, habitats para colônia, choque térmico e sondagem de gigantes a 10 bar. Revise os valores e aplique a intervenção no formulário. Os protocolos dependem do tipo de mundo e não garantem um resultado habitável.
 
@@ -258,7 +258,7 @@ O laboratório usa uma bancada de pesquisa: globo e seis indicadores permanecem 
 
 Em **Resultados**, o caderno conserva as últimas 24 intervenções por mundo, além do relatório, gráfico térmico e comparação visual antes/agora. Salvar e abrir conserva o caderno e os novos experimentos. Desfazer restaura todo o cenário, inclusive calendário e outros corpos (até oito intervenções nesta sessão). A área **Vida** reúne os indicadores, fatores limitantes, população e recomendações. Avançar anos continua evoluindo todo o sistema.
 
-A [prévia esquemática da bancada](previews/laboratorio-bancada.svg) documenta a organização; não é uma captura do navegador. `docs/laboratorio-preview.png` é uma captura histórica da interface anterior. Os testes `tests/lab-research.cjs` e `tests/ui-earth.cjs` cobrem pulsos, recuperação térmica, semeadura, protocolos, abas, persistência, validação e desfazer.
+A [prévia esquemática do menu orbital](previews/laboratorio-bancada.svg) documenta a organização; não é uma captura do navegador. `docs/laboratorio-preview.png` é uma captura histórica da interface anterior. Os testes `tests/lab-research.cjs` e `tests/ui-earth.cjs` cobrem pulsos, recuperação térmica, semeadura, protocolos, abas, persistência, validação e desfazer.
 
 
 Exoplanetas usam paletas ilustrativas variadas e estáveis por nome: gigantes gasosos sem a Grande Mancha de Júpiter e rochosos com tons minerais distintos. A variação também vale sem WebGL; todos permanecem iluminados, sem sombras.
@@ -268,3 +268,38 @@ No modo de sistema, estrelas usam cores da classe espectral do catálogo e taman
 A textura do terreno mantém amostragem estável também na borda do globo: o shader evita derivadas de textura inválidas junto ao espaço transparente, impedindo cintilação entre quadros iguais. A correção preserva a iluminação integral, sem sombras.
 
 Em mundos inundados, crateras permanecem registradas no histórico físico, mas a água encobre as marcas rochosas submersas tanto no WebGL quanto na alternativa em Canvas. Poeira suspensa mantém o oceano visualmente distinto do solo; impactos não removem o reservatório de água. Aquecimento suficiente ainda pode mudar a água para vapor, conforme o modelo térmico. A iluminação continua integral, sem sombras.
+
+O laboratório abre ao aproximar um planeta ou lua no sistema. A cena orbital permanece visível; o seletor Explorar oferece Vida, Experimentos e Resultados sob demanda. A iluminação permanece integral, sem sombras.
+
+O laboratório agora é um menu sobre a própria cena orbital: aproximar revela as opções e afastar as recolhe, sem trocar câmera, perspectiva, rotação ou escala. Roda, pinça, arraste e atalhos continuam navegando no espaço. A seleção de impactos usa o planeta da cena principal.
+
+### Impactos na cena orbital
+
+O laboratório é acessado pelo zoom; o antigo botão foi removido. Meteoros têm cauda incandescente na trajetória da cena, seguida de clarão localizado, pluma turbulenta com lóbulos e jatos, frente de condensação que acompanha a curvatura do planeta e fragmentos balísticos com rastros. A onda atmosférica não aparece no vácuo. Rocha, vapor de água e gigantes mantêm materiais distintos. O detalhe se adapta ao desempenho e movimento reduzido evita flashes intensos e partículas. A câmera permanece livre, sem zoom automático, e os mundos continuam integralmente iluminados, sem sombras.
+
+[Prévia das plumas por material](previews/impactos-cinematograficos.svg), capturada pelo renderizador GLSL real. A prévia mostra a camada volumétrica; caudas, rastros e a frente adicional de condensação são compostos na cena pelo Canvas.
+
+A frente de choque desloca as coordenadas das nuvens, concentra vapor na borda e abre uma clareira transitória atrás dela (também na Terra sem WebGL). A pluma usa ruído deformado em três dimensões, bordas suaves, 32–64 amostras por raio e enquadramento de renderização proporcional ao tamanho da explosão, sem alterar a câmera. Espaço fora da pluma tem densidade zero; os planetas permanecem sem sombras.
+
+[Sequência da onda nas nuvens e dispersão da pluma](previews/onda-nuvens.svg): quatro capturas com câmera e vento fixos para evidenciar o efeito do impacto.
+
+### Cometas e composição dos impactos
+No laboratório, escolha meteoro rochoso, metálico ou cometa gelado e personalize as frações em massa de água/gelo, rocha e metal (total 100%). Densidade independente permite representar porosidade. A composição persiste ao salvar durante o voo. Água é adicionada apenas no contato, com quantidade registrada no histórico, e sua fase depende das condições do mundo. Rocha e metal contribuem para a massa incorporada; não há química mineral. O modelo conserva a fusão integral existente, sem ejeção ou escape de vapor; gigantes não ganham oceano superficial. O aquecimento e os danos do impacto continuam ativos. Iluminação permanece sem sombras.
+
+### Ecologia, catástrofes e energia civilizacional
+O laboratório acompanha microrganismos, vegetação/fotossíntese, fauna e vida inteligente separadamente. Água líquida e clima favorecem os produtores; fotossíntese acumula oxigênio gradualmente, e fauna depende de produtores e pressão parcial de oxigênio. Habitabilidade inclui sequelas ecológicas: resfriar o planeta não restaura sua cadeia alimentar. Grandes impactos destroem fauna, infraestrutura e população, interrompem a evolução e deixam uma escala de recuperação persistente. Poeira decai uma vez por passo, em anos, enquanto a recuperação ecológica pode levar centenas de milhares a milhões de anos.
+
+Prioridades equilibrada, ecológica, reconstrução e pesquisa permitem orientar o desenvolvimento. O indicador principal usa Kardashev–Sagan, K=(log10(P em watts)−6)/10; a potência estimada depende da população, conhecimento e infraestrutura operacional. Conhecimento antigo continua armazenado para compatibilidade e relatórios, mas não equivale a Kardashev. A Terra inicial fica perto de K=0,73; projetos estelares permitem alcançar o tipo II; civilizações galácticas não são simuladas.
+
+As taxas são parâmetros de jogo, não cronologias científicas: origem microbiana lenta, surgimento de produtores e animais em escala de milhões de anos, recuperação de espécies sobreviventes mais rápida. Vida inteligente é uma possibilidade determinística do jogo, não um destino biológico universal. A atmosfera usa um balanço simplificado de O₂, sem ciclo completo de carbono, nutrientes ou reações químicas. Os saltos permitem até 1 milhão de anos para preservar o relógio e as órbitas compartilhadas.
+
+Referências conceituais: [Kardashev, artigo original](https://technosearch.seti.org/wp-content/uploads/2018-09/Kardashev_CTA102.pdf), [NASA: impacto de Chicxulub](https://science.nasa.gov/earth/earth-observatory/sediment-swirls-off-the-yucatan-149114/).
+
+O campo de avanço fica acima do planeta no laboratório e permite digitar de 1 a 1.000.000 de anos por operação, incluindo valores fracionários, independentemente do menu aberto.
+
+### Projetos espaciais escolhidos pelo jogador
+No menu do planeta, escolha **Projetos espaciais**: rede de satélites (K 0,7), usinas orbitais (K 0,95), coletores estelares (K 1,05) e enxame de Dyson (K 1,5). Cada etapa depende da anterior. Capacidade industrial abstrata acumula com população, conhecimento e infraestrutura; obras cobram pontos uma vez, podem ser pausadas e continuam com o relógio compartilhado. Desbloquear não constrói automaticamente. Os prazos são parâmetros de jogo.
+
+A produção cresce com a fração construída e conservação. Sem população sustentada, a obra para e a conservação decai; sem estrela, os coletores não produzem energia. Energia espacial se soma ao cálculo de Kardashev, sem injetar todo esse calor no planeta. A coleta estelar combinada de vários mundos é limitada a 60% da luminosidade. Não se modelam mineração física, transporte de energia ou alterações da emissão estelar.
+
+Satélites e usinas aparecem ampliados em torno dos mundos; coletores e enxames aparecem junto à estrela. São símbolos visuais em órbita, não novos corpos gravitacionais. Há oclusão atrás do globo, sem sombras ou hemisférios escurecidos; WebGL e Canvas compartilham a representação. Salvar, carregar, desfazer e comparações preservam o estágio construído. [Prévia esquemática com a geometria dos componentes](previews/projetos-espaciais.svg).

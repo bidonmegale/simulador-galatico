@@ -22,7 +22,12 @@ const simulationClockFormatter = new Intl.DateTimeFormat('pt-BR', {timeZone:'UTC
 function simulationCalendar(days, epoch = state?.epoch) {
   const origin = epoch ? Date.parse(epoch) : SIMULATION_EPOCH_MS;
   const date = new Date(origin + days * 86400000);
-  if (!Number.isFinite(date.getTime())) return {date:'Fora do calendário',clock:'',iso:''};
+  if (!Number.isFinite(date.getTime())) {
+    // Gregorian dates repeat every 400 years (146097 days), beyond Date's range.
+    const cycles=Math.floor(days/146097),within=new Date(origin+(days-cycles*146097)*86400000);
+    const year=within.getUTCFullYear()+cycles*400,month=String(within.getUTCMonth()+1).padStart(2,'0'),day=String(within.getUTCDate()).padStart(2,'0');
+    return {date:`${day}/${month}/${year}`,clock:simulationClockFormatter.format(within)+' UTC aprox.',iso:`+${String(year).padStart(6,'0')}-${month}-${day}T${within.toISOString().slice(11)}`};
+  }
   return {date:simulationDateFormatter.format(date),clock:simulationClockFormatter.format(date)+' UTC aprox.',iso:date.toISOString()};
 }
 const compact = (n) => n !== 0 && Math.abs(n) < .001 ? n.toExponential(1).replace('.', ',') : number(n, n < 1 ? 4 : 1);
@@ -42,7 +47,7 @@ let adaptiveTime=true,effectivePlaybackSpeed=null;
 const smoothRange=(low,high,value)=>{const t=Math.max(0,Math.min(1,(value-low)/(high-low)));return t*t*(3-2*t);};
 function adaptiveSpeedLimit(snapshot){
   const base=snapshot.speed;
-  if(!adaptiveTime||viewMode!=='solar'||$('lab-dialog').open||$('surface-dialog').open)return base;
+  if(!adaptiveTime||viewMode!=='solar'||$('surface-dialog').open)return base;
   const root=snapshot.bodies.find(b=>b.id===systemRoot);
   const focus=(following&&snapshot.bodies.find(b=>b.id===selected))||root;
   const center=focus||snapshot.bodies.find(b=>b.id==='sun');
@@ -78,7 +83,7 @@ function adaptiveSpeedLimit(snapshot){
 }
 localSimulation.playbackSpeed=(snapshot,elapsed)=>{
   const limit=adaptiveSpeedLimit(snapshot);
-  const bypass=!adaptiveTime||viewMode!=='solar'||$('lab-dialog').open||$('surface-dialog').open;
+  const bypass=!adaptiveTime||viewMode!=='solar'||$('surface-dialog').open;
   // Braking is immediate to prevent a fast spin on arrival. Recovery is gradual
   // and multiplicative, so going back from minutes/s to days/s feels continuous.
   if(bypass||effectivePlaybackSpeed===null||limit<=effectivePlaybackSpeed)effectivePlaybackSpeed=limit;
@@ -88,7 +93,7 @@ localSimulation.playbackSpeed=(snapshot,elapsed)=>{
 function updateAdaptiveTime(){
   if(!state)return;
   const limit=adaptiveSpeedLimit(state),speed=Math.min(limit,effectivePlaybackSpeed??limit);
-  const active=adaptiveTime&&viewMode==='solar'&&!$('lab-dialog').open&&!$('surface-dialog').open;
+  const active=adaptiveTime&&viewMode==='solar'&&!$('surface-dialog').open;
   const actual=active?speed:state.speed;
   const formatted=actual<1/24?`${number(actual*1440,1)} min/s`:actual<1?`${number(actual*24,1)} h/s`:`${number(actual,1)} dias/s`;
   $('adaptive-time').checked=adaptiveTime;
@@ -497,7 +502,7 @@ function drawBody(b,s,sunScreen){
     ctx.fillStyle=b.kind==='black_hole'?'#020309':'#e9f8ff';ctx.beginPath();ctx.arc(0,0,r,0,Math.PI*2);ctx.fill();ctx.restore();
   }
   const useDetail=b.kind!=='moon'||!b.radius_unknown||b.id===selected;
-  if(!exotic&&(!useDetail || !planetRenderer.draw(ctx,b,s.x,s.y,r,{time:state.time,yaw,pitch,light:bodyLight(b)}))){
+  if(!exotic&&(!useDetail || !planetRenderer.draw(ctx,b,s.x,s.y,r,{time:state.time,yaw,pitch,light:bodyLight(b),spaceProjects:b.id==='sun'?state.bodies.reduce((sum,world)=>{const p=world.environment?.civilization?.space?.projects;for(const id of ['collectors','dyson'])sum[id]=Math.min(1,(sum[id]||0)+(p?.[id]||0));return sum;},{}):undefined}))){
   if (b.name==='Saturno' && !realScale) {
     ctx.save();ctx.translate(s.x,s.y);ctx.rotate(-.35);ctx.strokeStyle='#d3c49a66';ctx.lineWidth=r*.35;
     ctx.beginPath();ctx.ellipse(0,0,r*1.85,r*.55,0,0,Math.PI*2);ctx.stroke();ctx.restore();
@@ -522,6 +527,17 @@ function drawBody(b,s,sunScreen){
     ctx.save();ctx.beginPath();ctx.arc(s.x,s.y,r,0,Math.PI*2);ctx.clip();ctx.strokeStyle='#754b352a';ctx.lineWidth=r*.15;
     for(let k=-2;k<=2;k++){ctx.beginPath();ctx.moveTo(s.x-r,s.y+k*r*.31);ctx.lineTo(s.x+r,s.y+k*r*.31);ctx.stroke();}ctx.restore();
   }
+  }
+  if(b.kind==='asteroid'&&b.parent){
+    const parent=state.bodies.find(other=>other.id===b.parent),destination=parent&&project(bodyDisplayPosition(parent));
+    if(destination){
+      const gap=Math.hypot(s.x-destination.x,s.y-destination.y),planetRadius=bodyVisualRadius(parent,destination);
+      if(s.depth<destination.depth||gap>planetRadius){
+        const velocity=b.velocity.map((v,k)=>v-parent.velocity[k]);
+        const previous=project(b.position.map((v,k)=>v-velocity[k]*.0001));
+        window.OrbitaPlanetRenderer.drawMeteorHead(ctx,s.x,s.y,previous?s.x-previous.x:destination.x-s.x,previous?s.y-previous.y:destination.y-s.y,Math.max(1.4,Math.min(6,r*.7)),performance.now(),planetRenderer.reducedMotion);
+      }
+    }
   }
   if (b.id===selected) {
     ctx.strokeStyle='#d2c3ffa0';ctx.lineWidth=1;ctx.setLineDash([3,4]);ctx.beginPath();ctx.arc(s.x,s.y,Math.max(r+6,9),0,Math.PI*2);ctx.stroke();ctx.setLineDash([]);
@@ -613,13 +629,13 @@ function drawImpacts(now){
 }
 function render(now=performance.now()) {
   if(viewMode==='galaxy'){
+    labUI.navigation(null,false,true);
     hits=[];const displayDays=galaxyDays()+(state&&!state.paused&&!galaxyBusy?Math.max(0,Math.min(.12,(now-lastStateAt)/1000))*state.speed:0);
     const scene=galaxyRenderer.draw(ctx,width,height,{days:displayDays,now,...galaxyViewOptions});
     if(scene){hits=scene.hits;$('galaxy-sun').hidden=!scene.sun||scene.sun.x<20||scene.sun.x>width-20||scene.sun.y<90||scene.sun.y>height-180;if(scene.sun){$('galaxy-sun').style.left=scene.sun.x+'px';$('galaxy-sun').style.top=scene.sun.y+'px';}}
     requestAnimationFrame(render);return;
   }
   // The physics/poll loop continues independently. Give the visible globe the GPU.
-  if($('lab-dialog').open){labUI.render(now);requestAnimationFrame(render);return;}
   if($('surface-dialog').open){renderSurface(now);requestAnimationFrame(render);return;}
   background();hits=[];
   if (state) {
@@ -639,6 +655,10 @@ function render(now=performance.now()) {
      camera.center=root?[...target]:camera.center.map((x,k)=>x+(target[k]-x)*damping);
      distance+=(targetDistance-distance)*damping;
     }
+    const labFocus=followed||root;
+    const labRange=labFocus?Math.max(.000008,labFocus.radius/AU*8):0;
+    const labEligible=labFocus&&['planet','moon'].includes(labFocus.kind)&&!$('surface-dialog').open;
+    labUI.navigation(labEligible?labFocus.id:null,distance<labRange,distance>labRange*1.35);
     camera.focal=Math.min(width,height)*1.16;
     camera.sx=width<760?width*.60:width*.58;camera.sy=height*.47;
     if (showOrbits) {
@@ -708,6 +728,12 @@ canvas.addEventListener('pointerup',e=>{
    if(pointers.size===0){drag=null;pinched=false;}return;
   }
   pointers.delete(e.pointerId);
+  if(!pinched&&drag&&!drag.moved&&$('lab-dialog').open){
+    const b=state.bodies.find(b=>b.id===labUI.target),screen=b&&project(bodyDisplayPosition(b));
+    if(screen&&labUI.pickSpace((e.clientX-screen.x)/bodyVisualRadius(b,screen),(screen.y-e.clientY)/bodyVisualRadius(b,screen),{yaw,pitch})){
+      if(pointers.size===0){drag=null;pinched=false;}return;
+    }
+  }
   if(!pinched && drag && !drag.moved){const hit=[...hits].reverse().find(h=>Math.hypot(h.x-e.clientX,h.y-e.clientY)<h.r);if(hit)selectBody(hit.id);}
   if(pointers.size===0){drag=null;pinched=false;}
 });
@@ -715,7 +741,8 @@ canvas.addEventListener('pointercancel',e=>{pointers.delete(e.pointerId);drag=nu
 canvas.addEventListener('wheel',e=>{e.preventDefault();zoom(Math.exp(Math.max(-100,Math.min(100,e.deltaY))*.0018));},{passive:false});
 function zoom(factor){if(viewMode==='galaxy'){galaxyRenderer.zoom(factor);return;}if(cameraTransition){cameraTransition=null;targetDistance=distance;}const focus=state?.bodies.find(b=>b.id===(following?selected:systemRoot));
  const minimum=systemRoot?Math.max(.000002,(focus?.radius||1)/AU*1.08):.0001;
- targetDistance=Math.max(minimum,Math.min(15000,targetDistance*factor));}
+ targetDistance=Math.max(minimum,Math.min(15000,targetDistance*factor));
+ if(factor>1&&$('lab-dialog').open&&targetDistance>Math.max(.000008,(focus?.radius||1)/AU*8)*1.35)$('lab-dialog').close();}
 function home(){if(viewMode==='galaxy'){galaxyRenderer.overview();return;}if(systemRoot)navigationSpeed(35);$('body-search').value='';if(systemRoot)selected=systemRoot;systemRoot=null;following=false;targetDistance=currentSystemName()?Math.max(.08,...state.bodies.filter(b=>b.kind==='planet').map(b=>Math.hypot(...b.position)*3.6)):42;beginCameraTransition(sceneOrigin(),.35,.66);orbitStamp=-Infinity;trails.clear();lastTrail=-Infinity;if(state){updateSystemNavigation();buildList();updateInspector();}}
 function enterGalaxy(){
  if(!state)return;
@@ -959,7 +986,8 @@ $('add-form').onsubmit=async e=>{
 };
 window.addEventListener('keydown',e=>{
   if(viewMode==='galaxy'){if(['INPUT','SELECT','TEXTAREA','BUTTON'].includes(document.activeElement.tagName))return;if(e.code==='Space'){e.preventDefault();$('galaxy-pause').click();}if(e.key.toLowerCase()==='h')galaxyRenderer.overview();if(e.key==='+'||e.key==='=')galaxyRenderer.zoom(.8);if(e.key==='-')galaxyRenderer.zoom(1.25);return;}
-  if($('lab-dialog').open || document.querySelector('dialog[open]') || ['INPUT','SELECT','TEXTAREA','BUTTON'].includes(document.activeElement.tagName))return;
+  if(e.key==='Escape'&&$('lab-dialog').open){$('lab-dialog').close();return;}
+  if(document.querySelector('dialog[open]') || ['INPUT','SELECT','TEXTAREA','BUTTON'].includes(document.activeElement.tagName))return;
   if(e.code==='Space'){e.preventDefault();$('pause').click();}
   if(e.key.toLowerCase()==='h')home();
   if(e.key==='+'||e.key==='=')zoom(.8);if(e.key==='-')zoom(1.25);

@@ -37,7 +37,7 @@
       state.bodies=state.bodies.filter(body=>!removed.has(body.id));
       events.push({id:globalThis.crypto?.randomUUID?.()||`impact-${Date.now()}-${Math.random().toString(36).slice(2)}`,
         type:'collision',number:state.collision_count+events.length+1,time:state.time+f*dt,position,velocity:[...a.velocity],
-        names,energy_j:energy,impactor_radius_km:impactorRadius,impactor_density:density,normal,survivor:a.id,removed:b.id,speed_kms:speed,color:a.color});
+        delivered_water_kg:b.mass*1.98847e30*(b.composition?.water||0)/100,names,energy_j:energy,impactor_radius_km:impactorRadius,impactor_density:density,normal,survivor:a.id,removed:b.id,speed_kms:speed,color:a.color});
     }return events;
   }
   function validate(data){
@@ -48,7 +48,7 @@
       for(const key of ['position','velocity'])if(!Array.isArray(e[key])||e[key].length!==3||e[key].some(x=>typeof x!=='number'||!Number.isFinite(x)||Math.abs(x)>1e12))throw new Error('Coordenadas do impacto inválidas.');
       for(const key of ['time','speed_kms'])if(typeof e[key]!=='number'||!Number.isFinite(e[key])||e[key]<0)throw new Error('Tempo ou velocidade do impacto inválido.');
       const number=e.number??index+1;if(!Number.isInteger(number)||number<0||number>1e9)throw new Error('Número do impacto inválido.');
-      const physics={};for(const key of ['energy_j','impactor_radius_km','impactor_density','crater_km'])if(e[key]!=null){if(typeof e[key]!=='number'||!Number.isFinite(e[key])||e[key]<0||e[key]>1e50)throw new Error('Dados físicos do impacto inválidos.');physics[key]=e[key];}
+      const physics={};for(const key of ['delivered_water_kg','energy_j','impactor_radius_km','impactor_density','crater_km'])if(e[key]!=null){if(typeof e[key]!=='number'||!Number.isFinite(e[key])||e[key]<0||e[key]>1e50)throw new Error('Dados físicos do impacto inválidos.');physics[key]=e[key];}
       if(e.normal!=null){if(!Array.isArray(e.normal)||e.normal.length!==3||e.normal.some(v=>typeof v!=='number'||!Number.isFinite(v)||Math.abs(v)>1))throw new Error('Normal do impacto inválida.');physics.normal=[...e.normal];}
       return {...physics,id:String(e.id||'').slice(0,80),type:'collision',number,time:e.time,speed_kms:e.speed_kms,position:[...e.position],velocity:[...e.velocity],names:e.names.map(n=>String(n).slice(0,40)),survivor:String(e.survivor||'').slice(0,80),removed:String(e.removed||'').slice(0,80),color:e.color};
     });return {events,collision_count:count};

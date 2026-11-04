@@ -1937,3 +1937,64 @@ dialog{border-radius:10px;background:#0a121b;border-color:#b5c6ce35;box-shadow:0
 }
 @media(max-width:480px){#lab-dialog .lab-stage {height:470px}#lab-dialog .lab-metrics {left:12px;right:12px}#lab-dialog .lab-metrics>div {padding:10px 8px}#lab-dialog .lab-metrics strong {font-size:15px}#lab-dialog .dialog-heading .eyebrow {font-size:9px}}
 @media(max-width:950px){#lab-dialog {display:flex;flex-direction:column}#lab-dialog .dialog-heading {order:0;flex-shrink:0}#lab-dialog .lab-stage {order:1;flex-shrink:0}#lab-dialog .lab-scene-controls {order:2;flex-shrink:0}#lab-dialog .lab-interactions {order:3;flex-shrink:0}}
+
+/* Minimal controls over an uninterrupted planetary scene. */
+#lab-dialog {display:block;background:#080e1b}
+#lab-dialog .lab-stage {position:absolute;inset:0;background:transparent}
+#lab-dialog #lab-canvas {inset:0;width:100%;height:100%}
+#lab-dialog .dialog-heading {position:absolute;top:0;left:0;right:0;background:transparent;border:0}
+#lab-dialog .dialog-heading .eyebrow {display:none}
+#lab-dialog .lab-interactions {position:absolute;top:95px;right:24px;bottom:auto;width:min(320px,calc(100vw - 48px));max-height:calc(100dvh - 290px);padding:0;border:0;background:transparent;overflow:auto}
+#lab-dialog .lab-interactions>.eyebrow,#lab-dialog .lab-interactions>h3,#lab-dialog .lab-interactions>.field-hint,#lab-dialog .lab-tabs button {display:none}
+#lab-dialog .lab-tabs {position:static;background:transparent;border:0;padding:0;margin:0 0 12px}
+#lab-area {width:100%;background:#0c1721e8;border:1px solid #a9c7df40;border-radius:6px;padding:10px;color:#e1eaf3}
+#lab-dialog .lab-workspace:not([hidden]) {padding:14px;background:#0c1721eb;border-radius:6px}
+#lab-dialog .lab-metrics {display:none}
+#lab-dialog #lab-status {top:auto;bottom:170px;background:transparent;border:0}
+#lab-dialog .lab-scene-controls {position:absolute;bottom:12px;left:50%;transform:translateX(-50%);width:min(610px,90vw);margin:0;padding:8px;background:transparent;border:0}
+#lab-dialog[data-area=""] #lab-undo {display:none}
+#lab-dialog #lab-game-panel {position:static;width:auto;max-height:none;padding:0;margin:0;background:transparent;border:0}
+
+/* Laboratory is a non-modal HUD; all empty space belongs to orbital navigation. */
+#lab-dialog.lab-overlay {position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;background:transparent;box-shadow:none;border:0;pointer-events:none}
+#lab-dialog.lab-overlay .lab-stage,#lab-dialog.lab-overlay .dialog-heading,#lab-dialog.lab-overlay .lab-scene-controls {display:none}
+#lab-dialog.lab-overlay .lab-interactions {pointer-events:auto;top:90px;max-height:calc(100dvh - 240px)}
+#lab-dialog.lab-overlay #lab-center-target {display:none}
+body.lab-active #inspector {visibility:hidden;pointer-events:none}
+
+/* Persistent planet information alongside the proximity laboratory. */
+#lab-dialog .lab-planet-overview {position:absolute;pointer-events:auto;left:24px;top:90px;width:260px;max-height:calc(100dvh - 240px);overflow:auto;box-sizing:border-box;padding:18px;background:#101b27ed;border:1px solid #a9c7df30;border-radius:12px}
+#lab-dialog .lab-planet-overview h3 {margin:8px 0 16px}
+.lab-planet-overview dl {margin:0;display:grid;grid-template-columns:1fr auto;gap:12px 10px;font-size:13px}
+.lab-planet-overview dt {color:#aec3d5}
+.lab-planet-overview dd {margin:0;text-align:right;font-weight:600}
+@media(max-width:750px){#lab-dialog .lab-planet-overview {left:12px;top:150px;width:190px;max-height:calc(100dvh - 320px);padding:12px}#lab-dialog .lab-interactions {right:12px;width:min(260px,calc(100vw - 24px))} .lab-planet-overview dl {grid-template-columns:1fr;gap:5px}.lab-planet-overview dd {text-align:left;margin-bottom:7px}}
+
+/* Reserve the existing navigation column before placing planet telemetry. */
+#lab-dialog .lab-planet-overview {left:306px;top:150px;width:250px}
+@media(min-width:1500px){#lab-dialog .lab-planet-overview {left:328px}}
+@media(max-width:1000px){#lab-dialog .lab-planet-overview {left:266px;width:210px}}
+@media(max-width:760px){#lab-dialog .lab-planet-overview {left:194px;top:150px;width:180px}}
+@media(max-width:600px){#lab-dialog .lab-planet-overview {left:10px;top:auto;bottom:140px;width:calc(100vw - 20px);max-height:25dvh}#lab-dialog .lab-planet-overview dl {grid-template-columns:1fr 1fr}body.lab-active .sidebar {max-height:calc(75dvh - 245px)}}
+
+/* Leave the system/star navigation above the planet information unobstructed. */
+#lab-dialog .lab-planet-overview {top:220px;max-height:calc(100dvh - 370px)}
+@media(max-width:600px){#lab-dialog .lab-planet-overview {top:auto;max-height:25dvh}}
+
+/* More room for composition descriptions, preserving the navigation clearance. */
+#lab-dialog .lab-planet-overview {width:290px;max-height:calc(100dvh - 300px)}
+.lab-planet-overview dd {max-width:165px;overflow-wrap:anywhere}
+.lab-planet-overview dt {align-self:start}
+@media(max-width:1000px){#lab-dialog .lab-planet-overview {width:230px}.lab-planet-overview dl {grid-template-columns:1fr}.lab-planet-overview dd {max-width:none;text-align:left;margin-bottom:8px}}
+@media(max-width:760px){#lab-dialog .lab-planet-overview {width:195px}}
+@media(max-width:600px){#lab-dialog .lab-planet-overview {width:calc(100vw - 20px);max-height:25dvh}.lab-planet-overview dl {grid-template-columns:1fr 1fr}}
+
+/* Compact time toolbar, independent of the experiment workspace. */
+#lab-dialog .lab-time-controls {position:absolute;top:90px;left:50%;transform:translateX(-50%);width:min(280px,calc(100vw - 24px));box-sizing:border-box;pointer-events:auto;z-index:4;display:grid;grid-template-columns:minmax(0,1fr) 88px;align-items:end;column-gap:8px;row-gap:6px;padding:10px 12px;background:#101b27ed;border:1px solid #a9c7df30;border-radius:8px;margin:0}
+#lab-dialog .lab-time-controls label {display:block;margin:0;color:#aec3d5;font-size:11px;font-weight:500;line-height:16px;letter-spacing:0;text-transform:none}
+#lab-dialog .lab-time-controls input {display:block;box-sizing:border-box;margin:4px 0 0;width:100%;height:34px;min-height:34px;padding:0 9px;font-size:12px;border-radius:5px}
+#lab-dialog .lab-time-controls button {box-sizing:border-box;width:88px;height:34px;min-height:34px;margin:0;padding:0 8px;font-size:12px;font-weight:600;line-height:1;white-space:nowrap;border-radius:5px;box-shadow:none}
+#lab-dialog .lab-time-controls .field-hint {grid-column:1 / -1;grid-row:2;color:#8da3b6;font-size:10px;line-height:14px;margin:0}
+@media(max-width:1100px){#lab-dialog .lab-time-controls {top:150px}#lab-dialog.lab-overlay .lab-interactions {top:260px;max-height:calc(100dvh - 390px)}}
+
+.space-projects {display:grid;gap:12px}.space-project {display:grid;gap:8px;padding:12px;border:1px solid #a9c7df30;border-radius:8px;background:#132333}.space-project strong {color:#b8e7d5}.space-project p {font-size:12px;line-height:1.5;margin:0}.space-project small,.space-project span,#lab-space-summary {font-size:11px;color:#aac2d2}.space-project progress {width:100%;height:6px;accent-color:#a9dbca}.space-project button {font-size:12px;padding:8px}

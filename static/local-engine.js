@@ -228,7 +228,7 @@
         const rotation=b.rotation_period_days!=null?{rotation_period_days:numeric(b.rotation_period_days,'Período de rotação',.001,1e8)}:{};
         const stellar=b.kind==='star'&&b.luminosity_solar!=null?{luminosity_solar:numeric(b.luminosity_solar,'Luminosidade solar',0,1e8)}:{};
         const exoplanet=b.kind==='planet'&&['gas','rock'].includes(b.exoplanet_class)?{exoplanet_class:b.exoplanet_class}:{};
-        ids.add(id);return {...exoplanet,...stellar,...(b.environment!=null?{environment:window.OrbitaLab.validate(b.environment)}:{}),...catalogFields,...rotation,...(b.parent!=null?{parent:String(b.parent).slice(0,80)}:{}),id,name,mass,radius:numeric(b.radius,'Raio',.001,1e9),color:b.color,kind:b.kind,position:vector(b.position,'Posição',1e8),velocity:vector(b.velocity,'Velocidade',1e4)};
+        ids.add(id);return {...(b.composition!=null?{composition:window.OrbitaLab.projectileComposition(b.composition)}:{}),...exoplanet,...stellar,...(b.environment!=null?{environment:window.OrbitaLab.validate(b.environment)}:{}),...catalogFields,...rotation,...(b.parent!=null?{parent:String(b.parent).slice(0,80)}:{}),id,name,mass,radius:numeric(b.radius,'Raio',.001,1e9),color:b.color,kind:b.kind,position:vector(b.position,'Posição',1e8),velocity:vector(b.velocity,'Velocidade',1e4)};
       });
       if(bodies.filter(b=>!b.catalog).length>60)throw new Error('O cenário excede 60 corpos dinâmicos.');
       for(const b of bodies)if(b.parent&&(!ids.has(b.parent)||b.parent===b.id))throw new Error('Corpo principal do satélite inválido.');
@@ -277,7 +277,7 @@
         }
         case 'lab-open':{const body=this.state.bodies.find(b=>b.id===data.target);if(!body)throw new Error('Corpo não encontrado.');window.OrbitaLab.ensure(body,this.state);break;}
         case 'lab-action':window.OrbitaLab.apply(this.state,data,years=>this.advanceYears(years,this.onTimeProgress));this.edit();break;
-        case 'time-jump':this.advanceYears(numeric(data.years,'Anos do sistema',1,10000),this.onTimeProgress);this.edit();break;
+        case 'time-jump':this.advanceYears(numeric(data.years,'Anos do sistema',1,1000000),this.onTimeProgress);this.edit();break;
         case 'lab-step':this.advance(numeric(data.days,'Dias',.01,365));break;
         case 'impact-demo':this.demoImpact(data.target);break;
         case 'add':this.add(data);break;

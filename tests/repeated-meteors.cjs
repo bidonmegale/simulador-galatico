@@ -31,31 +31,20 @@ module.exports=(async()=>{
    element('lab-diameter').value=name==='Lua'?1:10;element('lab-density').value=3000;element('lab-speed').value=20;
    await element('lab-meteor-form').onsubmit({preventDefault(){}});assert.equal(element('lab-error').textContent,'');
    const projectile=engine.state.bodies.find(b=>b.parent===body.id&&b.kind==='asteroid');assert(projectile);
-   ui.render(clock);assert(element('lab-cinema-exit').hidden,'A new launch must not reopen the previous impact camera.');
+   ui.render(clock);assert.equal(lastView,undefined,'Opening controls must not render a second planet.');
    engine.advance(.5);renderer.observeImpacts(engine.state);ui.update();
    body=engine.state.bodies.find(b=>b.id===body.id);const event=engine.state.events.find(e=>e.removed===projectile.id);assert(event,name+' subsequent meteor missed');
    assert.equal(body.environment.craters.length,index+1);assert(body.environment.craters.at(-1).diameter_km>0);
    clock+=900;calls.length=0;ui.render(clock);
-   assert.equal(element('lab-cinema-exit').hidden,!automatic,`${name} launch ${index+1}: close-up must follow the current camera preference.`);
+   assert.equal(lastView,undefined,'An impact must not take over the orbital camera.');
+   renderer.draw(graphics,body,300,210,100,{time:engine.state.time,now:clock,yaw:.3,pitch:.2});
    const sites=calls.find(c=>c[0]==='uniform4fv'&&c[1]==='uCraterSites[0]')[2];
    assert.equal(Array.from(sites).filter((v,i)=>i%4===3&&v>0).length,index+1,'Every physical crater must reach the live shader.');
-   if(automatic){assert(lastView.zoom>1);assert.equal(renderer.impactView(body,clock).effect.event.removed,projectile.id);}
+   assert.equal(lastView.zoom,undefined);lastView=undefined;
    return event;
   };
-  await launch(0);
-  // Reframing/dragging/returning to the globe interrupts this shot only.
-  element('lab-view-reset').onclick();ui.render(++clock);assert(element('lab-cinema-exit').hidden);
-  await launch(1);
-  const canvas=element('lab-canvas');canvas.listeners.pointerdown({pointerId:1,button:0,clientX:300,clientY:210,timeStamp:clock});canvas.listeners.pointermove({pointerId:1,clientX:330,clientY:220,timeStamp:clock+16});canvas.listeners.pointerup({pointerId:1,clientX:330,clientY:220,timeStamp:clock+20});
-  ui.render(clock+=30);assert(element('lab-cinema-exit').hidden);
-  await launch(2);
-  element('lab-cinema-exit').onclick();ui.render(++clock);assert(element('lab-cinema-exit').hidden);
-  await launch(3);
-  // An explicit checkbox choice remains a persistent preference.
-  element('lab-cinema').checked=false;element('lab-cinema').onchange();
-  await launch(4,false);
-  element('lab-cinema').checked=true;element('lab-cinema').onchange();
-  await launch(5);
+  for(let index=0;index<6;index++)await launch(index);
+
  }
  // A moderate collision must preserve a flooded world's reservoir and liquid rendering.
  for(const name of ['Terra','Marte','Lua']){
@@ -78,5 +67,5 @@ module.exports=(async()=>{
   assert.equal(body.environment.water_liters,reservoir);assert.equal(M.analyse(body,engine.state).coverage,1);
  }
  console.log('Ocean impacts OK: water reservoirs, liquid coverage and ocean rendering survive real contacts, effect expiry and save/load on Earth, Mars and Moon.');
- console.log('Repeated meteors OK: six consecutive contacts on Mars and Moon, cumulative crater uniforms, close-up rearming after reset/drag/exit, no stale shot, and persistent explicit opt-out.');
+ console.log('Repeated meteors OK: six consecutive contacts on Mars and Moon, cumulative crater uniforms, orbital camera preserved with no laboratory close-up.');
 })();

@@ -90,7 +90,7 @@ module.exports=(async()=>{
  assert.equal(vm.runInContext('simulationCalendar(.5,"2000-01-01T12:00:00Z").iso',sandbox),'2000-01-02T00:00:00.000Z');
  assert.equal(vm.runInContext('simulationCalendar(59,"2000-01-01T12:00:00Z").date',sandbox),'29/02/2000');
  assert.equal(vm.runInContext('simulationCalendar(366,"2000-01-01T12:00:00Z").date',sandbox),'01/01/2001');
- assert.equal(vm.runInContext('simulationCalendar(1e10).date',sandbox),'Fora do calendário');
+ assert.match(vm.runInContext('simulationCalendar(1e10).date',sandbox),/^\d{2}\/\d{2}\/\d{8}$/);
 
  frames.shift()(1000);
  element('body-list').children[3].onclick();
@@ -264,37 +264,23 @@ module.exports=(async()=>{
  assert.equal(vm.runInContext('state.paused',sandbox),true);
  console.log('Surface inspector OK: body selection, visual rotation freeze, fallback render, continuous clock and preserved manual pause.');
  const speedBeforeLab=vm.runInContext('state.speed',sandbox);
- await element('lab-open').onclick();
+ await vm.runInContext('labUI.open(selected)',sandbox);
  assert.equal(vm.runInContext('state.speed',sandbox),speedBeforeLab);
  assert.equal(element('speed-value').textContent,new Intl.NumberFormat('pt-BR',{maximumFractionDigits:1}).format(speedBeforeLab)+' dias / s');
  assert.equal(element('lab-dialog').open,true);
  assert.equal(element('lab-name').textContent,'Laboratório · Terra');
- const globe=element('lab-canvas');globe.width=600;globe.height=420;
- globe.setPointerCapture=()=>{};globe.getBoundingClientRect=()=>({left:20,top:30,width:300,height:210});
  await vm.runInContext('api("control",{paused:false})',sandbox);
  element('lab-pick-target').onclick();await new Promise(setImmediate);
  assert.equal(vm.runInContext('state.paused',sandbox),true);
- const click=(x,y)=>{const e={target:globe,pointerId:1,clientX:x,clientY:y};globe.listeners.pointerdown[0](e);globe.listeners.pointerup[0](e);};
- click(170,135);
- assert(element('lab-target-status').textContent.includes('Ponto marcado'));
+ const click=(x,y)=>vm.runInContext(`labUI.pickSpace(${x},${y},{yaw,pitch})`,sandbox);
+ click(0,0);assert(element('lab-target-status').textContent.includes('Ponto marcado'));
  const coordsBeforeDrag=[element('lab-target-lat').value,element('lab-target-lon').value];
- click(20,30);assert(element('lab-target-status').textContent.includes('dentro do disco'));
+ click(2,2);assert(element('lab-target-status').textContent.includes('dentro do disco'));
  assert.deepEqual([element('lab-target-lat').value,element('lab-target-lon').value],coordsBeforeDrag);
- // Zoomed picking must use both CSS scale and the current retina backing size.
- sandbox.window.devicePixelRatio=2;element('lab-zoom-in').onclick();frames.shift()(1850);
- assert.equal(globe.width,600);assert.equal(globe.height,420);assert(element('lab-zoom-value').textContent.includes('1,3'));
- click(195,145);
- const expectedZoomPick=vm.runInContext(`(()=>{const b=state.bodies.find(b=>b.id===selected);return window.OrbitaPlanetRenderer.pickSurface(b,50/(168*1.25),-20/(168*1.25),{time:state.time,rotationTime:planetRenderer.rotationTime(b,state.time),...window.OrbitaPlanetRenderer.homeView(b,planetRenderer.rotationTime(b,state.time))});})()`,sandbox);
+ click(.25,-.1);
+ const expectedZoomPick=vm.runInContext(`(()=>{const b=state.bodies.find(b=>b.id===selected);return window.OrbitaPlanetRenderer.pickSurface(b,.25,-.1,{time:state.time,rotationTime:planetRenderer.rotationTime(b,state.time),yaw,pitch});})()`,sandbox);
  assert(Math.abs(Number(element('lab-target-lat').value)-expectedZoomPick.latitude)<.001);
  assert(Math.abs(Number(element('lab-target-lon').value)-expectedZoomPick.longitude)<.001);
- element('lab-view-reset').onclick();frames.shift()(1860);click(170,135);
- assert.equal(element('lab-zoom-value').textContent,'1×');
- assert.deepEqual([element('lab-target-lat').value,element('lab-target-lon').value],coordsBeforeDrag);
- delete sandbox.window.devicePixelRatio;
- globe.listeners.pointerdown[0]({target:globe,pointerId:1,clientX:170,clientY:135});
- globe.listeners.pointermove[0]({pointerId:1,clientX:220,clientY:135});
- globe.listeners.pointerup[0]({pointerId:1,clientX:220,clientY:135});
- assert.deepEqual([element('lab-target-lat').value,element('lab-target-lon').value],coordsBeforeDrag);
  element('lab-target-lat').value='-23.5';element('lab-target-lon').value='-46.6';element('lab-target-lat').oninput();
  assert.equal(element('lab-target-lat').value,'-23.5');
  element('lab-center-target').onclick();frames.shift()(1900);
@@ -321,15 +307,12 @@ module.exports=(async()=>{
  element('lab-compare').open=false;element('lab-compare').listeners.toggle[0]();
  console.log('Before/now UI OK: preserved globe, current indicators, fallback rendering and no scenario mutation.');
 
- // Exercise the cinematic UI with an available renderer while retaining the DOM harness.
+ // Impacts continue in the main scene without a second camera or magnification.
  vm.runInContext('savedDraw=planetRenderer.draw;savedAvailable=planetRenderer.available;planetRenderer.available=true;planetRenderer.draw=(g,b,x,y,r,options)=>{window.cinemaOptions=options;return true;}',sandbox);
- element('lab-cinema').checked=true;frames.shift()(2001);
- assert.equal(element('lab-cinema-exit').hidden,false);
- assert(sandbox.window.cinemaOptions.zoom>1);
- element('lab-cinema-exit').onclick();frames.shift()(2002);
- assert.equal(element('lab-cinema-exit').hidden,true);assert(sandbox.window.cinemaOptions.zoom>1);
- for(let i=0;i<100;i++)frames.shift()(2100+i*16);
- assert(Math.abs(sandbox.window.cinemaOptions.zoom-1)<.001);
+ frames.shift()(2001);
+ assert.equal(sandbox.window.cinemaOptions.zoom,undefined);
+ assert.equal(sandbox.window.cinemaOptions.yaw,vm.runInContext('yaw',sandbox));
+ assert.equal(sandbox.window.cinemaOptions.pitch,vm.runInContext('pitch',sandbox));
  vm.runInContext('planetRenderer.draw=savedDraw;planetRenderer.available=savedAvailable;',sandbox);
 
  await element('lab-undo').onclick();
@@ -344,7 +327,7 @@ module.exports=(async()=>{
  element('lab-pick-target').onclick();await new Promise(setImmediate);
  element('lab-pick-target').onclick();await new Promise(setImmediate);
  assert.equal(vm.runInContext('state.paused',sandbox),true);
- console.log('Meteor target UI OK: CSS-scaled globe picking, off-globe rejection, drag/click separation, editable coordinates, targeted launch, impact effects, pause restoration and undo without replay.');
+ console.log('Meteor target UI OK: orbital surface picking, off-globe rejection, editable coordinates, targeted launch, impact effects, pause restoration and undo without replay.');
  const originalMass=vm.runInContext('state.bodies.find(b=>b.name==="Terra").mass',sandbox);
  await element('lab-water-form').onsubmit({preventDefault(){}});
  assert.equal(element('lab-error').textContent,'');
@@ -360,7 +343,7 @@ module.exports=(async()=>{
  assert.equal(vm.runInContext('state.speed',sandbox),speedBeforeLab);
  assert.equal(vm.runInContext('state.paused',sandbox),true);
  vm.runInContext(`selectBody(${JSON.stringify(visualEarth)})`,sandbox);
- await element('lab-open').onclick();
+ await vm.runInContext('labUI.open(selected)',sandbox);
  assert.equal(element('lab-game-panel').hidden,false);
  assert.equal(element('game-population').textContent,'8.000.000.000');
  // Exercise the app's worker transport with an isolated VM running the real worker source.
@@ -382,7 +365,7 @@ module.exports=(async()=>{
  assert.equal(element('lab-date').textContent,element('sim-date').textContent);
  assert.equal(element('lab-clock').textContent,element('sim-clock').textContent);
  assert.equal(vm.runInContext('state.bodies.find(b=>b.name==="Marte").environment.civilization.years',sandbox),1000);
- assert.equal(element('game-evolve-submit').textContent,'Avançar todo o sistema');
+ assert.equal(element('game-evolve-submit').textContent,'Avançar');
  frames.shift()(6500);
  await element('lab-undo').onclick();
  assert.equal(element('game-population').textContent,'8.000.000.000');
@@ -402,7 +385,7 @@ module.exports=(async()=>{
  sandbox.galaxyRestore=calendarBeforeGalaxy;await vm.runInContext('api("load",galaxyRestore)',sandbox);await element('galaxy-sun').onclick();
  console.log('Galaxy time UI OK: background worker jump, shared calendar, all worlds, renderer phase and released controls.');
  vm.runInContext('selectBody(state.bodies.find(b=>b.name==="Marte").id)',sandbox);
- await element('lab-open').onclick();
+ await vm.runInContext('labUI.open(selected)',sandbox);
  element('game-oxygen').value=21;element('game-habitats').value=100;
  await element('game-settings-form').onsubmit({preventDefault(){}});
  element('game-colonists').value=1000000;element('game-colony-tech').value=4;
@@ -418,7 +401,7 @@ module.exports=(async()=>{
  assert.equal(timeWorkers,3);assert.equal(timeTerminated,3);assert(timeProgress>=30);assert.equal(workerSources.size,0);
  console.log('Civilization UI OK: metrics, Earth evolution, integrated orbital calendar, Mars colony/habitats, population chart and undo. (Mock DOM.)');
  vm.runInContext('selectBody("sun")',sandbox);
- await element('lab-open').onclick();
+ await vm.runInContext('labUI.open(selected)',sandbox);
  assert.equal(element('lab-experiments').hidden,true);
  assert.equal(element('lab-game-panel').hidden,true);
  assert.equal(element('lab-temperature').textContent,'—');
@@ -426,7 +409,7 @@ module.exports=(async()=>{
  for(const name of ['Júpiter','Saturno','Urano','Netuno']){
   sandbox.giantName=name;
   vm.runInContext('selectBody(state.bodies.find(b=>b.name===giantName).id)',sandbox);
-  await element('lab-open').onclick();
+  await vm.runInContext('labUI.open(selected)',sandbox);
   assert.equal(element('lab-experiments').hidden,false);
   assert.equal(element('lab-water-action').hidden,true);
   assert.equal(element('lab-rocky-atmos-action').hidden,true);
@@ -446,7 +429,7 @@ module.exports=(async()=>{
  }
  sandbox.rockyName='Marte';
  vm.runInContext('selectBody(state.bodies.find(b=>b.name===rockyName).id)',sandbox);
- await element('lab-open').onclick();
+ await vm.runInContext('labUI.open(selected)',sandbox);
  assert.equal(element('lab-water-action').hidden,false);
  assert.equal(element('lab-giant-action').hidden,true);
  assert.equal(element('lab-temperature-label').textContent,'Temperatura agora');
@@ -525,13 +508,13 @@ module.exports=(async()=>{
   await new Promise(setImmediate);checkPlayback(35);
   vm.runInContext('selectBody(state.bodies.find(b=>b.kind==="planet").id)',sandbox);await new Promise(setImmediate);checkPlayback(2);
   await vm.runInContext("api('control',{speed:7.25})",sandbox);
-  await element('lab-open').onclick();checkPlayback();
+  await vm.runInContext('labUI.open(selected)',sandbox);checkPlayback();
   await element('lab-play').onclick();assert.equal(vm.runInContext('state.speed',sandbox),7.25);
   await element('lab-play').onclick();checkPlayback();
   element('lab-pick-target').onclick();await new Promise(setImmediate);
   assert.equal(vm.runInContext('state.paused',sandbox),true);assert.equal(vm.runInContext('state.speed',sandbox),7.25);
   element('lab-dialog').close();await new Promise(setImmediate);checkPlayback();
-  await element('lab-open').onclick();
+  await vm.runInContext('labUI.open(selected)',sandbox);
   await element('lab-water-form').onsubmit({preventDefault(){}});checkPlayback();
   await element('lab-undo').onclick();checkPlayback();
   element('lab-pick-target').onclick();await new Promise(setImmediate);
@@ -540,7 +523,7 @@ module.exports=(async()=>{
   await element('lab-undo').onclick();checkPlayback();
   element('lab-dialog').close();await new Promise(setImmediate);checkPlayback();
   // Closing immediately during asynchronous opening must not change the clock.
-  const opening=element('lab-open').onclick();element('lab-dialog').close();await opening;await new Promise(setImmediate);checkPlayback();
+  const opening=vm.runInContext('labUI.open(selected)',sandbox);element('lab-dialog').close();await opening;await new Promise(setImmediate);checkPlayback();
   await element('surface-view').onclick();checkPlayback();
   const lockedRotation=vm.runInContext('planetRenderer.rotationTime(state.bodies.find(b=>b.id===surfaceBody),state.time)',sandbox);
   await vm.runInContext("api('lab-step',{days:.01})",sandbox);
@@ -612,7 +595,7 @@ module.exports=(async()=>{
  // Fixed laboratory steps remain exact, even with a tiny camera-dependent rate.
  const stepStart=evaluate('state.time');await evaluate("api('lab-step',{days:30})");
  assert(Math.abs(evaluate('state.time')-stepStart-30)<1e-10);
- for(const dialog of ['lab-dialog','surface-dialog']){
+ for(const dialog of ['surface-dialog']){
   if(dialog==='lab-dialog')element(dialog).hidden=false;else element(dialog).open=true;assert.equal(evaluate('adaptiveSpeedLimit(state)'),2);
   assert.equal(evaluate('localSimulation.playbackSpeed(state,.1)'),2);if(dialog==='lab-dialog')element(dialog).hidden=true;else element(dialog).open=false;
  }
@@ -652,3 +635,20 @@ module.exports=(async()=>{
  console.log('Research UI OK: protocols, thermal and microbial interventions, tabs and complete undo.');
 
 })().catch(e=>{console.error(e);process.exitCode=1;});
+
+// A nearby laboratory is only a HUD and never replaces the orbital camera.
+module.exports=Promise.resolve(module.exports).then(async()=>{
+ const evaluate=code=>vm.runInContext(code,sandbox);
+ const id=evaluate("state.bodies.find(b=>b.name==='Marte').id");
+ evaluate('labUI.navigation(null,false,true)');
+ const before=evaluate('JSON.stringify([yaw,pitch,distance,targetDistance,camera.center])');
+ evaluate(`labUI.navigation(${JSON.stringify(id)},true,false)`);await new Promise(setImmediate);
+ assert.equal(element('lab-dialog').hidden,false);
+ assert.equal(evaluate('JSON.stringify([yaw,pitch,distance,targetDistance,camera.center])'),before);
+ assert.equal(element('universe').inert,undefined);
+ evaluate(`labUI.navigation(${JSON.stringify(id)},false,false)`);assert.equal(element('lab-dialog').hidden,false);
+ evaluate(`labUI.navigation(${JSON.stringify(id)},false,true)`);assert.equal(element('lab-dialog').hidden,true);
+ evaluate(`labUI.navigation(${JSON.stringify(id)},true,false)`);await new Promise(setImmediate);assert.equal(element('lab-dialog').hidden,false);
+ element('lab-dialog').close();evaluate(`labUI.navigation(${JSON.stringify(id)},true,false)`);assert.equal(element('lab-dialog').hidden,true);
+ console.log('Orbital laboratory OK: camera preserved, navigation active, distance hysteresis and manual dismissal.');
+});

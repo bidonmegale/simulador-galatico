@@ -4,6 +4,38 @@
  const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
  const clone=x=>JSON.parse(JSON.stringify(x));
  function finite(v,label,min,max){const n=Number(v);if(v===null||v===''||typeof v==='boolean'||!Number.isFinite(n)||n<min||n>max)throw new Error(`${label}: informe um valor entre ${min} e ${max}.`);return n;}
+ const SPACE_PROJECTS=[
+  {id:'satellites',name:'Rede de satélites',k:.7,cost:100,years:30,power:1e12,requires:null,description:'Comunicação e primeiros painéis solares. Abre a indústria orbital.'},
+  {id:'orbital',name:'Usinas orbitais',k:.95,cost:10000,years:500,power:1e17,requires:'satellites',description:'Frotas de painéis e estações de montagem em órbita do planeta.'},
+  {id:'collectors',name:'Coletores estelares',k:1.05,cost:100000,years:5000,fraction:.001,requires:'orbital',description:'Indústria junto à estrela: coleta até 0,1% de sua luminosidade.'},
+  {id:'dyson',name:'Enxame de Dyson',k:1.5,cost:1000000,years:50000,fraction:.5,requires:'collectors',description:'Amplia os coletores para até 50% da luminosidade estelar. Energia usada no espaço.'}
+ ];
+ function spacePower(body,state){
+  const c=body.environment.civilization;if(!Object.keys(c.space.projects).length)return 0;const star=state.bodies.find(b=>b.id==='sun'&&b.kind==='star');
+  if(!star||c.population<1)return 0;
+  const health=c.space.health,luminosity=(star.luminosity_solar??1)*3.828e26;
+  const claim=x=>SPACE_PROJECTS.reduce((sum,p)=>sum+(p.fraction||0)*(x?.projects?.[p.id]||0),0);
+  const total=state.bodies.reduce((sum,b)=>sum+claim(b.environment?.civilization?.space),0);
+  return health*SPACE_PROJECTS.reduce((sum,p)=>sum+(c.space.projects[p.id]||0)*(p.fraction?luminosity*p.fraction*Math.min(1,.6/Math.max(total,1e-12)):p.power*Math.min(10,Math.max(0,flux(body,state))/1361)),0);
+ }
+ function spaceStatus(body,state){
+  const c=gameEnsure(body),m=gameMetrics(body,state),star=state.bodies.some(b=>b.id==='sun'&&b.kind==='star');
+  return SPACE_PROJECTS.map(p=>{
+   const progress=c.space.projects[p.id]||0;
+   const reason=progress>=1?'Concluído':c.space.active===p.id?'Em construção':c.space.active?'Outra obra em andamento':!star?'Requer estrela':c.population<1000000?'Requer 1 milhão de habitantes':m.support<=.5?'Requer população sustentada':p.requires&&(c.space.projects[p.requires]||0)<1?'Conclua '+SPACE_PROJECTS.find(x=>x.id===p.requires).name:(m.kardashev??-Infinity)<p.k?'Requer Kardashev '+p.k:!Object.hasOwn(c.space.projects,p.id)&&c.space.industry<p.cost?'Capacidade industrial insuficiente':'';
+   return {...p,progress,reason,available:!reason};
+  });
+ }
+ function advanceSpace(body,state,dt,m){
+  const c=gameEnsure(body),space=c.space,supported=c.population>=1000000&&m.support>.5&&state.bodies.some(b=>b.id==='sun'&&b.kind==='star');
+  if(supported){
+   const workforce=Math.min(1, c.population/8e9)*(1-c.infrastructure_damage);
+   space.industry=Math.min(2000000,space.industry+dt*workforce*Math.pow(10,Math.max(0,c.technology-4)));
+   space.health=1-(1-space.health)*Math.exp(-dt*workforce/500);
+   const project=SPACE_PROJECTS.find(p=>p.id===space.active);
+   if(project){space.projects[project.id]=Math.min(1,(space.projects[project.id]||0)+dt*workforce/project.years);if(space.projects[project.id]>=1)space.active=null;}
+  }else space.health*=Math.exp(-dt/1000);
+ }
  function giant(b){
   if(!b||b.kind!=='planet'||b.mass<=0||b.radius<=0)return false;
   if(b.exoplanet_class==='gas'||b.environment?.model==='giant'||window.ORBITA_LAB_PROFILES?.[b.name]?.model==='giant')return true;
@@ -67,9 +99,9 @@
   e.history.push(sample);e.history=e.history.slice(-180);
  }
  function relaxTemperature(body,state,days){
-  const e=body.environment,settle=Math.exp(-days/80);e.impact_dust=(e.impact_dust||0)*settle;
+  const e=body.environment,settle=Math.exp(-days/(365.25*(1+19*(e.civilization?.ecological_stress||0))));e.impact_dust=(e.impact_dust||0)*settle;
   const m=analyse(body,state);e.temperature_k=clamp(m.equilibrium_k+(m.temperature_k-m.equilibrium_k)*Math.exp(-days/m.tau_days),2.725,1e7);
-  e.impact_dust*=settle;
+
  }
  function visualSnapshot(body){const e=body.environment;return {radius:body.radius,mass:body.mass,environment:clone({...e,history:[],experiments:[],civilization:{...e.civilization,history:[]}})};}
  function advance(state,days){for(const body of state.bodies){if(!supported(body))continue;
@@ -116,14 +148,14 @@
   const e=ensure(body,state);if(!e)throw new Error('Este corpo está fora do laboratório de superfície da V1.');
   const prior=before(body,state,true),metrics=analyse(body,state);
   if(data.action==='game_evolve'){
-   const years=finite(data.years,'Anos do sistema',1,10000);
+   const years=finite(data.years,'Anos do sistema',1,1000000);
    if(typeof advanceYears!=='function')throw new Error('O avanço global requer o motor orbital.');
    advanceYears(years);
    const current=state.bodies.find(b=>b.id===data.target);
    if(current&&supported(current))log(current,state,'game_evolve','Todo o sistema avançou '+years+' anos: calendário, órbitas aproximadas, clima e civilizações. Um ano equivale a 365,25 dias.',prior);
    return current;
   }
-  if(['game_settings','game_colonize'].includes(data.action)){const description=gameAction(body,state,data);log(body,state,data.action,description,prior);return body;}
+  if(['game_settings','game_colonize','space_project'].includes(data.action)){const description=gameAction(body,state,data);log(body,state,data.action,description,prior);return body;}
   if(e.model==='giant'&&['water','atmosphere'].includes(data.action))throw new Error('Use os controles de atmosfera gigante; não há superfície para depositar água.');
   if(data.action==='thermal_pulse'){
    const delta=finite(data.delta_k,'Variação térmica',-500,500),next=e.temperature_k+delta;
@@ -152,6 +184,7 @@
    promote(body,state);Object.assign(e,{dry_pressure_bar:pressure,greenhouse_k:greenhouse,albedo});
    log(body,state,'atmosphere','Parâmetros de atmosfera e reflexão alterados; o novo equilíbrio é atingido gradualmente.',prior);
   }else if(data.action==='meteor'){
+   const composition=projectileComposition(data.composition),comet=data.projectile_type==='comet';
    const diameter=finite(data.diameter_km,'Diâmetro em km',.001,2000),density=finite(data.density,'Densidade em kg/m³',100,20000),speed=finite(data.speed_kms,'Velocidade de lançamento em km/s',.1,200),radius=diameter/2,mass=4/3*Math.PI*(radius*1000)**3*density;
    if(mass>body.mass*MSUN*.01||radius>body.radius*.2)throw new Error('Este projétil é grande demais para o modelo local. Reduza seu diâmetro ou densidade.');
    if(state.bodies.length>=1000||state.bodies.filter(b=>!b.catalog).length+(body.catalog?2:1)>60)throw new Error('Limite de corpos atingido.');
@@ -159,25 +192,41 @@
    const latitude=targeted?finite(data.latitude_deg,'Latitude',-90,90):0,longitude=targeted?finite(data.longitude_deg,'Longitude',-180,180):0;
    promote(body,state);const distance=meteorLaunchDistance(body,state,radius)/(AU/1000),id=`meteor-${Date.now()}-${Math.random().toString(36).slice(2)}`;
    const flight=radialFlightDays(body,distance*(AU/1000),body.radius+radius,speed),normal=targeted?surfaceNormal(body,latitude,longitude,state.time+flight):[1,0,0];
-   state.bodies.push({id,name:'Meteoro experimental',kind:'asteroid',parent:body.id,mass:mass/MSUN,radius,color:'#ff9858',position:body.position.map((v,k)=>v+normal[k]*distance),velocity:body.velocity.map((v,k)=>v-normal[k]*speed*86400/(AU/1000))});
+   state.bodies.push({id,composition,name:comet?'Cometa experimental':'Meteoro experimental',kind:'asteroid',parent:body.id,mass:mass/MSUN,radius,color:comet?'#a6eaff':'#ff9858',position:body.position.map((v,k)=>v+normal[k]*distance),velocity:body.velocity.map((v,k)=>v-normal[k]*speed*86400/(AU/1000))});
    state.collisions=true;state.paused=false;state.speed=.1;
-   log(body,state,'meteor',targeted?`Meteoro lançado para latitude ${latitude.toFixed(2)}°, longitude ${longitude.toFixed(2)}°. Rotação prevista na chegada; perturbações podem desviar o contato.`:'Meteoro lançado. O aquecimento será aplicado quando houver colisão.',prior,{projectile:id});
+   log(body,state,'meteor',targeted?`${comet?'Cometa':'Meteoro'} lançado para latitude ${latitude.toFixed(2)}°, longitude ${longitude.toFixed(2)}°. Rotação prevista na chegada; perturbações podem desviar o contato.`:`${comet?'Cometa':'Meteoro'} lançado. Materiais e calor serão depositados na colisão.`,prior,{projectile:id});
   }else throw new Error('Experimento desconhecido.');
   return body;
+ }
+ function projectileComposition(raw){
+  const value=raw||{water:0,rock:100,metal:0};
+  const result={};for(const key of ['water','rock','metal'])result[key]=finite(value[key],'Composição (%)',0,100);
+  if(Math.abs(result.water+result.rock+result.metal-100)>1e-6)throw new Error('A composição deve somar 100%.');
+  return result;
  }
  function impact(body,event,state){
   if(!supported(body)||!(event.energy_j>0))return;
   const e=ensure(body,state),prior=before(body,state,true),m=analyse(body,state);
+  if(event.delivered_water_kg>0&&e.model!=='giant'){
+   e.water_liters+=event.delivered_water_kg;e.added_water_liters+=event.delivered_water_kg;
+   log(body,state,'water',`Impacto entregou ${event.delivered_water_kg.toExponential(3)} kg de água (litros equivalentes). Fusão integral: sem ejeção ou escape; a temperatura determina a fase.`,prior);
+  }
   e.temperature_k=clamp(e.temperature_k+event.energy_j*.1/m.capacity_j_k,2.725,1e7);
   const c=gameEnsure(body);
   // Population and complex ecosystems are more fragile than sheltered microbes or knowledge.
   const globalDamage=1-Math.exp(-event.energy_j/Math.max(1e18,4*Math.PI*(body.radius*1000)**2*2e10));
-  c.population*=Math.max(1e-6,1-globalDamage);c.biosphere*=1-globalDamage*.97;
+  const dose=event.energy_j/Math.max(1e18,4*Math.PI*(body.radius*1000)**2*2e10);
+  c.population*=Math.exp(-dose*(1-.8*c.habitats*(1-c.infrastructure_damage)));
+  c.vegetation*=Math.exp(-dose*.6);c.animals*=Math.exp(-dose);
+  c.biosphere=Math.sqrt(c.vegetation*c.animals);
+  c.evolution*=Math.exp(-dose);
+  c.space.health*=Math.exp(-dose*.1);
+  c.recovery_years=Math.min(1e8,c.recovery_years+200000*globalDamage+500000*Math.log1p(dose));
   c.microbial_life*=Math.exp(-event.energy_j/Math.max(1e18,4*Math.PI*(body.radius*1000)**2*3e12));
   c.technology=Math.max(0,c.technology-globalDamage*(.2+.8*globalDamage));
   c.ecological_stress=1-(1-c.ecological_stress)*(1-globalDamage);
   c.infrastructure_damage=1-(1-c.infrastructure_damage)*(1-globalDamage*.95);
-  if(c.population<1){c.population=0;c.evolution=Math.min(c.evolution,.95);}
+  if(c.population<1){c.population=0;c.evolution=0;}
   if(e.model!=='giant'){const air=1-Math.exp(-e.dry_pressure_bar/.05),area=4*Math.PI*(body.radius*1000)**2,injection=(1-Math.exp(-event.energy_j/(area*1e9)))*air;e.impact_dust=1-(1-(e.impact_dust||0))*(1-injection);}
   if(e.model==='giant'){
    event.crater_km=0;log(body,state,'impact','Impacto atmosférico: 10% da energia depositada na coluna global de 1 bar; sem cratera sólida. Não simula ablação nem pluma local.',prior,{energy_j:event.energy_j,crater_km:0});return;
@@ -211,7 +260,7 @@
    return value;
   };
   e.history=raw.history.map(x=>({time:finite(x.time,'Tempo',0,1e10),...(x.game_years!=null?{game_years:finite(x.game_years,'Anos de jogo',0,1e15)}:{}),...sample(x)}));
-  e.experiments=raw.experiments.map(x=>{if(!['water','atmosphere','giant_atmosphere','meteor','impact','game_evolve','game_settings','game_colonize','thermal_pulse','seed_life'].includes(x.type))throw new Error('Experimento salvo inválido.');const result={id:String(x.id||'').slice(0,100),type:x.type,time:finite(x.time,'Tempo',0,1e10),description:String(x.description||'').slice(0,500),before:sample(x.before),...(x.after!=null?{after:sample(x.after)}:{})};for(const key of ['energy_j','crater_km'])if(x[key]!=null)result[key]=finite(x[key],key,0,1e50);if(x.thermal_energy_j!=null)result.thermal_energy_j=finite(x.thermal_energy_j,'Energia térmica',-1e50,1e50);if(x.projectile)result.projectile=String(x.projectile).slice(0,100);return result;});
+  e.experiments=raw.experiments.map(x=>{if(!['water','atmosphere','giant_atmosphere','meteor','impact','game_evolve','game_settings','game_colonize','thermal_pulse','seed_life','space_project'].includes(x.type))throw new Error('Experimento salvo inválido.');const result={id:String(x.id||'').slice(0,100),type:x.type,time:finite(x.time,'Tempo',0,1e10),description:String(x.description||'').slice(0,500),before:sample(x.before),...(x.after!=null?{after:sample(x.after)}:{})};for(const key of ['energy_j','crater_km'])if(x[key]!=null)result[key]=finite(x[key],key,0,1e50);if(x.thermal_energy_j!=null)result.thermal_energy_j=finite(x.thermal_energy_j,'Energia térmica',-1e50,1e50);if(x.projectile)result.projectile=String(x.projectile).slice(0,100);return result;});
   e.craters=raw.craters.map(x=>{if(!Array.isArray(x.normal)||x.normal.length!==3)throw new Error('Normal da cratera inválida.');return {time:finite(x.time,'Tempo',0,1e10),...(x.game_years!=null?{game_years:finite(x.game_years,'Anos de jogo',0,1e15)}:{}),diameter_km:finite(x.diameter_km,'Cratera',0,1e9),energy_j:finite(x.energy_j,'Energia',0,1e50),normal:x.normal.map(v=>finite(v,'Normal',-1,1))};});
   return e;
  }
@@ -221,18 +270,23 @@
   if(!e.civilization){const earth=body.name==='Terra'&&e.model!=='giant';e.civilization={version:1,years:0,population:earth?8e9:0,technology:earth?4:0,biosphere:earth?1:0,evolution:earth?1:0,oxygen_percent:earth?21:0,habitats:0,ecological_stress:0,infrastructure_damage:0,history:[]};}
   e.civilization.ecological_stress??=0;e.civilization.infrastructure_damage??=0;
   e.civilization.microbial_life??=e.civilization.biosphere;
+  e.civilization.vegetation??=e.civilization.biosphere;
+  e.civilization.animals??=e.civilization.biosphere;
+  e.civilization.recovery_years??=0;
+  e.civilization.strategy??='balanced';
+  e.civilization.space??={industry:e.civilization.technology>=4?100:0,health:1,active:null,projects:{}};
   return e.civilization;
  }
  function gameMetrics(body,state){
   const c=gameEnsure(body),m=analyse(body,state);
   const temperature=Math.exp(-((Math.max(0,Math.abs(m.temperature_k-288.15)-3)/45)**2)),pressure=Math.exp(-(Math.max(0,Math.abs(Math.log(Math.max(m.pressure_bar,1e-12)))-Math.log(1.1))**2)/3),area=4*Math.PI*(body.radius*1000)**2;
   const water=Math.min(1,m.liquid_liters/(area*10000)),oxygenPressure=c.oxygen_percent*body.environment.dry_pressure_bar,oxygen=Math.exp(-((Math.max(0,Math.abs(oxygenPressure-21)-2)/15)**2)),gravity=Math.exp(-((Math.max(0,Math.abs(m.gravity-9.81)-1)/18)**2));
-  const life=m.model==='giant'?0:temperature*pressure*water*gravity,habitability=life*(.4+.6*oxygen),support=Math.min(1,Math.max(habitability*oxygen,c.habitats*.75)*(1+c.technology*.04))*(1-c.infrastructure_damage*.3);
+  const life=m.model==='giant'?0:temperature*pressure*water*gravity,habitability=life*(.4+.6*oxygen)*(1-.95*c.ecological_stress),support=Math.min(1,Math.max(habitability*oxygen,c.habitats*.75)*(1+c.technology*.04))*(1-c.infrastructure_damage*.3);
   const landResources=1-.65*clamp((m.coverage-.9)/.1,0,1),ecology=(.18+.82*c.biosphere)*(1-.6*c.ecological_stress)*landResources;
   const capacity=Math.min(1e15,(body.radius/6371)**2*(1.6e10*habitability**2*ecology+5e8*c.habitats)*(1-.75*c.infrastructure_damage));
   const stages=['Pré-industrial','Industrial','Elétrica','Digital','Espacial','Interplanetária','Interestelar'];
   const technologyLevel=Math.min(6,Math.floor(c.technology)),stage=c.population>=1?stages[technologyLevel]:'Sem civilização';
-  let life_stage=c.biosphere>=.4?'Biosfera complexa':c.microbial_life>=.001?'Vida microbiana':'Sem vida estabelecida';
+  let life_stage=c.population>=1?'Vida inteligente / civilização':c.animals>=.05?'Vida animal':c.vegetation>=.05?'Vida vegetal e fotossintética':c.microbial_life>=.001?'Vida microbiana':'Sem vida estabelecida';
   if(c.population>=1&&c.biosphere<.05)life_stage=c.habitats>0?'Colônia em habitats':'Colônia sem biosfera';
   const tips=[];
   if(m.model==='giant')tips.push('Gigante: construa habitats flutuantes para sustentar uma colônia.');
@@ -248,11 +302,15 @@
   if(c.population>capacity)tips.push('População acima da capacidade: melhore o ambiente ou amplie os habitats.');
   if(!tips.length)tips.push('Ambiente favorável: avance os anos para acompanhar a biosfera e a civilização.');
   const technology_display=technologyLevel===6?6:Math.min(technologyLevel+.99,Math.round(c.technology*100)/100);
-  return {chance:100*life,habitability:100*habitability,support,capacity,stage,technology_display,life_stage,tips,ecological_stress:c.ecological_stress,infrastructure_damage:c.infrastructure_damage,factors:{temperature,pressure,water,oxygen,gravity}};
+  const power_w=c.population*2500*Math.pow(10,(c.technology-4)*1.5)*(1-c.infrastructure_damage)+spacePower(body,state);
+  const kardashev=power_w>0?(Math.log10(power_w)-6)/10:null;
+  return {power_w,kardashev,climate_suitability:100*life,chance:100*life,habitability:100*habitability,support,capacity,stage,technology_display,life_stage,tips,ecological_stress:c.ecological_stress,infrastructure_damage:c.infrastructure_damage,factors:{temperature,pressure,water,oxygen,gravity}};
  }
  function gameExplanation(body,state){
   const c=gameEnsure(body),m=gameMetrics(body,state),reasons=[];
   if((body.environment.impact_dust||0)>.02)reasons.push('Poeira do impacto bloqueia parte da luz e reduz o equilíbrio térmico; ela assenta gradualmente com o tempo.');
+  if(c.recovery_years>1)reasons.push(`Séqu​elas do impacto: escala de recuperação ecológica de ${Math.ceil(c.recovery_years).toLocaleString('pt-BR')} anos, condicionada a clima e vida sobrevivente.`);
+  reasons.push('Fotossíntese aumenta o oxigênio gradualmente; fauna depende de produtores e oxigênio. Evolução inteligente não é garantida na natureza.');
   if(c.population<1)reasons.push(c.microbial_life>.001?'Microrganismos sobrevivem, mas uma nova civilização depende da recuperação da biosfera complexa e da evolução natural.':'Sem população: condições favoráveis permitem o surgimento gradual da vida, ou você pode enviar uma colônia.');
   else if(m.support<=.5){const labels={temperature:'temperatura',pressure:'pressão',water:'água líquida',oxygen:'oxigênio',gravity:'gravidade'},weakest=Object.keys(labels).sort((a,b)=>m.factors[a]-m.factors[b])[0];reasons.push('A população está caindo por falta de suporte de sobrevivência; o fator natural mais limitante é '+labels[weakest]+'. Habitats podem ajudar.');}
   else if(c.population>m.capacity)reasons.push('A população está caindo porque supera os recursos disponíveis; a capacidade atual é menor que o número de habitantes.');
@@ -278,34 +336,54 @@
    const dt=Math.min(10,remaining);
    if(evolveClimate)relaxTemperature(body,state,dt*YEAR_DAYS);
    const m=gameMetrics(body,state),q=m.chance/100,s=m.support,capacity=m.capacity;
+   const restoration=c.strategy==='ecology'?2:1;
    if(q>=.45){
-    c.ecological_stress*=Math.exp(-dt*q/(1500+5000*c.ecological_stress));
-    const ecologicalYears=500+5000*c.ecological_stress;
-    c.microbial_life=1-(1-c.microbial_life)*Math.exp(-dt*q/120);
-    c.biosphere=1-(1-c.biosphere)*Math.exp(-dt*q*c.microbial_life/ecologicalYears);
-    c.evolution=Math.min(1,c.evolution+dt*q*c.biosphere/2000);
-    if(c.evolution>=1&&c.biosphere>=.4&&c.microbial_life>=.5&&c.population===0){c.population=1000;c.technology=0;}
+    const recovery=Math.max(2000,c.recovery_years);
+    c.ecological_stress*=Math.exp(-dt*q*restoration/recovery);
+    c.recovery_years=Math.max(0,c.recovery_years-dt*q*restoration);
+    const health=q*(1-c.ecological_stress),microYears=c.microbial_life>.001?200:200000;
+    c.microbial_life=1-(1-c.microbial_life)*Math.exp(-dt*health/microYears);
+    if(c.microbial_life>.1)c.vegetation=1-(1-c.vegetation)*Math.exp(-dt*health*c.microbial_life*restoration/(c.vegetation>.01?3000:1000000));
+    const oxygenSupply=c.vegetation*health;
+    c.oxygen_percent=clamp(c.oxygen_percent+(23*oxygenSupply-c.oxygen_percent)*(1-Math.exp(-dt/50000)),0,100);
+    const animalSupport=health*c.vegetation*clamp(c.oxygen_percent*body.environment.dry_pressure_bar/10,0,1);
+    if(c.vegetation>.1&&c.oxygen_percent*body.environment.dry_pressure_bar>2)c.animals=1-(1-c.animals)*Math.exp(-dt*animalSupport/(c.animals>.01?10000:2000000));
+    else c.animals*=Math.exp(-dt/500);
+    if(c.animals>.3&&c.ecological_stress<.1)c.evolution=Math.min(1,c.evolution+dt*animalSupport/5000000);
+    if(c.evolution>=1&&c.animals>=.4&&c.population===0){c.population=1000;c.technology=0;}
+   }else {
+    c.vegetation*=Math.exp(-dt*(.45-q)/100);
+    c.animals*=Math.exp(-dt*(.45-q)/30);
+    c.microbial_life*=Math.exp(-dt*(.45-q)/(m.factors.temperature>.01?3000:300));
+    c.oxygen_percent*=Math.exp(-dt/100000);
    }
-   else {c.biosphere*=Math.exp(-dt*(.45-q)/100);
-    // Sheltered microorganisms outlast complex life, but cannot survive indefinitely.
-    c.microbial_life*=Math.exp(-dt*(.45-q)/(m.factors.temperature>.01?3000:300));}
+   c.biosphere=Math.sqrt(c.vegetation*c.animals);
    if(c.population>0){
-    if(s>.45){const workforce=Math.min(1,Math.log10(c.population+1)/8),rebuildYears=250+2000*c.infrastructure_damage/(.35+c.technology/6);c.infrastructure_damage*=Math.exp(-dt*workforce*(.3+s)/rebuildYears);}
+    if(s>.45){const workforce=Math.min(1,Math.log10(c.population+1)/8),rebuildYears=250+2000*c.infrastructure_damage/(.35+c.technology/6);c.infrastructure_damage*=Math.exp(-dt*workforce*(.3+s)*(c.strategy==='rebuild'?2:1)/rebuildYears);}
     if(s>.5&&capacity>0){const rate=.025*(2*s-1),factor=Math.exp(-rate*dt);c.population=capacity/(1+(capacity/c.population-1)*factor);}
     else c.population*=Math.exp(-dt*(.02+Math.max(0,.5-s)*.3));
-    if(c.population<1){c.population=0;c.evolution=Math.min(c.evolution,.95);}
-    if(c.population>=1000&&s>.5)c.technology=Math.min(6,c.technology+dt*(.0008+.0015*s)*Math.min(1,Math.log10(c.population+1)/9)*(1-c.technology/6)*(1-.85*c.infrastructure_damage));
+    if(c.population<1){c.population=0;c.evolution=0;}
+    if(c.population>=1000&&s>.5)c.technology=Math.min(6,c.technology+dt*(c.strategy==='research'?1.8:c.strategy==='balanced'?1:.6)*(.00008+.00015*s)*Math.min(1,Math.log10(c.population+1)/9)*(1-c.technology/6)*(1-.85*c.infrastructure_damage));
     else if(s<.4)c.technology=Math.max(0,c.technology-dt*.003*(.4-s));
    }
    if(c.technology>=5.995)c.technology=6;
+   advanceSpace(body,state,dt,m);
    c.years+=dt;remaining-=dt;if(recordGame(body,state,false,interval)&&evolveClimate)record(body,state,true);
   }
   if(evolveClimate)recordGame(body,state,true);
  }
  function gameAction(body,state,data){
   const c=gameEnsure(body);
+  if(data.action==='space_project'){
+   if(data.project==='pause'){if(!c.space.active)throw new Error('Nenhuma obra ativa.');c.space.active=null;return 'Construção espacial pausada; progresso preservado.';}
+   const p=spaceStatus(body,state).find(p=>p.id===data.project);
+   if(!p||!p.available)throw new Error(p?.reason||'Projeto desconhecido.');
+   if(!Object.hasOwn(c.space.projects,p.id)){c.space.industry-=p.cost;c.space.projects[p.id]=0;}
+   c.space.active=p.id;return p.name+': construção iniciada. Avance o tempo para acompanhar.';
+  }
     if(data.action==='game_settings'){
-   const oxygen=finite(data.oxygen_percent,'Oxigênio (%)',0,100),habitats=finite(data.habitats,'Cobertura de habitats',0,1);Object.assign(c,{oxygen_percent:oxygen,habitats});
+   if(data.strategy!=null&&!['balanced','ecology','rebuild','research'].includes(data.strategy))throw new Error('Prioridade inválida.');
+   const oxygen=finite(data.oxygen_percent,'Oxigênio (%)',0,100),habitats=finite(data.habitats,'Cobertura de habitats',0,1);Object.assign(c,{oxygen_percent:oxygen,habitats,strategy:data.strategy??c.strategy});
    return 'Oxigênio e habitats ajustados pelas regras do jogo; sem alteração da massa gravitacional.';
   }
   if(data.action==='game_colonize'){
@@ -320,11 +398,20 @@
   const c={version:1};
   for(const [key,min,max] of [['years',0,1e15],['population',0,1e15],['technology',0,6],['biosphere',0,1],['evolution',0,1],['oxygen_percent',0,100],['habitats',0,1]])c[key]=finite(raw[key],key,min,max);
   for(const key of ['ecological_stress','infrastructure_damage'])c[key]=finite(raw[key]??0,key,0,1);
+  for(const key of ['vegetation','animals'])c[key]=finite(raw[key]??c.biosphere,key,0,1);
+  c.recovery_years=finite(raw.recovery_years??0,'Recuperação',0,1e8);
+  c.strategy=raw.strategy??'balanced';if(!['balanced','ecology','rebuild','research'].includes(c.strategy))throw new Error('Prioridade inválida.');
+  const space=raw.space??{industry:c.technology>=4?100:0,health:1,active:null,projects:{}};
+  if(!space||typeof space!=='object'||!space.projects||typeof space.projects!=='object'||Array.isArray(space.projects))throw new Error('Infraestrutura espacial inválida.');
+  c.space={industry:finite(space.industry,'Indústria',0,2000000),health:finite(space.health,'Conservação orbital',0,1),active:space.active,projects:{}};
+  for(const [id,value] of Object.entries(space.projects)){if(!SPACE_PROJECTS.some(p=>p.id===id))throw new Error('Projeto salvo desconhecido.');c.space.projects[id]=finite(value,'Progresso orbital',0,1);}
+  if(space.active!==null&&(!SPACE_PROJECTS.some(p=>p.id===space.active)||(c.space.projects[space.active]||0)>=1))throw new Error('Obra ativa inválida.');
+  for(const p of SPACE_PROJECTS)if((c.space.projects[p.id]||space.active===p.id)&&p.requires&&(c.space.projects[p.requires]||0)<1)throw new Error('Pré-requisito orbital inválido.');
   c.microbial_life=finite(raw.microbial_life??c.biosphere,'Vida microbiana',0,1);
   if(!Array.isArray(raw.history)||raw.history.length>120)throw new Error('Histórico da civilização inválido.');
   c.history=raw.history.map(x=>{if(!x||typeof x!=='object'||Array.isArray(x))throw new Error('Amostra da civilização inválida.');return Object.fromEntries([['years',1e15],['population',1e15],['technology',6],['habitability',100]].map(([key,max])=>[key,finite(x[key],key,0,max)]));});
   return c;
  }
 
- window.OrbitaLab={YEAR_DAYS,gameExplanation,visualSnapshot,rotationProfile,surfaceNormal,radialFlightDays,gameEnsure,gameMetrics,gameAdvance,giant,supported,ensure,analyse,advance,apply,impact,validate};
+ window.OrbitaLab={SPACE_PROJECTS,spaceStatus,spacePower,projectileComposition,YEAR_DAYS,gameExplanation,visualSnapshot,rotationProfile,surfaceNormal,radialFlightDays,gameEnsure,gameMetrics,gameAdvance,giant,supported,ensure,analyse,advance,apply,impact,validate};
 })();

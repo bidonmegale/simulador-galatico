@@ -16,7 +16,7 @@ act('Marte','atmosphere',{pressure_bar:1,greenhouse_k:100,albedo:.3});
 act('Marte','water',{liters:1e19});act('Marte','game_settings',{oxygen_percent:21,habitats:0});
 mars.environment.temperature_k=288.15;
 assert(M.gameMetrics(mars,engine.state).chance>80);
-act('Marte','game_evolve',{years:10000});assert(mars.environment.civilization.population>1000);assert(mars.environment.civilization.technology>1);
+act('Marte','game_evolve',{years:10000});assert.equal(mars.environment.civilization.population,0);assert(mars.environment.civilization.microbial_life>0);
 act('Júpiter','game_colonize',{population:1e6,technology:4});act('Júpiter','game_evolve',{years:50});
 let gas=body('Júpiter'),low=gas.environment.civilization.population;assert(low>0&&low<1e6);
 act('Júpiter','game_settings',{oxygen_percent:21,habitats:1});act('Júpiter','game_evolve',{years:100});assert(gas.environment.civilization.population>low);assert.equal(M.gameMetrics(gas,engine.state).chance,0);

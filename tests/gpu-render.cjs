@@ -61,6 +61,12 @@ for(const [name,material,yaw,pitch] of [['Terra','rock',.35,.75],['Terra','water
  renderer.impactVisuals.set('gpu-impact',{born:1000,point:normal,power:1,scale:.045,duration:20000,gravity:9.81,event:{survivor:body.id,time:0,energy_j:1e25}});
  capture('impacto-'+material,body,{yaw,pitch,light:R.surfaceToWorld(body,normal,0),zoom:4,center:[.68,.08]});
  frames.push({name:'referencia-'+material,size:frameResolution,surface:bodyTexture(body),uniforms:recorded.map(u=>u.name==='uBlastPower'?{...u,value:0}:u)});
+ if(material==='rock')for(const age of [.4,2,5,10]){
+  const now=1000+550+age*(20000-550)/19;
+  capture('pluma-'+age,body,{yaw,pitch,now,zoom:3,center:[.60,.08]});
+  // Freeze weather so the sequence shows the blast, not ordinary wind.
+  frames.at(-1).uniforms=frames.at(-1).uniforms.map(u=>u.name==='uWeatherTime'?{...u,value:0}:u);
+ }
  renderer.impactVisuals.clear();
 }
 // Permanent scars from consecutive real launches must affect the rendered pixels.

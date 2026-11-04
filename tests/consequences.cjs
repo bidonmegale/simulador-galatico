@@ -10,10 +10,10 @@ assert(entry.after.biosphere<entry.before.biosphere);assert(entry.after.technolo
 assert(c.ecological_stress>.5&&c.infrastructure_damage>.5);
 const initialBio=c.biosphere,initialDamage=c.infrastructure_damage;
 // A recovered climate is deliberately not a healed biosphere or rebuilt society.
-b.environment.temperature_k=288.15;assert.equal(M.gameMetrics(b,engine.state).habitability,100);
+b.environment.temperature_k=288.15;assert(M.gameMetrics(b,engine.state).habitability<20);
 assert(c.biosphere<.6);const depressed=M.gameMetrics(b,engine.state).capacity;
 M.gameAdvance(b,engine.state,100,true);
-assert(c.biosphere>initialBio&&c.biosphere<.8);assert(c.infrastructure_damage<initialDamage&&c.infrastructure_damage>.2);
+assert(c.biosphere<.8);assert(c.ecological_stress>.5);assert(c.infrastructure_damage<=initialDamage&&c.infrastructure_damage>.2);
 assert(M.gameMetrics(b,engine.state).capacity<1.6e10);
 const immediate=JSON.parse(JSON.stringify(entry.after));M.gameAdvance(b,engine.state,1000,true);
 assert.deepEqual(JSON.parse(JSON.stringify(entry.after)),immediate,'The immediate report must not be overwritten by later recovery.');

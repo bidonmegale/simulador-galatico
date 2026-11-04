@@ -27,3 +27,16 @@ assert.equal(renderer.impactView(earth,25000),null);
 const shader=R.fragmentShader;
 assert(shader.includes('impactVolume'));assert(shader.includes('surfaceZ'));assert(shader.includes('uBlastMaterial'));assert(shader.includes('uViewOffset'));
 console.log('Impact cinema OK: material classification, ballistic 3D ejecta, gravity scaling, ground occlusion, camera stages/zoom and volume shader contract.');
+
+for(const normal of [[0,1,0],[0,0,1],[0,0,-1]]){
+ const blast={...effect,point:normal};
+ assert.equal(R.impactFront(blast,-1,0),null);assert.equal(R.impactFront(blast,18,0),null);
+ for(const age of [.01,.5,2,10])for(let i=0;i<=96;i++){
+  const p=R.impactFront(blast,age,i/96*Math.PI*2);
+  assert(p.every(Number.isFinite));assert(Math.hypot(...p)>1&&Math.hypot(...p)<1.01);
+ }
+ const start=R.impactFront(blast,2,0),end=R.impactFront(blast,2,2*Math.PI);
+ assert(Math.hypot(...start.map((v,k)=>v-end[k]))<1e-12);
+}
+assert(!fs.readFileSync('static/index.html','utf8').includes('id="lab-open"'));
+console.log('Impact front OK: spherical geometry, polar stability, closed seam, finite lifetime and zoom-only laboratory entry.');
