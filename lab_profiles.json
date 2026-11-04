@@ -1,0 +1,116 @@
+{
+  "source": "Approximate educational initial states; NASA planetary fact sheets and NOAA ocean volume. Not a climate forecast.",
+  "profiles": {
+    "Terra": {
+      "temperature_k": 288.15,
+      "dry_pressure_bar": 1.0,
+      "greenhouse_k": 33,
+      "albedo": 0.306,
+      "water_liters": 1.335e+21
+    },
+    "Marte": {
+      "temperature_k": 210.15,
+      "dry_pressure_bar": 0.0061,
+      "greenhouse_k": 5,
+      "albedo": 0.25,
+      "water_liters": 0
+    },
+    "Mercúrio": {
+      "temperature_k": 440.15,
+      "dry_pressure_bar": 0,
+      "greenhouse_k": 0,
+      "albedo": 0.119,
+      "water_liters": 0
+    },
+    "Vênus": {
+      "temperature_k": 737.15,
+      "dry_pressure_bar": 92,
+      "greenhouse_k": 560,
+      "albedo": 0.75,
+      "water_liters": 0
+    },
+    "Lua": {
+      "temperature_k": 220.15,
+      "dry_pressure_bar": 0,
+      "greenhouse_k": 0,
+      "albedo": 0.12,
+      "water_liters": 0
+    },
+    "Titan": {
+      "temperature_k": 94,
+      "dry_pressure_bar": 1.5,
+      "greenhouse_k": 30,
+      "albedo": 0.27,
+      "water_liters": 0
+    },
+    "Júpiter": {
+      "model": "giant",
+      "temperature_k": 165,
+      "dry_pressure_bar": 1,
+      "greenhouse_k": 0,
+      "albedo": 0.343,
+      "water_liters": 0,
+      "internal_flux_w_m2": 5.4,
+      "optical_depth": 3.4371507063636777,
+      "probe_pressure_bar": 1,
+      "molecular_mass": 2.22,
+      "family": "Gigante gasoso",
+      "composition": "H₂ ~90% · He ~10%; traços omitidos"
+    },
+    "Saturno": {
+      "model": "giant",
+      "temperature_k": 134,
+      "dry_pressure_bar": 1,
+      "greenhouse_k": 0,
+      "albedo": 0.342,
+      "water_liters": 0,
+      "internal_flux_w_m2": 2.0,
+      "optical_depth": 4.826125077521613,
+      "probe_pressure_bar": 1,
+      "molecular_mass": 2.14,
+      "family": "Gigante gasoso",
+      "composition": "H₂ ~96% · He ~3%; traços omitidos"
+    },
+    "Urano": {
+      "model": "giant",
+      "temperature_k": 76,
+      "dry_pressure_bar": 1,
+      "greenhouse_k": 0,
+      "albedo": 0.3,
+      "water_liters": 0,
+      "internal_flux_w_m2": 0.04,
+      "optical_depth": 3.0115645517574574,
+      "probe_pressure_bar": 1,
+      "molecular_mass": 2.64,
+      "family": "Gigante de gelo",
+      "composition": "H₂ ~83% · He ~15% · CH₄ ~2%"
+    },
+    "Netuno": {
+      "model": "giant",
+      "temperature_k": 72,
+      "dry_pressure_bar": 1,
+      "greenhouse_k": 0,
+      "albedo": 0.29,
+      "water_liters": 0,
+      "internal_flux_w_m2": 0.43,
+      "optical_depth": 2.2455951113905743,
+      "probe_pressure_bar": 1,
+      "molecular_mass": 2.58,
+      "family": "Gigante de gelo",
+      "composition": "H₂ ~80% · He ~19% · CH₄ ~1%"
+    }
+  },
+  "moon_sources": [
+    "https://www.esa.int/Science_Exploration/Space_Science/Cassini-Huygens/Facts_about_Titan/(language)/eng-GB",
+    "https://science.nasa.gov/saturn/moons/titan/facts/"
+  ],
+  "moon_model_note": "Titan starts at approximately 94 K and 1.5 bar. Albedo and the 30 K greenhouse reference are educational model parameters, not a radiative-transfer fit. Methane lakes, nitrogen chemistry and subsurface water are not modeled; the water experiment reservoir starts empty.",
+  "giant_sources": [
+    "https://nssdc.gsfc.nasa.gov/planetary/factsheet/planetfact_notes.html",
+    "https://nssdc.gsfc.nasa.gov/planetary/factsheet/jupiterfact.html",
+    "https://nssdc.gsfc.nasa.gov/planetary/factsheet/saturnfact.html",
+    "https://nssdc.gsfc.nasa.gov/planetary/factsheet/uranusfact.html",
+    "https://nssdc.gsfc.nasa.gov/planetary/factsheet/neptunefact.html"
+  ],
+  "giant_model_note": "Educational grey atmosphere calibrated to approximate 1-bar temperatures. Intrinsic fluxes are illustrative fixed parameters, not fitted interior evolution. Dry ideal-gas adiabat, 1–100 bar; no solid surface, chemistry, clouds or deep interior."
+}

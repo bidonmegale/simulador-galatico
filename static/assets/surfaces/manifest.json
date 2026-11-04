@@ -1,0 +1,27 @@
+{
+  "description": "Procedural albedo, uniformly illuminated; generated from the native game shader.",
+  "width": 2048,
+  "height": 1024,
+  "material_sha256": "774a74feed2762ebfdda6a208bf6e86921994d625b2077500ee8ea20981d4c7c",
+  "maps": {
+    "Lua": "01.png",
+    "Mercúrio": "02.png",
+    "Vênus": "03.png",
+    "Titan": "04.png",
+    "Marte": "05.png",
+    "Júpiter": "06.png",
+    "Saturno": "07.png",
+    "Urano": "08.png",
+    "Netuno": "09.png",
+    "Io": "10.png",
+    "Europa": "11.png",
+    "Ganymede": "12.png",
+    "Callisto": "13.png",
+    "Enceladus": "14.png",
+    "Tethys": "15.png",
+    "Dione": "16.png",
+    "Rhea": "17.png",
+    "Iapetus": "18.png",
+    "Triton": "19.png"
+  }
+}

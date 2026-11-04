@@ -1,0 +1,83 @@
+# Revisão visual e correções do Órbita
+
+**Preferência posterior do usuário:** as sombras desta revisão foram retiradas. Planetas, luas e anéis devem permanecer inteiramente visíveis. Futuras IAs com autonomia devem seguir `AGENTS.md` e não reintroduzir lado escuro ou sombras projetadas. As prévias abaixo refletem essa preferência.
+
+A revisão atual melhora os materiais, a definição e a navegação dos globos, preservando a iluminação sem sombras e a física existente. As imagens abaixo foram atualizadas com os materiais atuais.
+
+## Observatório cinematográfico
+
+A interface foi reformulada com painéis compactos em azul profundo e dourado, modo Contemplar e observatório em tela inteira. O observatório oferece passeio de câmera, navegação entre mundos, informações de raio/massa e zoom até 12×. Arrastar interrompe o passeio. Movimento reduzido mantém a câmera e as atmosferas paradas.
+
+Júpiter, Saturno e os gigantes de gelo deixam de usar o albedo estático na renderização WebGL: as atmosferas são calculadas ao vivo. Jatos por latitude, filamentos e circulação da tempestade de Júpiter evoluem em segundos reais. O teste gráfico compara Júpiter e Saturno após **três segundos**, com câmera e rotação do globo paradas. A alternativa Canvas conserva faixas animadas simplificadas.
+
+O Chrome deste ambiente continua impedido de iniciar por uma restrição de socket do Crashpad. A interface é verificada pelo DOM simulado e os materiais pelo OpenGL ES/Mesa; não foi validada uma sessão interativa de navegador.
+
+## Atualização dos globos e controles
+
+A exploração do sistema de luas permite agora aproximar o planeta até preencher a tela: a projeção física assume o tamanho do globo ao chegar perto, ultrapassando o antigo limite de 65 pixels. Os materiais têm quatro vezes mais pixels; detalhes minerais e veios de gelo aparecem no close. Ventos por latitude transportam as nuvens sem mover o solo congelado na inspeção. Esse tempo visual independe da pausa física e respeita movimento reduzido. Comparações usam o mesmo instante atmosférico. A alternativa Canvas interpola a textura e anima nuvens simplificadas.
+
+Para reconstruir as prévias atuais: `bash tests/gpu-render.sh /tmp/orbita-renders-new` e `node tools/preview-globes.cjs /tmp/orbita-renders-new`.
+
+
+- **Texturas e identidade.** Dezenove mapas locais de albedo, de 2048 × 1024 pixels, são preparados pelo próprio shader e embutidos no HTML. Lua e Mercúrio têm crateras em várias escalas; a Lua ganhou bacias ilustrativas em vez de manchas espalhadas pelo globo todo. Europa tem fraturas finas e suas bordas; Enceladus tem quatro fissuras polares localizadas. Io usa caldeiras e depósitos de enxofre. As demais luas variam por material, nome e orientação estável. São ilustrações procedurais, sem novas fotografias ou mapas científicos.
+- **Gigantes e Terra.** As faixas de Júpiter variam em largura e turbulência, e sua tempestade avermelhada aparece na vista inicial do laboratório. Saturno abre com os anéis expostos. A Terra conserva a geografia e usa nuvens mais esparsas, com bordas suaves, filamentos irregulares e mais áreas descobertas. A deformação por latitude é limitada: mesmo após horas, as formações não se esticam continuamente em faixas ao redor do globo. A alternativa Canvas também usa formações irregulares, em vez de listras periódicas. A filtragem da textura trata a emenda de longitude para evitar traços próximos dos polos.
+- **Arraste previsível.** A superfície acompanha a direção da mão, com sensibilidade proporcional ao raio visível em pixels CSS. Roda, pinça e botões controlam zoom de 1× a 12×. Reenquadrar, duplo clique e Home restauram a vista; setas e +/− funcionam com o canvas em foco. Shift reduz o passo das setas. A inércia é curta e fica desativada ao mirar ou com movimento reduzido. A mira considera zoom, escala CSS e resolução de telas de alta densidade.
+- **Menos trabalho por movimento.** As texturas são carregadas sob demanda, com uma única transferência por material. Geologia não é recalculada a cada quadro; efeitos de impacto, nuvens deslocadas e consequências ambientais continuam dinâmicos. A cena ao fundo deixa de ser desenhada com o laboratório aberto. A física, os meteoros e o calendário continuam evoluindo pelo mesmo motor.
+- **Alternativa sem WebGL.** A projeção Canvas usa as mesmas texturas de base e desenha os anéis, sem iluminação direcional. Reduz a resolução durante o arraste e recupera a definição ao soltar. Os efeitos continuam simplificados.
+
+![Globos no enquadramento do laboratório](laboratorio-preview.png)
+
+## Decisões
+
+- **Dar identidade aos mundos já presentes.** As luas usavam essencialmente o mesmo material. Io ganhou depósitos sulfurados e caldeiras; Europa, gelo fraturado; Titan, névoa; outras luas, gelo, terrenos escuros e contrastes de hemisférios. As demais luas variam por uma semente estável, sem aleatoriedade por quadro. São ilustrações, sem mapas de feições reais.
+- **Corrigir artefatos visuais.** A geografia terrestre foi preservada e os desertos passaram a ter transições suaves. A distorção das faixas de Júpiter foi amortecida nos polos. Mercúrio deixou de repetir o material da Lua. A iluminação é uniforme: não há sombras entre os anéis e Saturno nem escurecimento solar dos hemisférios. A filtragem das faixas dos anéis acompanha o tamanho projetado de cada pixel, reduzindo padrões de interferência sem apagar os detalhes resolvíveis. A visibilidade integral das superfícies é uma preferência explícita do usuário.
+- **Aproximar aparência e dados.** As cores dos gigantes de gelo foram revistas. Titan inicia novos cenários com atmosfera e temperatura de referência; retirar a atmosfera de Titan/Vênus reduz seu véu visual. Capella e Dubhe receberam tipos espectrais compostos com referências separadas das coordenadas HYG.
+- **Consertar a mira nas luas.** Desenho e física usavam períodos diferentes. Além disso, o lançamento fixo a pelo menos 200.000 km expunha o projétil à gravidade do planeta; no caso de Io, o teste sequer atingia a lua. A rotação agora é compartilhada e preservada após promover/salvar/carregar o corpo. O lançamento fica próximo da lua, limitado pela sua vizinhança gravitacional.
+- **Cuidar dos recursos gráficos.** O buffer WebGL cresce conforme necessário e é reutilizado para corpos pequenos. A resolução adaptativa atende também vistas de superfície. A restauração do contexto recompõe os recursos sem reiniciar a simulação ou reproduzir impactos antigos.
+
+## Prévia
+
+As imagens abaixo foram renderizadas pelo próprio shader GLSL do jogo, com os uniformes enviados pelo renderizador, usando OpenGL ES/Mesa. Não são imagens geradas por IA ou fotografias.
+
+![Materiais atuais de planetas e luas](globos-atualizados.svg)
+
+![Nuvens em movimento com o solo parado](nuvens-em-movimento.svg)
+
+![Júpiter e Saturno após três segundos, com câmera parada](atmosferas-cinema.svg)
+
+![Efeitos existentes em quatro materiais de impacto](impactos-preview.png)
+
+A imagem de impactos mostra a camada volumétrica do shader; partículas, clarão e outros desenhos Canvas da interface não fazem parte dessa captura isolada.
+
+## Correção de impactos sucessivos
+
+A navegação do globo agora interrompe apenas o close em andamento. Cada lançamento rearma a câmera quando a opção continua marcada e identifica o projétil para evitar retomar o vídeo da colisão anterior. A caixa de seleção permanece como preferência explícita para os próximos lançamentos. Uma regressão integrada executa seis meteoros consecutivos em Marte e seis na Lua, verificando colisões, crateras acumuladas enviadas ao shader, reenquadramento, arraste, retorno ao globo e desativação explícita do close.
+
+## Verificação
+
+`node tests/run.cjs` reconstrói o arquivo **Abrir Orbita.html** e executa as 24 suítes. As novas verificações cobrem navegação por arraste, pinça e teclado, inércia, zoom, mira em telas de alta densidade, projeção Canvas e correspondência entre o shader e os mapas preparados. As regressões acrescentadas cobrem períodos de rotação, seis colisões direcionadas em luas, persistência, rejeição de períodos inválidos, materiais, recuperação de contexto e reutilização do buffer.
+
+Nos seis casos de luas a 20 km/s, após salvar e carregar o meteoro em voo, o maior erro de mira foi **0,000477°**. Foram usados projéteis de 1 km em Io, Europa, Titan, Triton e Lua; em Phobos, 0,1 km. Não é uma garantia para velocidades, alvos ou cenários arbitrários.
+
+`bash tests/gpu-render.sh /tmp/orbita-renders` é uma verificação opcional de GLSL real. Os renders cobrem compilação, linkedição, textura terrestre, pixels de superfícies/anéis, vista rasante, ausência do Sol, retirada da atmosfera em Titan/Vênus e quatro materiais de impacto. Cada impacto também é comparado à mesma cena com potência zero, para verificar que o efeito altera os pixels; a classificação dos materiais usa o código e a geografia reais do jogo. Dezesseis mundos, incluindo a Lua, os gigantes e suas principais luas, também são renderizados com o Sol em lados opostos, exigindo pixels idênticos para impedir o retorno do escurecimento e das sombras. Há capturas adicionais dos enquadramentos do laboratório, de Phobos e Deimos e de três crateras permanentes após lançamentos sucessivos reais em Marte; cada cena é comparada à mesma vista sem crateras. Requer Python 3 e EGL/GLES do sistema no Linux, sem pacotes Python adicionais. O programa continua sendo um HTML offline independente. A verificação gráfica foi executada com Mesa/llvmpipe; os testes de interface usam DOM simulado. O Chrome instalado não iniciou neste ambiente porque o sandbox bloqueou uma operação de socket do Crashpad; portanto não foi concluída uma sessão interativa de navegador.
+
+## Referências de aparência e dados
+
+- [Oxford — cores de Urano e Netuno](https://www.ox.ac.uk/news/2024-01-05-new-images-reveal-what-neptune-and-uranus-really-look-0).
+- [NASA — superfície de Europa](https://europa.nasa.gov/resources/33/cracks-and-ridges-on-europa/).
+- [Lunar and Planetary Institute / NASA SP-494 — Io](https://www.lpi.usra.edu/resources/outerp/io.shtml).
+- [NASA — hemisférios de Iapetus](https://science.nasa.gov/saturn/moons/iapetus/).
+- [ESA — condições de Titan](https://www.esa.int/Science_Exploration/Space_Science/Cassini-Huygens/Facts_about_Titan/%28language%29/eng-GB).
+- [Torres et al. — Capella](https://doi.org/10.1088/0004-637X/700/2/1349) e [SIMBAD — Dubhe](https://simbad.cds.unistra.fr/simbad/sim-basic?Ident=Dubhe).
+
+## Reconstruir os materiais
+
+Após alterar cores, crateras ou fraturas no shader, rode `bash tools/bake-surfaces.sh`, depois `node tests/run.cjs` e `bash tests/gpu-render.sh /tmp/orbita-renders`. O primeiro comando exige EGL/GLES e Python 3 do sistema apenas para autoria; usa bibliotecas padrão. Os mapas já estão prontos e o jogo permanece um HTML offline independente. O manifesto guarda o hash do shader de materiais; os testes detectam texturas desatualizadas.
+
+## Preservação da Grande Mancha Vermelha
+
+O contorno da tempestade usa coordenadas fixas do globo, separado dos ventos por latitude que antes esticavam a mancha com o tempo. Apenas sua textura interna circula. Filamentos de outras faixas não se sobrepõem ao núcleo. Na alternativa Canvas, a cópia transportada pela textura é removida e a mancha original permanece no lugar. Não há alterações na iluminação.
+
+O teste GLSL compara presença, área, centro e dimensões do oval em 0, 3, 30, 120, 600 e 3.600 segundos, mantendo o globo e a câmera parados; a circulação e as nuvens permanecem animadas. A versão Canvas também é testada até 3.600 segundos.
+
+![Grande Mancha Vermelha preservada durante a animação](mancha-jupiter.svg)
