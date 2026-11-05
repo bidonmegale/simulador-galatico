@@ -224,6 +224,8 @@ O teto inicial depende do nível da navegação: **sistema estelar = 35 dias/s; 
 
 ### Buraco negro no centro galáctico
 
+O núcleo usa uma silhueta circular estável, anel contínuo em tons de marfim e dourado e um disco de gás suave com uma faixa frontal discreta. Na visão ampla, o símbolo é menor para se integrar à luz do centro galáctico. O brilho varia sem deformar o contorno; a pausa e o movimento reduzido continuam respeitados. O desenho usa menos traçados que a versão segmentada anterior. Esses efeitos são locais ao buraco negro: planetas, luas e anéis permanecem sem sombras.
+
 **Sagittarius A*** aparece no centro (0, 0, 0) da galáxia, com marcação selecionável e um anel luminoso. Use **◉ Centro**, clique no objeto ou procure **Sagittarius A***, **Sagitário**, **Sgr A***, **buraco negro** ou **horizonte** no catálogo. O botão **Aproximar horizonte de eventos** enquadra a representação em detalhe. A caixa **Mostrar guia do horizonte** liga/desliga a linha tracejada interna. **Visão geral** retorna ao atlas.
 
 O horizonte em si não emite luz. A guia representa um limite teórico, distinto da silhueta escura aparente maior, delineada pelo gás luminoso. O modelo usa massa arredondada de **4 milhões de massas solares**, baseada nos [resultados do Event Horizon Telescope (2022)](https://eventhorizontelescope.org/publications/first-sagittarius-event-horizon-telescope-results-i-shadow-supermassive-black-hole). Para o modelo sem rotação, `Rs = 2GM/c² ≈ 11,8 milhões de km`; a silhueta aparente tem raio `sqrt(27)/2 × Rs`. Não são uma medição do giro nem uma reconstrução da fotografia do EHT.

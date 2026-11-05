@@ -4755,29 +4755,47 @@ window.createOrbitaLabUI=function({getState,api,renderer,light,toast,calendar,se
   }
   drawBlackHole(g,width,height,days,labels=true){
    const p=this.project(this.blackHole.position,width,height);if(!p)return null;
-   const radius=clamp(14+Math.log(Math.max(1,42000/this.camera.distance))*11,14,Math.max(14,Math.min(width*.15,height*.19)));
+   const radius=clamp(9+Math.log(Math.max(1,42000/this.camera.distance))*11,9,Math.max(9,Math.min(width*.15,height*.19)));
    if(p.x+radius*3<0||p.x-radius*3>width||p.y+radius*3<0||p.y-radius*3>height)return null;
    const detailed=this.selected===this.blackHole.id&&this.camera.distance<100;
    const phase=this.reducedMotion?0:wrap(days*.08),flattening=clamp(Math.abs(Math.sin(this.camera.pitch))*.72,.12,.72);
-   const glow=g.createRadialGradient(p.x,p.y,radius*.8,p.x,p.y,radius*3.2);
-   glow.addColorStop(0,'#ffb34b36');glow.addColorStop(.45,'#ed74231b');glow.addColorStop(1,'#ff982400');
-   g.globalAlpha=1;g.fillStyle=glow;g.fillRect(p.x-radius*3.2,p.y-radius*3.2,radius*6.4,radius*6.4);
-   // Emitting gas is illustrative. The dark silhouette masks only this local disk.
-   for(let band=0;band<30;band++){
-    const a=radius*(1.10+band*.05);g.beginPath();
-    for(let i=0;i<=96;i++){
-     const angle=i*TAU/96,x=p.x+Math.cos(angle)*a,y=p.y+Math.sin(angle)*a*flattening;
+   const glow=g.createRadialGradient(p.x,p.y,0,p.x,p.y,radius*3.4);
+   glow.addColorStop(0,'#ffe6bc30');glow.addColorStop(.35,'#edb7751c');glow.addColorStop(.7,'#a87c7210');glow.addColorStop(1,'#a87c7200');
+   g.globalAlpha=1;g.fillStyle=glow;g.fillRect(p.x-radius*3.4,p.y-radius*3.4,radius*6.8,radius*6.8);
+   // Smooth emitting gas, aligned with the galactic disk. Fewer paths than
+   // the former segmented, wobbling outline; the silhouette stays circular.
+   const segments=radius<20?48:96;
+   const disk=(a,front=false)=>{
+    g.beginPath();
+    for(let i=0;i<=segments;i++){
+     const angle=i*(front?Math.PI:TAU)/segments;
+     const x=p.x+Math.cos(angle)*a;
+     const y=p.y+(front?radius*.72:0)+Math.sin(angle)*a*flattening*(front?.30:1);
      if(i===0)g.moveTo(x,y);else g.lineTo(x,y);
     }
-    const heat=1-band/30;g.lineWidth=Math.max(1,radius*.075);g.strokeStyle=`rgba(255,${Math.round(95+100*heat)},${Math.round(28+95*heat)},${(.035+.19*heat).toFixed(3)})`;g.stroke();
-   }
-   g.fillStyle='#010205';g.beginPath();g.arc(p.x,p.y,radius,0,TAU);g.fill();
-   // A luminous, variable emission ring outlines the larger apparent shadow.
-   for(let i=0;i<144;i++){
-    const angle=i*TAU/144,brightness=.5+.25*Math.sin(angle*3-phase)+.15*Math.sin(angle*7+phase),r=radius*(1.07+.018*Math.sin(angle*5-phase));
-    g.strokeStyle=`rgb(${Math.round(215+40*brightness)},${Math.round(105+140*brightness)},${Math.round(30+125*brightness)})`;
-    g.lineWidth=Math.max(1.5,radius*(.055+.035*brightness));g.beginPath();
-    g.arc(p.x,p.y,r,angle,angle+TAU/144+.004);g.stroke();
+    g.stroke();
+   };
+   g.save();g.translate(p.x,p.y);g.scale(1,flattening);
+   const gas=g.createRadialGradient(0,0,0,0,0,radius*2.9);
+   gas.addColorStop(0,'#ffe6b800');gas.addColorStop(.26,'#ffe6b870');
+   gas.addColorStop(.40,'#f8d5a66b');gas.addColorStop(.58,'#ddb18b38');
+   gas.addColorStop(.80,'#b4877615');gas.addColorStop(1,'#b4877600');
+   g.globalAlpha=this.reducedMotion?1:.96+.04*Math.cos(phase);
+   g.fillStyle=gas;g.fillRect(-radius*2.9,-radius*2.9,radius*5.8,radius*5.8);g.restore();
+   g.globalAlpha=1;
+   const silhouette=g.createRadialGradient(p.x,p.y,0,p.x,p.y,radius*1.02);
+   silhouette.addColorStop(0,'#010205');silhouette.addColorStop(.96,'#010205');silhouette.addColorStop(1,'#01020500');
+   g.fillStyle=silhouette;g.fillRect(p.x-radius*1.02,p.y-radius*1.02,radius*2.04,radius*2.04);
+   // Continuous radial emission gives an antialiased ivory/gold photon ring.
+   const ring=g.createRadialGradient(p.x,p.y,0,p.x,p.y,radius*1.5);
+   ring.addColorStop(0,'#ffd79a00');ring.addColorStop(.64,'#ffd79a00');
+   ring.addColorStop(.675,'#fff4dce6');ring.addColorStop(.70,'#ffe2b69e');
+   ring.addColorStop(.76,'#efb87830');ring.addColorStop(1,'#efb87800');
+   g.fillStyle=ring;g.fillRect(p.x-radius*1.5,p.y-radius*1.5,radius*3,radius*3);
+   // A faint foreground ribbon suggests depth while leaving the center open.
+   for(let band=0;band<4;band++){
+    g.lineWidth=Math.max(.65,radius*.035);g.strokeStyle=`rgba(255,226,183,${.20-band*.035})`;
+    disk(radius*(1.35+band*.14),true);
    }
    // Schwarzschild shadow radius = sqrt(27)/2 times the event horizon radius.
    const horizonRadius=radius*2/Math.sqrt(27),guide=detailed&&this.horizonGuide;
