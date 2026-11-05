@@ -1998,3 +1998,11 @@ body.lab-active #inspector {visibility:hidden;pointer-events:none}
 @media(max-width:1100px){#lab-dialog .lab-time-controls {top:150px}#lab-dialog.lab-overlay .lab-interactions {top:260px;max-height:calc(100dvh - 390px)}}
 
 .space-projects {display:grid;gap:12px}.space-project {display:grid;gap:8px;padding:12px;border:1px solid #a9c7df30;border-radius:8px;background:#132333}.space-project strong {color:#b8e7d5}.space-project p {font-size:12px;line-height:1.5;margin:0}.space-project small,.space-project span,#lab-space-summary {font-size:11px;color:#aac2d2}.space-project progress {width:100%;height:6px;accent-color:#a9dbca}.space-project button {font-size:12px;padding:8px}
+
+/* Galaxy stars stay in their own compositor layer: no full-screen GPU readback. */
+.galaxy-star-layer {display:none;position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
+body.galaxy-mode .galaxy-star-layer {display:block}
+
+/* Avoid re-blurring the moving star field under large panels every frame. */
+body.galaxy-mode .galaxy-view .panel {backdrop-filter:none;background:linear-gradient(135deg,#12202b,#091017)}
+.galaxy-sun {left:0;top:0;will-change:transform}

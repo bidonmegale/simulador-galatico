@@ -7,7 +7,7 @@ assert(Math.abs(Math.hypot(...source.equatorial_pc)-Math.hypot(...transformed))<
 assert(Math.abs(Math.hypot(...source.equatorial_pc)-source.distance_pc)<.06);
 assert(renderer.objects.every(s=>s.position.length===3&&s.position.every(Number.isFinite)));assert.equal(new Set(renderer.objects.map(s=>s.id)).size,renderer.objects.length);
 const calls=[];const g=new Proxy({}, {get:(t,k)=>{if(k.startsWith('create'))return ()=>({addColorStop(){}});return (...args)=>{for(const a of args)if(typeof a==='number')assert(Number.isFinite(a),k);calls.push(k);};},set:(t,k,v)=>{if(k==='globalAlpha')assert(v>=0&&v<=1);t[k]=v;return true;}});
-let scene=renderer.draw(g,1440,900,{days:0,now:0});assert(scene.hits.some(h=>h.id==='sun'));assert(scene.visibleCount>1000);assert(calls.includes('arc')&&calls.includes('fillText'));
+let scene=renderer.draw(g,1440,900,{days:0,now:0});assert(scene.hits.some(h=>h.id==='sun'));assert(scene.visibleCount>1000);assert(calls.includes('arc'));assert(!calls.includes('fillText'),'Opening galaxy must not draw names');assert(calls.filter(c=>c==='fill').length<40,'Background stars must share batched fills instead of thousands of individual paint calls');
 const sun=scene.sun;renderer.orbit(100,50);scene=renderer.draw(g,1440,900,{days:0,now:20});assert(Math.hypot(scene.sun.x-sun.x,scene.sun.y-sun.y)>10);
 const distance=renderer.camera.targetDistance;renderer.zoom(.5);assert.equal(renderer.camera.targetDistance,distance*.5);renderer.zoom(1e-10);assert.equal(renderer.camera.targetDistance,2);renderer.zoom(1e20);assert.equal(renderer.camera.targetDistance,150000);
 renderer.neighborhood();assert.equal(renderer.camera.anchor,'sun');assert.equal(renderer.camera.targetDistance,180);
@@ -64,20 +64,20 @@ for(const pitch of [.8,-.8]){
  returned.zoom(2000);returned.draw(g,1440,900,{days:225,now:32});
  assert.equal(returned.camera.frameRotation,0,'A galactic view must use an inertial frame');
  assert(Math.abs(returned.camera.yaw-orientation)<1e-10,'Zooming out must preserve orientation');
- assert(Math.hypot(...returned.camera.target.map((v,k)=>v-returned.position(returned.get('sun'),225)[k]-offset[k]))<1e-8,'Keep the panned position');
+ assert.equal(returned.camera.anchor,null,'Overview must stop following the moving Sun');assert.deepEqual([...returned.camera.target],[0,0,0]);
  const star=returned.structural.find(s=>s.orbit.population==='disk'&&s.orbit.radius>7000);
  const angle=days=>{const p=returned.position(star,days);return Math.atan2(p[1],p[0])+returned.camera.yaw+returned.camera.frameRotation;};
  const before=angle(225);returned.draw(g,1440,900,{days:226,now:48});
  const delta=angle(226)-before;assert(Math.atan2(Math.sin(delta),Math.cos(delta))>0,'The galaxy must keep its original rotation direction');
- returned.camera.distance=35;returned.camera.targetDistance=35;returned.draw(g,1440,900,{days:300,now:64});
+ returned.focus('sun',35);returned.camera.distance=35;returned.draw(g,1440,900,{days:300,now:64});
  const localYaw=returned.camera.yaw+returned.camera.frameRotation;
  returned.draw(g,1440,900,{days:301,now:80});
  assert(Math.abs((returned.camera.yaw+returned.camera.frameRotation-localYaw)+2*Math.PI/900)<1e-10,'Zooming back in must restore local stabilization');
 }
-console.log('Galactic return OK: local-to-global frame transition, retained yaw/pan, original rotation on both sides of the disk and renewed local stabilization.');
+console.log('Galactic return OK: local-to-global frame transition, retained yaw, recentered overview, original rotation on both sides of the disk and renewed local stabilization.');
 
 for(const [width,height] of [[1440,900],[800,600],[390,600],[360,480]]){
- const atlas=new R(),scene=atlas.draw(g,width,height,{days:0,now:0,labels:false});
+ const atlas=new R();atlas.camera.distance=atlas.camera.targetDistance=10000;atlas.camera.center=atlas.camera.target=[...atlas.get('sun').position];const scene=atlas.draw(g,width,height,{days:0,now:0,labels:true});
  assert.equal(scene.explorableMarkers.length,20,`All destinations marked at ${width}×${height}`);
  assert.equal(new Set(scene.explorableMarkers.map(m=>m.id)).size,20);
  for(const [i,a] of scene.explorableMarkers.entries()){
@@ -86,7 +86,7 @@ for(const [width,height] of [[1440,900],[800,600],[390,600],[360,480]]){
   for(const b of scene.explorableMarkers.slice(i+1))assert(!(a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y),'Explorer labels must not overlap');
  }
 }
-console.log('Explorer marks OK: all 20 destinations visible, separately clickable and labelled without overlap on desktop/mobile, including when ordinary names are hidden.');
+console.log('Explorer marks OK: all 20 destinations visible, separately clickable and labelled without overlap on desktop/mobile, when names are explicitly enabled.');
 
 const center=new R(),hole=center.get('sagittarius-a-star');
 assert.equal(hole.kind,'black_hole');assert.equal(hole.mass_solar,4e6);
@@ -109,3 +109,47 @@ center.reducedMotion=true;assert.equal(center.draw(g,390,600,{days:200,now:9016}
 center.overview();assert.equal(center.camera.targetDistance,42000);
 center.focus('sun',35);center.camera.distance=35;assert.equal(center.draw(g,390,600,{days:0,now:9032}).blackHole,null,'No central symbol over local planetary destinations');
 console.log('Central black hole OK: fixed galactic origin, sourced mass and Schwarzschild radius, selectable overview, enlarged close-up, shadow/horizon distinction, guide toggle, viewing angles, pause and reduced motion.');
+
+for(const [w,h] of [[1440,900],[390,600],[360,480]]){const r=new R();r.camera.distance=r.camera.targetDistance=10000;r.camera.center=r.camera.target=[...r.get('sun').position];for(const labels of [false,true,false]){const s=r.draw(g,w,h,{labels});assert.equal(s.explorableMarkers.length,labels?20:0);assert(s.hits.some(h=>h.id==='sun'));}}
+
+// The diffuse arm texture is built once, reused across motion/resize/zoom,
+// and never allocated when the galactic structure is hidden.
+let spriteBuilds=0,spriteGradients=0,blits=0,liveGradients=0;
+const spriteEnv={window:{},OffscreenCanvas:class{
+ constructor(){spriteBuilds++;}
+ getContext(){return {createRadialGradient(){spriteGradients++;return {addColorStop(){}};},fillRect(){}};}
+}};
+vm.createContext(spriteEnv);vm.runInContext(fs.readFileSync('static/galaxy-renderer.js','utf8'),spriteEnv);
+const cached=new spriteEnv.window.OrbitaGalaxyRenderer();
+const cachedContext={drawImage(){blits++;},createRadialGradient(){liveGradients++;return {addColorStop(){}};},fillRect(){}};
+cached.drawStellarGlow(cachedContext,1440,900,0,0);assert.equal(spriteBuilds,0);
+for(const [w,h,days] of [[1440,900,0],[390,600,100],[1440,900,10000]]){
+ cached.drawStellarGlow(cachedContext,w,h,days,.7);
+ assert.equal(cachedContext.globalAlpha,1,'Glow must restore opacity for stars and overlays');
+}
+assert.equal(spriteBuilds,1);assert.equal(spriteGradients,1);
+assert(blits>200,'Exercise reusable arm texture across different frames');
+assert.equal(liveGradients,3,'Only the central glow requires a live gradient per frame');
+console.log('Galactic glow cache OK: one texture allocation, reused across time and viewport changes, no per-particle gradients, opacity restored.');
+
+// Names belong to the zoomed map; the wide view always stays uncluttered.
+for(const [w,h] of [[1440,900],[390,600]]){
+ const atlas=new R();let scene=atlas.draw(g,w,h,{now:0});
+ assert.equal(scene.labelsVisible,false);assert.equal(scene.explorableMarkers.length,0);
+ atlas.camera.distance=atlas.camera.targetDistance=10000;atlas.camera.center=atlas.camera.target=[...atlas.get('sun').position];
+ scene=atlas.draw(g,w,h,{now:16});assert(scene.labelsVisible);assert.equal(scene.explorableMarkers.length,20);
+ assert.equal(atlas.draw(g,w,h,{now:32,labels:false}).explorableMarkers.length,0);
+ atlas.overview(true);scene=atlas.draw(g,w,h,{now:48});assert.equal(scene.explorableMarkers.length,0);
+ atlas.neighborhood();atlas.camera.distance=180;atlas.draw(g,w,h,{days:225,now:64});
+ atlas.zoom(42000/180);
+ for(let i=0;i<160;i++)atlas.draw(g,w,h,{days:225+i,now:80+i*16});
+ const center=atlas.project([0,0,0],w,h);
+ for(const days of [500,900,10000]){
+  atlas.draw(g,w,h,{days,now:3000+days});const next=atlas.project([0,0,0],w,h);
+  assert(Math.hypot(next.x-center.x,next.y-center.y)<1e-5,'Galactic center must stay fixed after zooming out');
+ }
+ assert.equal(atlas.camera.anchor,null);
+ atlas.neighborhood();atlas.camera.distance=180;atlas.draw(g,w,h,{days:10000,now:20000});
+ atlas.overview(true);assert.deepEqual([...atlas.camera.center],[0,0,0]);assert.equal(atlas.camera.distance,42000);
+}
+console.log('Zoom map and stable overview OK: automatic close labels, wide labels hidden, opt-out, solar focus release, fixed center across time jumps and immediate return.');

@@ -1110,20 +1110,90 @@ class PlanetRenderer{
  }
  drawInfrastructure(g,body,x,y,radius,options={}){
   if(radius<8)return;
-  const projects=options.spaceProjects||body.environment?.civilization?.space?.projects;
-  if(!projects)return;
-  const stellar=body.kind==='star',amount=stellar?(projects.collectors||0)*10+(projects.dyson||0)*48:(projects.satellites||0)*8+(projects.orbital||0)*16;
-  if(amount<=0)return;
-  const count=Math.min(60,Math.ceil(amount)),m=viewMatrix(options.yaw||0,options.pitch||0),time=options.time||0;
-  g.save();
-  for(let i=0;i<count;i++){
-   const angle=i*2.399963+time*(stellar?.013:.2),inclination=(i%3-1)*.65,orbit=1.4+(i%3)*.25;
-   const v=[Math.cos(angle)*orbit,Math.sin(angle)*Math.sin(inclination)*orbit,Math.sin(angle)*Math.cos(inclination)*orbit];
-   const q=[0,1,2].map(k=>v.reduce((sum,value,j)=>sum+value*m[k*3+j],0));
-   if(q[2]<0&&Math.hypot(q[0],q[1])<1.08)continue;
-   const sx=x+q[0]*radius,sy=y-q[1]*radius,size=Math.max(1.5,Math.min(4,radius*.018));
-   g.fillStyle=stellar?'#f4d487':'#7ad7ed';g.fillRect(sx-size*3,sy-size,size*2,size*2);g.fillRect(sx+size,sy-size,size*2,size*2);
-   g.fillStyle='#edf5fc';g.fillRect(sx-size*.6,sy-size*.65,size*1.2,size*1.3);
+  const projects=options.spaceProjects||body.environment?.civilization?.space?.projects;if(!projects)return;
+  // Display-time animation stays legible during slow simulation and pause, like clouds.
+  // Comparison/baked views and reduced-motion preferences retain a fixed arrangement.
+  const clock=this.reducedMotion||options.comparison||options.bake?0:(options.now??visualNow())/1000;
+  const m=viewMatrix(options.yaw||0,options.pitch||0),stellar=body.kind==='star';
+  if(stellar){
+   const dyson=Math.max(0,Math.min(1,projects.dyson||0)),collectors=Math.max(0,Math.min(1,projects.collectors||0));
+   if(!dyson&&!collectors)return;
+   // Broad industrial bands form a coherent sphere, rather than independent icons.
+   const panels=[],segments=radius>80?144:80,phase=clock*.025;
+   const projection=v=>[0,1,2].map(k=>v.reduce((sum,value,j)=>sum+value*m[k*3+j],0));
+   const ringPoint=(angle,r,tilt,node,height=0)=>{
+    const a=Math.cos(angle)*r,b=Math.sin(angle)*r;
+    const v=[a,b*Math.cos(tilt)-height*Math.sin(tilt),b*Math.sin(tilt)+height*Math.cos(tilt)];
+    return projection([v[0]*Math.cos(node)-v[1]*Math.sin(node),v[0]*Math.sin(node)+v[1]*Math.cos(node),v[2]]);
+   };
+   const rings=dyson>0?[[.15,.2],[1.2,.4],[1.2,2.45],[1.2,4.5]]:[[.15,.2]];
+   for(let ring=0;ring<rings.length;ring++){
+    const [tilt,node]=rings[ring],completion=dyson>0?(ring===0?Math.max(collectors,dyson):dyson):collectors;
+    const outer=1.88+ring*.045,inner=outer-(dyson>0?.19:.1),built=Math.floor(segments*completion);
+    for(let j=0;j<built;j++){
+     const a=j/segments*Math.PI*2+phase,b=(j+.985)/segments*Math.PI*2+phase;
+     const q=ringPoint((a+b)/2,(inner+outer)/2,tilt,node);
+     if(q[2]<0&&Math.hypot(q[0],q[1])<1.12)continue;
+     const points=[ringPoint(a,inner,tilt,node),ringPoint(a,outer,tilt,node),ringPoint(b,outer,tilt,node),ringPoint(b,inner,tilt,node)];
+     const wall=[points[1],ringPoint(a,outer,tilt,node,-.065),ringPoint(b,outer,tilt,node,-.065),points[2]];
+     const ridge=j%4===0;
+     panels.push({depth:q[2],points,wall,ring,index:j,ridge,light:[ringPoint(a,inner+.025,tilt,node),ringPoint(b,inner+.025,tilt,node)],detail:[ringPoint((a+b)/2,inner+.04,tilt,node),ringPoint((a+b)/2,outer-.025,tilt,node)]});
+    }
+   }
+   panels.sort((a,b)=>a.depth-b.depth);g.save();
+   const face=(points,fill,stroke)=>{g.beginPath();points.forEach((q,i)=>i?g.lineTo(x+q[0]*radius,y-q[1]*radius):g.moveTo(x+q[0]*radius,y-q[1]*radius));g.closePath();g.fillStyle=fill;g.fill();g.strokeStyle=stroke;g.lineWidth=Math.max(.35,radius*.0013);g.stroke();};
+   const track=(points,color,width)=>{g.beginPath();g.moveTo(x+points[0][0]*radius,y-points[0][1]*radius);g.lineTo(x+points[1][0]*radius,y-points[1][1]*radius);g.strokeStyle=color;g.lineWidth=width;g.stroke();};
+   for(const p of panels){
+    face(p.wall,'#546775','#9babb3');
+    face(p.points,p.ridge?'#b7b4a2':p.index%2?'#758694':'#657886','#d8ccaa');
+    track(p.light,'#f5d78a',Math.max(.6,radius*.003));
+    if(radius>45)track(p.detail,p.ridge?'#e5dfc7':'#344f67',Math.max(.5,radius*.003));
+   }
+   g.restore();return;
+  }
+  const families=[['satellites',7,1.3,.35],['orbital',4,1.75,-.55]];
+  if(!families.some(([type])=>(projects[type]||0)>0))return;
+  const points=[],project=(angle,orbit,tilt)=>{
+   const v=[Math.cos(angle)*orbit,Math.sin(angle)*Math.sin(tilt)*orbit,Math.sin(angle)*Math.cos(tilt)*orbit];
+   return [0,1,2].map(k=>v.reduce((sum,value,j)=>sum+value*m[k*3+j],0));
+  };
+  const visible=q=>q[2]>=0||Math.hypot(q[0],q[1])>1.12;
+  g.save();g.lineWidth=.6;
+  for(const [type,max,orbit,tilt] of families){
+   const fraction=projects[type]||0;if(fraction<=0)continue;
+   // Fine orbital tracks communicate depth, without drawing across the back of the globe.
+   if(radius>35){g.strokeStyle=stellar?'#eacb7130':'#94d7f02b';g.beginPath();let pen=false;
+    for(let j=0;j<=96;j++){const q=project(j/96*Math.PI*2,orbit,tilt);if(!visible(q)){pen=false;continue;}const sx=x+q[0]*radius,sy=y-q[1]*radius;if(pen)g.lineTo(sx,sy);else g.moveTo(sx,sy);pen=true;}g.stroke();}
+   const count=Math.ceil(max*fraction);
+   for(let i=0;i<count;i++){
+    const angle=i/max*Math.PI*2+clock*(type==='satellites'?.22:type==='orbital'?.1:.045)+(type==='dyson'?i%3*.25:0);
+    const q=project(angle,orbit+(type==='dyson'?(i%3)*.12:0),tilt+(type==='dyson'?(i%3-1)*.55:0));
+    if(visible(q))points.push({type,q,angle,size:Math.max(1.7,Math.min(type==='orbital'?13:9,radius*(type==='orbital'?.055:.035)))});
+   }
+  }
+  points.sort((a,b)=>a.q[2]-b.q[2]);
+  const polygon=(vertices,fill,stroke)=>{g.beginPath();vertices.forEach(([a,b],i)=>i?g.lineTo(a,b):g.moveTo(a,b));g.closePath();g.fillStyle=fill;g.fill();if(stroke){g.strokeStyle=stroke;g.stroke();}};
+  for(const {type,q,angle,size} of points){
+   g.save();g.translate(x+q[0]*radius,y-q[1]*radius);g.rotate(-angle*.6);g.scale(size,size);g.lineWidth=.09;
+   if(type==='satellites'){
+    // Small service bus, blue photovoltaic wings and an off-axis dish.
+    g.strokeStyle='#d0e5ee';g.beginPath();g.moveTo(-2.5,0);g.lineTo(2.5,0);g.stroke();
+    for(const side of [-1,1]){const left=side<0?-2.8:.8;polygon([[left,-.65],[left+2,-.65],[left+2,.65],[left,.65]],'#23588b','#83bfdf');
+     g.strokeStyle='#639cc0';g.lineWidth=.04;for(let j=1;j<5;j++){g.beginPath();g.moveTo(left+j*.4,-.65);g.lineTo(left+j*.4,.65);g.stroke();}g.beginPath();g.moveTo(left,0);g.lineTo(left+2,0);g.stroke();}
+    polygon([[-.55,-.7],[.3,-.7],[.6,-.35],[.6,.65],[-.55,.65]],'#cbd9e2','#f5fbff');
+    polygon([[-.55,-.7],[.3,-.7],[.3,-.3],[-.55,-.3]],'#f0ce83');
+    g.strokeStyle='#cde4ef';g.lineWidth=.1;g.beginPath();g.moveTo(0,-.6);g.lineTo(0,-1.3);g.stroke();
+    g.beginPath();g.ellipse(0,-1.35,.5,.23,-.3,0,Math.PI*2);g.fillStyle='#e5f4f7';g.fill();
+   }else if(type==='orbital'){
+    // Industrial station: a silver torus, central dock and wide radiator banks.
+    g.strokeStyle='#7697a7';g.lineWidth=.55;g.beginPath();g.ellipse(0,0,1.15,.72,0,0,Math.PI*2);g.stroke();
+    g.strokeStyle='#e2f3ee';g.lineWidth=.12;g.beginPath();g.ellipse(0,-.09,1.15,.72,0,0,Math.PI*2);g.stroke();
+    for(const side of [-1,1])for(let j=0;j<3;j++){const left=side<0?-3.3:1.5;const top=-1.05+j*.72;polygon([[left,top],[left+1.8,top],[left+1.8,top+.5],[left,top+.5]],'#356f7d','#9bd7cf');}
+    g.strokeStyle='#dce9eb';g.lineWidth=.17;g.beginPath();g.moveTo(-1.6,0);g.lineTo(1.6,0);g.moveTo(0,-1.2);g.lineTo(0,1.2);g.stroke();
+    polygon([[-.35,-1],[.35,-1],[.35,1],[-.35,1]],'#d7e5e9','#f6fcff');
+    g.fillStyle='#8ff5db';g.beginPath();g.arc(0,0,.2,0,Math.PI*2);g.fill();
+   }
+   g.restore();
   }
   g.restore();
  }

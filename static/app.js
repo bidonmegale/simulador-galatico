@@ -10,7 +10,7 @@ let switchingSystem=false,galaxyTimeOffset=0;
 const galaxyDays=()=> (state?.time||0)+galaxyTimeOffset;
 const exoplanetSystem=id=>window.OrbitaExoplanets?.get(id);
 const currentSystemName=()=>exoplanetSystem(state?.system_id)?.name;
-const galaxyViewOptions={labels:true,orbits:true};
+const galaxyViewOptions={labels:true,orbits:false};
 let surfaceBody=null,surfaceYaw=0,surfacePitch=.2,surfaceZoom=1,surfaceFrameKey='',surfaceTour=true,surfaceLastNow=0;
 let focusInterface=false;
 const AU = 149597870.7, EARTH = 3.0034896e-6, G = .0002959122082855911;
@@ -454,7 +454,7 @@ function bodyVisualRadius(b,s){
   // Physical projection takes over continuously as we approach a planet or moon.
   const physical=b.radius/AU*s.scale;
   const overview=Math.min(65,fakeRadius*Math.pow(Math.max(.2,s.scale/24),.15));
-  const close=systemRoot&&(b.kind==='planet'||b.kind==='moon')?Math.min(Math.min(width,height)*1.5,physical):0;
+  const close=(b.kind==='star'||systemRoot&&(b.kind==='planet'||b.kind==='moon'))?Math.min(Math.min(width,height)*1.5,physical):0;
   const r=realScale?Math.max(.08,physical):Math.max(overview,close);
   return r;
 }
@@ -632,7 +632,7 @@ function render(now=performance.now()) {
     labUI.navigation(null,false,true);
     hits=[];const displayDays=galaxyDays()+(state&&!state.paused&&!galaxyBusy?Math.max(0,Math.min(.12,(now-lastStateAt)/1000))*state.speed:0);
     const scene=galaxyRenderer.draw(ctx,width,height,{days:displayDays,now,...galaxyViewOptions});
-    if(scene){hits=scene.hits;$('galaxy-sun').hidden=!scene.sun||scene.sun.x<20||scene.sun.x>width-20||scene.sun.y<90||scene.sun.y>height-180;if(scene.sun){$('galaxy-sun').style.left=scene.sun.x+'px';$('galaxy-sun').style.top=scene.sun.y+'px';}}
+    if(scene){hits=scene.hits;$('galaxy-sun').hidden=!scene.sun||scene.sun.x<20||scene.sun.x>width-20||scene.sun.y<90||scene.sun.y>height-180;if(scene.sun){$('galaxy-sun').style.transform=`translate3d(${scene.sun.x}px,${scene.sun.y}px,0) translate(-50%,-12px)`;}}
     requestAnimationFrame(render);return;
   }
   // The physics/poll loop continues independently. Give the visible globe the GPU.
@@ -652,7 +652,7 @@ function render(now=performance.now()) {
      camera.center=target.map((v,k)=>v+move.offset[k]*pan);yaw=move.yaw+move.angle*ease;pitch=move.pitch+(move.toPitch-move.pitch)*ease;
      if(t>=1){camera.center=[...target];distance=targetDistance;cameraTransition=null;}
     }else{
-     camera.center=root?[...target]:camera.center.map((x,k)=>x+(target[k]-x)*damping);
+     camera.center=(root||followed||state.bodies.some(b=>b.id==='sun'))?[...target]:camera.center.map((x,k)=>x+(target[k]-x)*damping);
      distance+=(targetDistance-distance)*damping;
     }
     const labFocus=followed||root;
@@ -674,7 +674,7 @@ function render(now=performance.now()) {
         ctx.setLineDash([2,4]);
         for (const o of orbitCache) line(o.points,rgba(o.color,o.id === selected ? .42 : .16),.7);
         ctx.setLineDash([]);
-        for(const b of viewBodies()){const history=trails.get(b.id);if(history?.length>1)line(history.filter(x=>!x.root).map(x=>x.p),rgba(b.color,b.id === selected ? .85 : .4),b.id===selected?1.5:1);}
+        for(const b of viewBodies().filter(b=>b.id!=='sun')){const history=trails.get(b.id);if(history?.length>1)line(history.filter(x=>!x.root).map(x=>x.p),rgba(b.color,b.id === selected ? .85 : .4),b.id===selected?1.5:1);}
       }
     }
     drawOrbitComparison();
@@ -739,13 +739,14 @@ canvas.addEventListener('pointerup',e=>{
 });
 canvas.addEventListener('pointercancel',e=>{pointers.delete(e.pointerId);drag=null;});
 canvas.addEventListener('wheel',e=>{e.preventDefault();zoom(Math.exp(Math.max(-100,Math.min(100,e.deltaY))*.0018));},{passive:false});
-function zoom(factor){if(viewMode==='galaxy'){galaxyRenderer.zoom(factor);return;}if(cameraTransition){cameraTransition=null;targetDistance=distance;}const focus=state?.bodies.find(b=>b.id===(following?selected:systemRoot));
- const minimum=systemRoot?Math.max(.000002,(focus?.radius||1)/AU*1.08):.0001;
+function zoom(factor){if(viewMode==='galaxy'){galaxyRenderer.zoom(factor);return;}if(cameraTransition){cameraTransition=null;targetDistance=distance;}const focus=state?.bodies.find(b=>b.id===(following?selected:systemRoot||'sun'));
+ const minimum=focus?.kind==='star'?Math.max(.000002,focus.radius/AU*3):systemRoot?Math.max(.000002,(focus?.radius||1)/AU*1.08):.0001;
  targetDistance=Math.max(minimum,Math.min(15000,targetDistance*factor));
  if(factor>1&&$('lab-dialog').open&&targetDistance>Math.max(.000008,(focus?.radius||1)/AU*8)*1.35)$('lab-dialog').close();}
 function home(){if(viewMode==='galaxy'){galaxyRenderer.overview();return;}if(systemRoot)navigationSpeed(35);$('body-search').value='';if(systemRoot)selected=systemRoot;systemRoot=null;following=false;targetDistance=currentSystemName()?Math.max(.08,...state.bodies.filter(b=>b.kind==='planet').map(b=>Math.hypot(...b.position)*3.6)):42;beginCameraTransition(sceneOrigin(),.35,.66);orbitStamp=-Infinity;trails.clear();lastTrail=-Infinity;if(state){updateSystemNavigation();buildList();updateInspector();}}
 function enterGalaxy(){
  if(!state)return;
+ galaxyRenderer.overview(true);
  viewMode='galaxy';pointers.clear();drag=null;pinched=false;hits=[];
  document.body.classList.toggle('galaxy-mode',true);$('galaxy-view').hidden=false;$('open-galaxy').hidden=true;$('help').hidden=true;const brand=document.querySelector('.brand');if(brand)brand.inert=true;
  $('universe').setAttribute('aria-label','Galáxia 3D. Arraste para girar, use a roda para aproximar e selecione uma estrela.');

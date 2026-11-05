@@ -26,18 +26,21 @@
  }
  function spiralPhase(radius){return -Math.log(Math.max(100,radius)/2200)/Math.tan(SPIRAL_MODEL.pitch_degrees*Math.PI/180);}
  function armStrength(radius){return SPIRAL_MODEL.strength*smooth(1400,3000,radius)*(1-.35*smooth(10000,15000,radius));}
+ const orbitConstants=new WeakMap();
  function modelPosition(star,days){
   const orbit=star.orbit;if(!orbit)return rotate(star.position,wrap(TAU*days/SOLAR_TURN_DAYS*rotationRate(Math.hypot(...star.position.slice(0,2))/15000)));
-  const time=TAU*days/SOLAR_TURN_DAYS,{omega,kappa,nu}=orbitFrequencies(orbit.radius),pattern=SPIRAL_MODEL.pattern_rate;
+  let constants=orbitConstants.get(orbit);
+  if(!constants||constants.radius!==orbit.radius){constants={...orbitFrequencies(orbit.radius),radius:orbit.radius,strength:armStrength(orbit.radius),spiral:spiralPhase(orbit.radius)};orbitConstants.set(orbit,constants);}
+  const time=TAU*days/SOLAR_TURN_DAYS,{omega,kappa,nu}=constants,pattern=SPIRAL_MODEL.pattern_rate;
   const radial=orbit.radial_eccentricity*Math.cos(wrap(orbit.radial_phase+kappa*time));
   const radius=orbit.radius*(1+radial);
   let angle;
   if(orbit.population==='bulge')angle=wrap(orbit.phase+omega*time);
   else{
-   const phase=wrap(orbit.phase+(omega-pattern)*time),strength=armStrength(orbit.radius);
+   const phase=wrap(orbit.phase+(omega-pattern)*time),strength=constants.strength;
    // d(theta)/d(phase)=1-A*cos(m*phase)>0: stars crowd into arms and flow out
    // continuously. The phase map preserves particle IDs and never resets orbits.
-   angle=wrap(pattern*time+spiralPhase(orbit.radius)+phase-strength/SPIRAL_MODEL.arms*Math.sin(SPIRAL_MODEL.arms*phase));
+   angle=wrap(pattern*time+constants.spiral+phase-strength/SPIRAL_MODEL.arms*Math.sin(SPIRAL_MODEL.arms*phase));
   }
   angle-=2*omega/kappa*orbit.radial_eccentricity*Math.sin(wrap(orbit.radial_phase+kappa*time));
   return [radius*Math.cos(angle),radius*Math.sin(angle),orbit.vertical_amplitude*Math.cos(wrap(orbit.vertical_phase+nu*time))];
@@ -52,6 +55,76 @@
    star.position=modelPosition(star,0);result.push(star);
   }return result;
  }
+ // A single transparent point-cloud pass replaces thousands of Canvas paths.
+ // Positions and hit testing remain shared with the Canvas fallback.
+ class GalacticStarLayer{
+  constructor(){
+   this.available=false;this.data=new Float32Array(6500*7);
+   if(typeof WebGLRenderingContext==='undefined'||!window.document)return;
+   this.canvas=window.document.createElement('canvas');
+   this.canvas.addEventListener('webglcontextlost',event=>{event.preventDefault();this.available=false;});
+   this.canvas.addEventListener('webglcontextrestored',()=>this.initialize());
+   this.initialize();
+  }
+  initialize(){
+   this.available=false;
+   try{
+    const gl=this.canvas.getContext('webgl',{alpha:true,premultipliedAlpha:true,antialias:false,depth:false,stencil:false,preserveDrawingBuffer:false});if(!gl)return;
+    this.gl=gl;
+    const compile=(type,source)=>{const shader=gl.createShader(type);gl.shaderSource(shader,source);gl.compileShader(shader);if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS)){gl.deleteShader(shader);throw new Error('Galactic shader');}return shader;};
+    const vertex=compile(gl.VERTEX_SHADER,`
+     attribute vec3 aPoint;attribute vec4 aColor;uniform vec2 uSize;uniform float uDpr;
+     varying vec4 vColor;varying float vRadius;
+     void main(){gl_Position=vec4(aPoint.x/uSize.x*2.0-1.0,1.0-aPoint.y/uSize.y*2.0,0.0,1.0);
+      vRadius=aPoint.z*uDpr;gl_PointSize=ceil(vRadius*2.0+2.0);vColor=aColor;}
+    `);
+    const fragment=compile(gl.FRAGMENT_SHADER,`
+     precision mediump float;varying vec4 vColor;varying float vRadius;
+     void main(){float size=ceil(vRadius*2.0+2.0);float distance=length((gl_PointCoord-.5)*size);
+      float coverage=clamp(vRadius+.5-distance,0.0,1.0);float alpha=vColor.a*coverage;
+      gl_FragColor=vec4(vColor.rgb*alpha,alpha);}
+    `);
+    this.program=gl.createProgram();gl.attachShader(this.program,vertex);gl.attachShader(this.program,fragment);gl.linkProgram(this.program);
+    gl.deleteShader(vertex);gl.deleteShader(fragment);
+    if(!gl.getProgramParameter(this.program,gl.LINK_STATUS))throw new Error('Galactic program');
+    this.buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,this.buffer);gl.bufferData(gl.ARRAY_BUFFER,this.data.byteLength,gl.DYNAMIC_DRAW);
+    this.point=gl.getAttribLocation(this.program,'aPoint');this.color=gl.getAttribLocation(this.program,'aColor');
+    this.size=gl.getUniformLocation(this.program,'uSize');this.dpr=gl.getUniformLocation(this.program,'uDpr');
+    this.available=true;
+   }catch{this.available=false;}
+  }
+  attach(target){
+   if(!this.available||!target?.parentNode)return false;
+   if(!this.direct){
+    this.canvas.className='galaxy-star-layer';this.canvas.setAttribute('aria-hidden','true');
+    target.parentNode.insertBefore(this.canvas,target);this.direct=true;
+   }
+   return true;
+  }
+  draw(g,width,height,visible,selected,alpha){
+   if(!this.available||this.gl.isContextLost())return false;
+   const gl=this.gl,dpr=Math.min(window.devicePixelRatio||1,2),w=Math.round(width*dpr),h=Math.round(height*dpr);
+   if(this.canvas.width!==w||this.canvas.height!==h){this.canvas.width=w;this.canvas.height=h;}
+   let offset=0;
+   for(const {star,p} of visible){
+    if(star.catalog||star.id===selected)continue;
+    const rgb=parseInt(star.color.slice(1),16),level=Math.min(3,Math.floor(star.brightness*4));
+    this.data[offset++]=p.x;this.data[offset++]=p.y;this.data[offset++]=clamp((star.brightness**3+.15)*1.15,.35,1.35);
+    this.data[offset++]=(rgb>>16)/255;this.data[offset++]=(rgb>>8&255)/255;this.data[offset++]=(rgb&255)/255;
+    this.data[offset++]=alpha*(.35+(level+.5)/4*.55);
+   }
+   gl.viewport(0,0,w,h);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
+   gl.useProgram(this.program);gl.bindBuffer(gl.ARRAY_BUFFER,this.buffer);
+   gl.bufferSubData(gl.ARRAY_BUFFER,0,this.data.subarray(0,offset));
+   gl.enableVertexAttribArray(this.point);gl.vertexAttribPointer(this.point,3,gl.FLOAT,false,28,0);
+   gl.enableVertexAttribArray(this.color);gl.vertexAttribPointer(this.color,4,gl.FLOAT,false,28,12);
+   gl.uniform2f(this.size,width,height);gl.uniform1f(this.dpr,dpr);
+   gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+   gl.drawArrays(gl.POINTS,0,offset/7);
+   if(!this.direct){g.globalAlpha=1;g.drawImage(this.canvas,0,0,width,height);}
+   return true;
+  }
+ }
  class GalaxyRenderer{
   constructor(){
    this.catalog=makeCatalog(window.ORBITA_STAR_CATALOG);this.structural=generateStars();this.blackHole=CENTRAL_BLACK_HOLE;this.horizonGuide=true;this.reducedMotion=window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches||false;this.objects=[...this.catalog,...this.structural,this.blackHole];this.byId=new Map(this.objects.map(s=>[s.id,s]));
@@ -64,14 +137,18 @@
    const up=Math.cos(c.pitch)*z-Math.sin(c.pitch)*ry,depth=c.distance-(Math.cos(c.pitch)*ry+Math.sin(c.pitch)*z);if(depth<=Math.max(.0001,c.distance*.005))return null;
    const scale=Math.min(width,height)*1.16/depth;return {x:width*(width<760?.53:.58)+rx*scale,y:height*(width<760&&this.selected===this.blackHole.id ? .34 : .44)-up*scale,depth,scale};
   }
-  overview(){Object.assign(this.camera,{target:[0,0,0],targetDistance:42000,anchor:null,frameRotation:0,frameActive:false,anchorAngle:0,panOffset:[0,0,0],yaw:.35,pitch:.66});}
+  overview(immediate=false){Object.assign(this.camera,{target:[0,0,0],targetDistance:42000,anchor:null,frameRotation:0,frameActive:false,anchorAngle:0,panOffset:[0,0,0],yaw:.35,pitch:.66});if(immediate){this.camera.center=[0,0,0];this.camera.distance=42000;}}
   releaseFocus(){const c=this.camera;c.yaw+=c.frameRotation;c.frameRotation=0;c.frameActive=false;c.anchor=null;c.anchorAngle=0;c.panOffset=[0,0,0];}
   focus(id,distance){
    const star=this.get(id);if(!star)return false;this.releaseFocus();const c=this.camera,point=this.position(star,this.lastDays);
    this.selected=id;c.frameActive=c.distance<900;c.anchor=id;c.anchorAngle=Math.atan2(point[1],point[0]);c.target=point;c.targetDistance=clamp(distance??(star.kind==='black_hole'?2:star.catalog?35:600),2,150000);return true;
   }
   neighborhood(){return this.focus('sun',180);}
-  zoom(factor){this.camera.targetDistance=clamp(this.camera.targetDistance*factor,2,150000);}
+  zoom(factor){
+   const c=this.camera;c.targetDistance=clamp(c.targetDistance*factor,2,150000);
+   // An overview must not keep chasing a star around the galactic center.
+   if(factor>1&&c.targetDistance>=2500&&c.anchor){this.releaseFocus();c.target=[0,0,0];}
+  }
   orbit(dx,dy){this.camera.yaw+=dx*.005;this.camera.pitch=clamp(this.camera.pitch+dy*.005,-1.56,1.56);}
   pan(dx,dy,width,height){
    const c=this.camera,yaw=c.yaw+c.frameRotation,scale=c.distance/(Math.min(width,height)*1.16),right=[Math.cos(yaw),-Math.sin(yaw),0],up=[-Math.sin(c.pitch)*Math.sin(yaw),-Math.sin(c.pitch)*Math.cos(yaw),Math.cos(c.pitch)];
@@ -123,7 +200,52 @@
    }
    return {id:this.blackHole.id,x:p.x,y:p.y,r:radius*1.3,depth:p.depth,shadow_radius:radius,event_horizon_radius:horizonRadius,guide,phase,scale_exaggerated:true};
   }
-  draw(g,width,height,{days=0,now=0,labels=true,orbits=true}={}){
+  stellarGlowSprite(){
+   if(this.glowSprite!==undefined)return this.glowSprite;
+   this.glowSprite=null;
+   const canvas=typeof OffscreenCanvas==='function'?new OffscreenCanvas(128,128):window.document?.createElement('canvas');
+   if(!canvas)return null;
+   canvas.width=canvas.height=128;
+   const context=canvas.getContext('2d');if(!context)return null;
+   const haze=context.createRadialGradient(64,64,0,64,64,64);
+   haze.addColorStop(0,'rgba(134,160,255,1)');haze.addColorStop(.45,'rgba(100,113,210,.466667)');haze.addColorStop(1,'#667bdd00');
+   context.fillStyle=haze;context.fillRect(0,0,128,128);
+   this.glowSprite=canvas;return canvas;
+  }
+  drawStellarGlow(g,width,height,days,alpha){
+   if(alpha<=0)return;
+   // Diffuse starlight follows the same density-wave phase as the model stars.
+   // No occlusion or illumination changes are applied to planetary materials.
+   const sprite=this.stellarGlowSprite();
+   if(sprite)g.globalCompositeOperation='lighter';
+   g.globalAlpha=alpha;
+   for(let arm=0;arm<SPIRAL_MODEL.arms;arm++){
+    for(let i=0;i<30;i++){
+     const radius=1800+i*420,angle=spiralPhase(radius)+arm*TAU/SPIRAL_MODEL.arms+wrap(TAU*days/SOLAR_TURN_DAYS*SPIRAL_MODEL.pattern_rate);
+     const p=this.project([radius*Math.cos(angle),radius*Math.sin(angle),0],width,height);if(!p)continue;
+     const size=clamp(p.scale*(420+radius*.045),1,100),fade=Math.sin(i/30*Math.PI);
+     if(p.x+size<0||p.x-size>width||p.y+size<0||p.y-size>height)continue;
+     if(sprite){
+      g.globalAlpha=alpha*fade*.225;
+      g.drawImage(sprite,p.x-size,p.y-size,size*2,size*2);
+      continue;
+     }
+     const haze=g.createRadialGradient(p.x,p.y,0,p.x,p.y,size);
+     haze.addColorStop(0,`rgba(134,160,255,${.225*fade})`);haze.addColorStop(.45,`rgba(100,113,210,${.105*fade})`);haze.addColorStop(1,'#667bdd00');
+     g.fillStyle=haze;g.fillRect(p.x-size,p.y-size,size*2,size*2);
+    }
+   }
+   if(sprite)g.globalCompositeOperation='source-over';
+   g.globalAlpha=alpha;
+   const center=this.project([0,0,0],width,height);
+   if(center){
+    const size=clamp(center.scale*3300,1,300),core=g.createRadialGradient(center.x,center.y,0,center.x,center.y,size);
+    core.addColorStop(0,'#ffe9b78a');core.addColorStop(.16,'#f9c98b50');core.addColorStop(.45,'#cf9b8b24');core.addColorStop(1,'#bb8bc000');
+    g.fillStyle=core;g.fillRect(center.x-size,center.y-size,size*2,size*2);
+   }
+   g.globalAlpha=1;
+  }
+  draw(g,width,height,{days=0,now=0,labels=true,orbits=false}={}){
    if(width<=0||height<=0||!Number.isFinite(days))return null;
    const c=this.camera,dt=this.lastNow==null?1/60:clamp((now-this.lastNow)/1000,1/240,.1),blend=1-Math.exp(-dt*10);this.lastNow=now;this.lastDays=days;
    if(c.anchor&&this.get(c.anchor)){
@@ -144,24 +266,52 @@
    }
    // Follow a moving stellar reference exactly; smooth only user panning and zoom.
    c.center=c.anchor?[...c.target]:c.center.map((n,k)=>n+(c.target[k]-n)*blend);c.distance+= (c.targetDistance-c.distance)*blend;
+   labels=labels&&c.distance<12000;
    if(this.key!==`${width}:${height}`){this.key=`${width}:${height}`;this.builds++;}
-   g.globalAlpha=1;g.fillStyle='#080c15';g.fillRect(0,0,width,height);
-   const glow=g.createRadialGradient(width*.58,height*.44,0,width*.58,height*.44,width*.7);glow.addColorStop(0,'#101a2b');glow.addColorStop(1,'#080c15');g.fillStyle=glow;g.fillRect(0,0,width,height);
+   this.starLayer??=new GalacticStarLayer();
+   const directStars=this.starLayer.available&&!this.starLayer.gl.isContextLost()&&this.starLayer.attach(g.canvas);
+   g.globalAlpha=1;
+   if(directStars){
+    g.clearRect(0,0,width,height);
+    if(this.starLayer.backgroundWidth!==width){this.starLayer.canvas.style.background=`radial-gradient(circle ${width*.7}px at 58% 44%, #101a2b, #080c15)`;this.starLayer.backgroundWidth=width;}
+   }else{
+    g.fillStyle='#080c15';g.fillRect(0,0,width,height);
+    const glow=g.createRadialGradient(width*.58,height*.44,0,width*.58,height*.44,width*.7);glow.addColorStop(0,'#101a2b');glow.addColorStop(1,'#080c15');g.fillStyle=glow;g.fillRect(0,0,width,height);
+   }
    if(orbits&&c.distance>1500){for(const r of [4000,8200,12000,16000])this.line(g,Array.from({length:129},(_,i)=>[r*Math.cos(i*TAU/128),r*Math.sin(i*TAU/128),0]),width,height,'#9bb1da24',true);}
    const structuralAlpha=clamp((c.distance-900)/2600,0,1),visible=[];
+   this.drawStellarGlow(g,width,height,days,structuralAlpha);
    const selectedStar=this.get(this.selected);
    const source=structuralAlpha>0?this.objects:selectedStar&&!selectedStar.catalog?[...this.catalog,selectedStar]:this.catalog;
-   for(const star of source){if(star.kind==='black_hole')continue;if(star.catalog&&c.distance>=2500&&!star.explorable&&star.id!=='sun'&&star.id!==this.selected)continue;const p=this.project(this.position(star,days),width,height);if(p&&p.x>-30&&p.x<width+30&&p.y>-30&&p.y<height+30)visible.push({star,p});}
-   visible.sort((a,b)=>b.p.depth-a.p.depth);
-   const hits=[];
+   const yaw=c.yaw+c.frameRotation,cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(c.pitch),sp=Math.sin(c.pitch),focal=Math.min(width,height)*1.16;
+   const screenX=width*(width<760?.53:.58),screenY=height*(width<760&&this.selected===this.blackHole.id?.34:.44);
+   const projectStar=point=>{const x=point[0]-c.center[0],y=point[1]-c.center[1],z=point[2]-c.center[2],rx=cy*x-sy*y,ry=sy*x+cy*y,depth=c.distance-(cp*ry+sp*z);if(depth<=Math.max(.0001,c.distance*.005))return null;const scale=focal/depth;return {x:screenX+rx*scale,y:screenY-(cp*z-sp*ry)*scale,depth,scale};};
+   for(const star of source){if(star.kind==='black_hole')continue;if(star.catalog&&c.distance>=2500&&star.id!=='sun'&&star.id!==this.selected&&!labels)continue;const p=projectStar(this.position(star,days));if(p&&p.x>-30&&p.x<width+30&&p.y>-30&&p.y<height+30)visible.push({star,p});}
+
+   const hits=[],starBatches=new Map();
+   const gpuStars=this.starLayer.draw(g,width,height,visible,this.selected,structuralAlpha);
+   // Tiny background stars share paint operations; keep their positions and hits.
+   if(!gpuStars)for(const item of visible){
+    const {star}=item;if(star.catalog||star.id===this.selected)continue;
+    const level=Math.min(3,Math.floor(star.brightness*4)),key=star.color+level;
+    if(!starBatches.has(key))starBatches.set(key,{color:star.color,alpha:structuralAlpha*(.35+(level+.5)/4*.55),items:[]});
+    starBatches.get(key).items.push(item);
+   }
+   for(const batch of starBatches.values()){
+    g.globalAlpha=batch.alpha;g.fillStyle=batch.color;g.beginPath();
+    for(const {star,p} of batch.items){const r=clamp((star.brightness**3+.15)*1.15,.35,1.35);g.moveTo(p.x+r,p.y);g.arc(p.x,p.y,r,0,TAU);}
+    g.fill();
+   }
    for(const {star,p} of visible){
-    const prominent=star.catalog||star.id===this.selected,r=prominent?(star.id==='sun'?5.5:clamp(3.4-(star.magnitude||0)*.3,1.8,5)):clamp((star.brightness+.3)*1.4,.6,2.2);
-    g.globalAlpha=prominent?1:structuralAlpha*.7;g.fillStyle=star.color;
+    const prominent=star.catalog||star.id===this.selected,r=prominent?(star.id==='sun'?5.5:clamp(3.4-(star.magnitude||0)*.3,1.8,5)):clamp((star.brightness**3+.15)*1.15,.35,1.35);
+    if(prominent){
+    g.globalAlpha=1;g.fillStyle=star.color;
     if(prominent&&(c.distance<2500||star.id==='sun'||star.id===this.selected)){
      const halo=g.createRadialGradient(p.x,p.y,r*.4,p.x,p.y,r*4);halo.addColorStop(0,star.color+'55');halo.addColorStop(1,star.color+'00');g.fillStyle=halo;g.fillRect(p.x-r*4,p.y-r*4,r*8,r*8);
      const sphere=g.createRadialGradient(p.x-r*.25,p.y-r*.25,.1,p.x,p.y,r);sphere.addColorStop(0,'#fff9e5');sphere.addColorStop(.5,star.color);sphere.addColorStop(1,'#5a3d35');g.fillStyle=sphere;
     }
     g.beginPath();g.arc(p.x,p.y,r,0,TAU);g.fill();
+    }
     // The catalogue occupies a small real neighborhood; don't select unresolved copies at galactic scale.
     if(prominent&&(c.distance<2500||star.id==='sun'||star.id===this.selected)||!prominent&&structuralAlpha>.5)hits.push({id:star.id,x:p.x,y:p.y,r:Math.max(7,r+3),priority:prominent?1:0,depth:p.depth});
    }
@@ -170,7 +320,7 @@
    const blackHole=this.drawBlackHole(g,width,height,days,labels);if(blackHole)hits.push({...blackHole,priority:3});
    const markers=[],reserved=blackHole&&width>=760?[{x:blackHole.x-blackHole.r*2.1,y:blackHole.y-blackHole.r*1.2,w:blackHole.r*4.2,h:blackHole.r*2.4}]:[];
    // Callouts separate nearby catalogue hosts without moving their real positions.
-   const explorers=visible.filter(s=>s.star.explorable).sort((a,b)=>(b.star.id==='sun')-(a.star.id==='sun')||a.star.name.localeCompare(b.star.name));
+   const explorers=visible.filter(s=>s.star.explorable&&labels).sort((a,b)=>(b.star.id==='sun')-(a.star.id==='sun')||a.star.name.localeCompare(b.star.name));
    g.font='11px system-ui';
    for(const {star,p} of explorers){
     g.strokeStyle='#9de4ce';g.lineWidth=1.5;g.beginPath();g.arc(p.x,p.y,8,0,TAU);g.stroke();
@@ -201,9 +351,10 @@
     for(const {star,p} of named){const box={x:p.x+10,y:p.y-17,w:Math.max(48,star.name.length*7),h:17};if(box.x+box.w>width-12||box.y<85||box.y>height-180)continue;if(placed.some(b=>box.x<b.x+b.w&&box.x+box.w>b.x&&box.y<b.y+b.h&&box.y+box.h>b.y))continue;placed.push(box);g.fillStyle=star.id===this.selected?'#e2d8ff':'#c8d4e5';g.fillText(star.name,box.x,box.y+12);}
    }
    const sun=this.project(this.position(this.get('sun'),days),width,height);
-   this.hits=hits;return {sun,hits,blackHole,explorableMarkers:markers,catalogCount:this.catalog.length,visibleCount:visible.length,scale_pc:c.distance};
+   this.hits=hits;return {sun,hits,blackHole,labelsVisible:labels,explorableMarkers:markers,catalogCount:this.catalog.length,visibleCount:visible.length,scale_pc:c.distance};
   }
  }
+ GalaxyRenderer.StarLayer=GalacticStarLayer;
  GalaxyRenderer.CENTRAL_BLACK_HOLE=CENTRAL_BLACK_HOLE;GalaxyRenderer.SPIRAL_MODEL=SPIRAL_MODEL;GalaxyRenderer.orbitFrequencies=orbitFrequencies;GalaxyRenderer.spiralPhase=spiralPhase;GalaxyRenderer.armStrength=armStrength;GalaxyRenderer.modelPosition=modelPosition;
  GalaxyRenderer.randomSeed=randomSeed;GalaxyRenderer.rotationRate=rotationRate;GalaxyRenderer.generateStars=generateStars;GalaxyRenderer.toGalactic=toGalactic;GalaxyRenderer.makeCatalog=makeCatalog;GalaxyRenderer.SOLAR_TURN_DAYS=SOLAR_TURN_DAYS;GalaxyRenderer.PC_LY=PC_LY;
  window.OrbitaGalaxyRenderer=GalaxyRenderer;

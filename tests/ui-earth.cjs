@@ -37,12 +37,17 @@ module.exports=(async()=>{
  frames.shift()(900);
  assert(vm.runInContext('hits.length>0',sandbox));
  assert.equal(vm.runInContext('galaxyRenderer.builds',sandbox),1);
+ assert.equal(vm.runInContext('hits.filter(h=>h.priority===2).length',sandbox),0);
+ assert.equal(vm.runInContext('galaxyViewOptions.labels',sandbox),true);
+ vm.runInContext('galaxyRenderer.camera.distance=galaxyRenderer.camera.targetDistance=10000',sandbox);
+ frames.shift()(916);
  assert.equal(vm.runInContext('hits.filter(h=>h.priority===2).length',sandbox),20);
  const marker=vm.runInContext('hits.find(h=>h.priority===2&&h.id==="simbad-proxima-centauri")',sandbox);
  const markCanvas=element('universe');markCanvas.setPointerCapture=()=>{};
  markCanvas.listeners.pointerdown[0]({pointerId:44,clientX:marker.x+marker.w/2-3,clientY:marker.y});
  markCanvas.listeners.pointerup[0]({pointerId:44,clientX:marker.x+marker.w/2-3,clientY:marker.y});
  assert.equal(element('galaxy-object-name').textContent,'Proxima Centauri');
+ element('galaxy-overview').onclick();
  assert.equal(vm.runInContext('JSON.stringify(localSimulation.state)',sandbox),beforeGalaxy);
  const galaxyCameraBefore=vm.runInContext('JSON.stringify(galaxyRenderer.camera)',sandbox);
  element('universe').setPointerCapture=()=>{};
@@ -82,6 +87,7 @@ module.exports=(async()=>{
  await element('galaxy-sun').onclick();assert.equal(vm.runInContext('viewMode',sandbox),'solar');
  assert.equal(element('galaxy-view').hidden,true);assert.equal(element('open-galaxy').hidden,true);
  assert.equal(vm.runInContext('localSimulation.state.time',sandbox),JSON.parse(beforeGalaxy).time);
+ element('open-galaxy').onclick();assert.equal(vm.runInContext('galaxyRenderer.camera.anchor',sandbox),null);assert.equal(vm.runInContext('galaxyRenderer.camera.distance',sandbox),42000);await element('galaxy-sun').onclick();
  console.log('Galaxy UI OK: shared date, independent 3D camera, rotation and zoom preserve the solar camera and scenario.');
 
  const today=new Date();
@@ -651,4 +657,20 @@ module.exports=Promise.resolve(module.exports).then(async()=>{
  evaluate(`labUI.navigation(${JSON.stringify(id)},true,false)`);await new Promise(setImmediate);assert.equal(element('lab-dialog').hidden,false);
  element('lab-dialog').close();evaluate(`labUI.navigation(${JSON.stringify(id)},true,false)`);assert.equal(element('lab-dialog').hidden,true);
  console.log('Orbital laboratory OK: camera preserved, navigation active, distance hysteresis and manual dismissal.');
+ const starZoom=evaluate(`(()=>{
+  const sun=state.bodies.find(b=>b.id==='sun'),saved={systemRoot,selected,following,distance,targetDistance,cameraTransition,center:[...camera.center],position:[...sun.position]};
+  try{
+   systemRoot=null;selected=sun.id;following=true;cameraTransition=null;distance=targetDistance=1;
+   const far=bodyVisualRadius(sun,{scale:100});zoom(.000001);
+   const minimum=targetDistance;distance=targetDistance;
+   sun.position=sun.position.map((v,k)=>v+(k===0?.05:k===1?-.03:.01));
+   render(80000);
+   const screen=project(sun.position);
+   return {minimum,expected:sun.radius/AU*3,far,near:bodyVisualRadius(sun,screen),error:Math.hypot(screen.x-camera.sx,screen.y-camera.sy)};
+  }finally{sun.position=saved.position;systemRoot=saved.systemRoot;selected=saved.selected;following=saved.following;distance=saved.distance;targetDistance=saved.targetDistance;cameraTransition=saved.cameraTransition;camera.center=saved.center;}
+ })()`);
+ assert(Math.abs(starZoom.minimum-starZoom.expected)<1e-12);
+ assert(starZoom.near>starZoom.far*3);assert(starZoom.error<1e-8);
+ console.log('Stellar close-up OK: physical zoom, surface clearance and exact camera tracking after stellar motion.');
+
 });
