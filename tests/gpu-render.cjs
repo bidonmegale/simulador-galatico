@@ -38,6 +38,15 @@ function bodyTexture(body){
  const key=materials.maps[body.name]?body.name:['Lua','Mercúrio','Callisto','Ganymede'][Math.floor(R.profile(body).seed*16)%4];
  return body.exoplanet_class==='gas'||body.name==='Terra'||['Vênus','Titan'].includes(body.name)?null:surfaceImages[key]?key:null;
 }
+const sun=env.window.ORBITA_INITIAL.bodies.find(b=>b.name==='Sol');
+for(const seconds of [0,12])capture('Sol-'+seconds,sun,{now:seconds*1000});
+capture('estrela-azul',{...sun,color:'#9bbcff'},{now:0});
+renderer.reducedMotion=true;capture('Sol-reduzido-0',sun,{now:0});capture('Sol-reduzido-12',sun,{now:12000});renderer.reducedMotion=false;
+const stellarPoint=R.worldToSurface(sun,R.viewMatrix(.35,.75).slice(6,9),0);
+renderer.impactVisuals.set('stellar-test',{born:1000,point:stellarPoint,power:1,scale:.045,duration:20000,gravity:274,event:{survivor:sun.id,time:0,energy_j:1e25}});
+capture('Sol-impacto',sun,{now:3000});
+frames.push({name:'Sol-impacto-referencia',size:frameResolution,surface:null,uniforms:recorded.map(u=>u.name==='uBlastPower'?{...u,value:0}:u)});
+renderer.impactVisuals.clear();
 for(const system of env.window.ORBITA_STAR_CATALOG.planetary_systems){const scenario=env.window.OrbitaExoplanets.create(system.star_id,'2026-11-03T00:00:00Z');capture('exoplaneta-'+system.name,scenario.bodies[1]);}
 for(const name of ['Terra','Lua','Mercúrio','Vênus','Marte','Júpiter','Saturno','Urano','Netuno','Io','Europa','Titan','Ganymede','Callisto','Enceladus','Iapetus','Triton']){
  const body=env.window.ORBITA_INITIAL.bodies.find(b=>b.name===name);assert(body,name);capture(name,body);
@@ -138,6 +147,28 @@ if(process.argv[2]==='prepare'){
   const pixels=Buffer.from(frame.pixels,'base64');let visible=0;for(let i=3;i<pixels.length;i+=4)if(pixels[i]>100)visible++;
   assert(visible>frame.size**2*.03,frame.name+' empty render');images.set(frame.name,{pixels,size:frame.size});
   fs.writeFileSync(path.join(destination,frame.name+'.png'),pngImage(frame.size,frame.size,pixels));
+ }
+ // Stellar activity changes real pixels, while reduced motion freezes it.
+ assert.deepEqual(images.get('Sol-reduzido-0').pixels,images.get('Sol-reduzido-12').pixels);
+ const firstSun=images.get('Sol-0'),laterSun=images.get('Sol-12');let activity=0,corona=0;
+ for(let y=0;y<firstSun.size;y++)for(let x=0;x<firstSun.size;x++){
+  const at=(y*firstSun.size+x)*4,r=Math.hypot(((x+.5)/firstSun.size*2-1)*1.4,((y+.5)/firstSun.size*2-1)*1.4);
+  if(r<.9&&Math.abs(firstSun.pixels[at+1]-laterSun.pixels[at+1])>3)activity++;
+  if(r>1.03&&r<1.25&&firstSun.pixels[at+3]>8)corona++;
+  if(r>1.39)assert.equal(firstSun.pixels[at+3],0,'Stellar corona must fade before the sprite boundary');
+ }
+ assert(activity>firstSun.size**2*.03,'Stellar convection must animate');
+ assert(corona>firstSun.size**2*.01,'Stellar corona must extend beyond the photosphere');
+ assert.notDeepEqual(firstSun.pixels,images.get('estrela-azul').pixels,'Stellar colors must retain their identity');
+ assert.notDeepEqual(images.get('Sol-impacto').pixels,images.get('Sol-impacto-referencia').pixels,'Stellar finish must retain volumetric impact effects');
+ // Atmosphere extends outside the solid limb and vanishes when removed.
+ for(const name of ['Titan','Vênus']){
+  const full=images.get(name),bare=images.get(name+'-sem-atmosfera');let halo=0;
+  for(let y=0;y<full.size;y++)for(let x=0;x<full.size;x++){
+   const r=Math.hypot(((x+.5)/full.size*2-1)*1.12,((y+.5)/full.size*2-1)*1.12);
+   if(r>1.01&&r<1.06){const a=(y*full.size+x)*4+3;halo+=full.pixels[a];assert.equal(bare.pixels[a],0,'Removed atmosphere must leave transparent space');}
+  }
+  assert(halo>1000,name+' must have a resolved atmospheric halo');
  }
  for(const yaw of [0,1.5,3]){
   const {pixels,size}=images.get('Terra-inundada-'+yaw);let checked=0;

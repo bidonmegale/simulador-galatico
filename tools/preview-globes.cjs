@@ -19,3 +19,7 @@ if(fs.existsSync(path.join(directory,'cinema-3-Júpiter.png'))){
 if(fs.existsSync(path.join(directory,'mancha-3600.png'))){
  sheet('mancha-jupiter.svg','Grande Mancha Vermelha · oval preservado, interior em circulação', [['mancha-0','0 s'],['mancha-30','30 s'],['mancha-120','2 min'],['mancha-3600','1 hora']]);
 }
+
+if(fs.existsSync(path.join(directory,'Sol-0.png'))){
+ sheet('estrelas-ativas.svg','Estrelas · convecção, coroa e arcos de plasma', [['Sol-0','Sol · 0 s'],['Sol-12','Sol · 12 s'],['estrela-azul','Estrela azul · ilustrativa'],['Terra','Terra · águas costeiras']]);
+}

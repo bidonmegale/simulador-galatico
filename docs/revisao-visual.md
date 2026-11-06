@@ -4,26 +4,43 @@
 
 A revisão atual melhora os materiais, a definição e a navegação dos globos, preservando a iluminação sem sombras e a física existente. As imagens abaixo foram atualizadas com os materiais atuais.
 
+## Estrelas ativas e águas costeiras
+
+A superfície das estrelas agora usa convecção animada em duas escalas, regiões de atividade e a cor própria de cada estrela. A coroa inclui filamentos e três arcos de plasma ilustrativos. A animação respeita movimento reduzido e comparações estáticas; o detalhe de granulação acompanha o tamanho dos pixels. São efeitos de aparência, não um modelo magnetohidrodinâmico.
+
+Na Terra, a máscara geográfica delimita tons de águas rasas e o close recebe pequenas variações na água. Gelo, inundação, vapor e poeira de impactos têm prioridade sobre o acabamento costeiro. A iluminação de planetas, luas e anéis continua integral, sem sombras. Os testes gráficos verificam animação estelar, cor, transparência externa, movimento reduzido e preservação dos oceanos inundados.
+
+![Convecção estelar, coroa e oceanos](estrelas-ativas.svg)
+
+## WebGL obrigatório
+
+A versão simplificada sem WebGL foi removida dos globos, da comparação e das estrelas estruturais da galáxia. Quando o recurso está indisponível, a interface informa o requisito. A recuperação do contexto preserva o cenário. Canvas continua compondo interface, marcadores e efeitos junto ao WebGL. As prévias dos globos WebGL permanecem válidas: seus shaders e materiais não mudaram nesta remoção.
+
+## Acabamento de anéis, atmosferas e estrelas
+
+Os anéis agora distinguem zonas radiais por material e transparência, com divisão de Cassini e uma divisão externa fina filtrada conforme o pixel projetado. O halo atmosférico combina duas escalas de dispersão e desaparece suavemente antes do limite da imagem; o brilho da borda é aditivo, preservando a visibilidade das superfícies. Mundos sem atmosfera não recebem halo atmosférico.
+
+Os fundos de sistema, superfície e laboratório compartilham estrelas determinísticas de cores e tamanhos variados, desenhadas em grupos, com halos em poucas estrelas brilhantes. As capturas de globos abaixo mostram o shader; o fundo estelar é desenhado separadamente em Canvas.
+
 ## Observatório cinematográfico
 
 A interface foi reformulada com painéis compactos em azul profundo e dourado, modo Contemplar e observatório em tela inteira. O observatório oferece passeio de câmera, navegação entre mundos, informações de raio/massa e zoom até 12×. Arrastar interrompe o passeio. Movimento reduzido mantém a câmera e as atmosferas paradas.
 
-Júpiter, Saturno e os gigantes de gelo deixam de usar o albedo estático na renderização WebGL: as atmosferas são calculadas ao vivo. Jatos por latitude, filamentos e circulação da tempestade de Júpiter evoluem em segundos reais. O teste gráfico compara Júpiter e Saturno após **três segundos**, com câmera e rotação do globo paradas. A alternativa Canvas conserva faixas animadas simplificadas.
+Júpiter, Saturno e os gigantes de gelo deixam de usar o albedo estático na renderização WebGL: as atmosferas são calculadas ao vivo. Jatos por latitude, filamentos e circulação da tempestade de Júpiter evoluem em segundos reais. O teste gráfico compara Júpiter e Saturno após **três segundos**, com câmera e rotação do globo paradas.
 
 O Chrome deste ambiente continua impedido de iniciar por uma restrição de socket do Crashpad. A interface é verificada pelo DOM simulado e os materiais pelo OpenGL ES/Mesa; não foi validada uma sessão interativa de navegador.
 
 ## Atualização dos globos e controles
 
-A exploração do sistema de luas permite agora aproximar o planeta até preencher a tela: a projeção física assume o tamanho do globo ao chegar perto, ultrapassando o antigo limite de 65 pixels. Os materiais têm quatro vezes mais pixels; detalhes minerais e veios de gelo aparecem no close. Ventos por latitude transportam as nuvens sem mover o solo congelado na inspeção. Esse tempo visual independe da pausa física e respeita movimento reduzido. Comparações usam o mesmo instante atmosférico. A alternativa Canvas interpola a textura e anima nuvens simplificadas.
+A exploração do sistema de luas permite agora aproximar o planeta até preencher a tela: a projeção física assume o tamanho do globo ao chegar perto, ultrapassando o antigo limite de 65 pixels. Os materiais têm quatro vezes mais pixels; detalhes minerais e veios de gelo aparecem no close. Ventos por latitude transportam as nuvens sem mover o solo congelado na inspeção. Esse tempo visual independe da pausa física e respeita movimento reduzido. Comparações usam o mesmo instante atmosférico.
 
 Para reconstruir as prévias atuais: `bash tests/gpu-render.sh /tmp/orbita-renders-new` e `node tools/preview-globes.cjs /tmp/orbita-renders-new`.
 
 
 - **Texturas e identidade.** Dezenove mapas locais de albedo, de 2048 × 1024 pixels, são preparados pelo próprio shader e embutidos no HTML. Lua e Mercúrio têm crateras em várias escalas; a Lua ganhou bacias ilustrativas em vez de manchas espalhadas pelo globo todo. Europa tem fraturas finas e suas bordas; Enceladus tem quatro fissuras polares localizadas. Io usa caldeiras e depósitos de enxofre. As demais luas variam por material, nome e orientação estável. São ilustrações procedurais, sem novas fotografias ou mapas científicos.
-- **Gigantes e Terra.** As faixas de Júpiter variam em largura e turbulência, e sua tempestade avermelhada aparece na vista inicial do laboratório. Saturno abre com os anéis expostos. A Terra conserva a geografia e usa nuvens mais esparsas, com bordas suaves, filamentos irregulares e mais áreas descobertas. A deformação por latitude é limitada: mesmo após horas, as formações não se esticam continuamente em faixas ao redor do globo. A alternativa Canvas também usa formações irregulares, em vez de listras periódicas. A filtragem da textura trata a emenda de longitude para evitar traços próximos dos polos.
+- **Gigantes e Terra.** As faixas de Júpiter variam em largura e turbulência, e sua tempestade avermelhada aparece na vista inicial do laboratório. Saturno abre com os anéis expostos. A Terra conserva a geografia e usa nuvens mais esparsas, com bordas suaves, filamentos irregulares e mais áreas descobertas. A deformação por latitude é limitada: mesmo após horas, as formações não se esticam continuamente em faixas ao redor do globo. A filtragem da textura trata a emenda de longitude para evitar traços próximos dos polos.
 - **Arraste previsível.** A superfície acompanha a direção da mão, com sensibilidade proporcional ao raio visível em pixels CSS. Roda, pinça e botões controlam zoom de 1× a 12×. Reenquadrar, duplo clique e Home restauram a vista; setas e +/− funcionam com o canvas em foco. Shift reduz o passo das setas. A inércia é curta e fica desativada ao mirar ou com movimento reduzido. A mira considera zoom, escala CSS e resolução de telas de alta densidade.
 - **Menos trabalho por movimento.** As texturas são carregadas sob demanda, com uma única transferência por material. Geologia não é recalculada a cada quadro; efeitos de impacto, nuvens deslocadas e consequências ambientais continuam dinâmicos. A cena ao fundo deixa de ser desenhada com o laboratório aberto. A física, os meteoros e o calendário continuam evoluindo pelo mesmo motor.
-- **Alternativa sem WebGL.** A projeção Canvas usa as mesmas texturas de base e desenha os anéis, sem iluminação direcional. Reduz a resolução durante o arraste e recupera a definição ao soltar. Os efeitos continuam simplificados.
 
 ![Globos no enquadramento do laboratório](laboratorio-preview.png)
 
@@ -76,7 +93,7 @@ Após alterar cores, crateras ou fraturas no shader, rode `bash tools/bake-surfa
 
 ## Preservação da Grande Mancha Vermelha
 
-O contorno da tempestade usa coordenadas fixas do globo, separado dos ventos por latitude que antes esticavam a mancha com o tempo. Apenas sua textura interna circula. Filamentos de outras faixas não se sobrepõem ao núcleo. Na alternativa Canvas, a cópia transportada pela textura é removida e a mancha original permanece no lugar. Não há alterações na iluminação.
+O contorno da tempestade usa coordenadas fixas do globo, separado dos ventos por latitude que antes esticavam a mancha com o tempo. Apenas sua textura interna circula. Filamentos de outras faixas não se sobrepõem ao núcleo. Não há alterações na iluminação.
 
 O teste GLSL compara presença, área, centro e dimensões do oval em 0, 3, 30, 120, 600 e 3.600 segundos, mantendo o globo e a câmera parados; a circulação e as nuvens permanecem animadas. A versão Canvas também é testada até 3.600 segundos.
 

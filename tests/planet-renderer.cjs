@@ -26,7 +26,7 @@ assert(calls.some(call=>call[0]==='uniform1f'&&call[1]==='uHasSun'&&call[2]===0)
 assert.equal(renderer.draw(target,{name:'Terra'},0,0,1),false);
 const fallback={window:{},document:{createElement:()=>canvas}};vm.createContext(fallback);vm.runInContext(fs.readFileSync('static/planet-renderer.js','utf8'),fallback);
 assert.equal(new fallback.window.OrbitaPlanetRenderer().available,false);
-console.log('Planet renderer OK: all nine profiles, matrices, texture upload, lighting, no-Sun mode, LOD and no-WebGL fallback. (Mock WebGL API.)');
+console.log('Planet renderer OK: all nine profiles, matrices, texture upload, lighting, no-Sun mode, LOD and WebGL unavailability. (Mock WebGL API.)');
 for(const file of ['initial-state','lab-profiles','lab'])vm.runInContext(fs.readFileSync(`static/${file}.js`,'utf8'),env);
 const gasBody=env.window.ORBITA_INITIAL.bodies.find(b=>b.name==='Júpiter');
 gasBody.environment.probe_pressure_bar=100;
@@ -123,6 +123,7 @@ assert.equal(renderer.weatherTime(weatherBody,{now:60000,comparison:true}),0);
 assert.equal(renderer.weatherTime(weatherBody,{now:60000,bake:true}),0);
 assert(renderer.weatherFrame(weatherBody,1000)!==renderer.weatherFrame(weatherBody,2000));
 assert.equal(renderer.weatherFrame({name:'Lua'},2000),0);
+assert.notEqual(renderer.weatherFrame({name:'Sol',kind:'star'},1000),renderer.weatherFrame({name:'Sol',kind:'star'},2000),'Stellar activity must invalidate stationary close-up frames');
 renderer.reducedMotion=true;assert.equal(renderer.weatherTime(weatherBody,{now:60000}),0);assert.equal(renderer.weatherFrame(weatherBody,2000),0);renderer.reducedMotion=false;
 // Exercise the same projected sizes and wheel limits as the live exploration scene.
 const app=fs.readFileSync('static/app.js','utf8'),navigation={AU:149597870.7,realScale:false,systemRoot:'earth',width:1440,height:900,state:{bodies:[{id:'earth',radius:6371}]},following:false,selected:'earth',viewMode:'system',cameraTransition:null,targetDistance:.1};
@@ -149,21 +150,5 @@ console.log('Weather and close exploration OK: independent animation, comparison
  earth.environment.temperature_k=700;assert.equal(waterUniform(),0,'Vapor must not paint a liquid ocean');
  earth.environment.temperature_k=250;assert.equal(waterUniform(),0,'Frozen water must not paint a liquid ocean');
  earth.environment.temperature_k=288.15;earth.environment.dry_pressure_bar=0;
- let pixels;
- const software={window:{OrbitaLab:Lab},document:{createElement:()=>({addEventListener(){},getContext:()=>({createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),putImageData(image){pixels=image.data;}})})}};
- vm.createContext(software);vm.runInContext(fs.readFileSync('static/planet-renderer.js','utf8'),software);
- const reserve=new software.window.OrbitaPlanetRenderer();reserve.surfaceMap=()=>({pixels:{width:1,height:1,data:new Uint8ClampedArray([120,160,60,255])}});
- for(const yaw of [0,1.5,3]){
-  assert(reserve.draw(target,earth,0,0,32,{time:0,yaw}));let visible=0;
-  for(let i=0;i<pixels.length;i+=4)if(pixels[i+3]===255){visible++;assert(pixels[i+2]>pixels[i+1]+20&&pixels[i+1]>pixels[i]+20,'Flooded Canvas globe must hide all land colors');}
-  assert(visible>100);
- }
- // Canvas must not paint a dry crater over a fully flooded surface.
- earth.environment.craters=[{time:0,diameter_km:100,energy_j:1e23,normal:[0,1,0]}];
- let craterPaints=0;
- const overlay=new Proxy({}, {get:(_,key)=>key==='createRadialGradient'?()=>{craterPaints++;return {addColorStop(){}};}:()=>{},set:()=>true});
- reserve.drawImpactOverlay(overlay,earth,0,0,80,{time:0});assert.equal(craterPaints,0);
- earth.environment.water_liters=0;earth.environment.base_water_liters=0;
- reserve.drawImpactOverlay(overlay,earth,0,0,80,{time:0});assert.equal(craterPaints,1,'Dry terrain still shows permanent craters');
  console.log('Earth flood OK: original continents, progressive inundation, full ocean, water impacts and phase changes.');
 }

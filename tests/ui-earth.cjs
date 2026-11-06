@@ -16,6 +16,12 @@ vm.createContext(sandbox);
 for (const name of ['initial-state.js','comet-presets.js','lab-profiles.js','lab.js','collisions.js','local-engine.js','comparison-worker.js','comparison.js','planet-assets.js','planet-renderer.js','lab-ui.js','time-worker-source.js','star-catalog.js','galaxy-renderer.js','app.js']) vm.runInContext(fs.readFileSync('static/'+name,'utf8'),sandbox);
 module.exports=(async()=>{
  await new Promise(setImmediate);
+ // The explicit requirement notice follows context loss and recovery.
+ vm.runInContext('updateGraphicsStatus()',sandbox);assert.equal(element('webgl-required').hidden,false);
+ vm.runInContext('planetRenderer.available=true;updateGraphicsStatus()',sandbox);assert.equal(element('webgl-required').hidden,true);
+ vm.runInContext('galaxyRenderer.starLayer={available:false};updateGraphicsStatus()',sandbox);assert.equal(element('webgl-required').hidden,false);
+ vm.runInContext('galaxyRenderer.starLayer.available=true;updateGraphicsStatus()',sandbox);assert.equal(element('webgl-required').hidden,true);
+ vm.runInContext('delete galaxyRenderer.starLayer;planetRenderer.available=false;updateGraphicsStatus()',sandbox);assert.equal(element('webgl-required').hidden,false);
  assert.equal(element('body-list').children.length,14);
  assert.equal(element('count').textContent,'469 corpos');
  assert.equal(vm.runInContext('state.speed',sandbox),35);
@@ -268,7 +274,7 @@ module.exports=(async()=>{
  await element('surface-view').onclick();frames.shift()(1800);
  element('surface-dialog').close();await new Promise(setImmediate);
  assert.equal(vm.runInContext('state.paused',sandbox),true);
- console.log('Surface inspector OK: body selection, visual rotation freeze, fallback render, continuous clock and preserved manual pause.');
+ console.log('Surface inspector OK: body selection, visual rotation freeze, WebGL-unavailable notice, continuous clock and preserved manual pause.');
  const speedBeforeLab=vm.runInContext('state.speed',sandbox);
  await vm.runInContext('labUI.open(selected)',sandbox);
  assert.equal(vm.runInContext('state.speed',sandbox),speedBeforeLab);
@@ -311,7 +317,7 @@ module.exports=(async()=>{
  frames.shift()(1995);
  assert.equal(vm.runInContext('JSON.stringify(localSimulation.state)',sandbox),comparisonState);
  element('lab-compare').open=false;element('lab-compare').listeners.toggle[0]();
- console.log('Before/now UI OK: preserved globe, current indicators, fallback rendering and no scenario mutation.');
+ console.log('Before/now UI OK: preserved globe, current indicators, WebGL-unavailable notice and no scenario mutation.');
 
  // Impacts continue in the main scene without a second camera or magnification.
  vm.runInContext('savedDraw=planetRenderer.draw;savedAvailable=planetRenderer.available;planetRenderer.available=true;planetRenderer.draw=(g,b,x,y,r,options)=>{window.cinemaOptions=options;return true;}',sandbox);
@@ -609,7 +615,7 @@ module.exports=(async()=>{
  evaluate("viewMode='solar';home()");await new Promise(setImmediate);
  evaluate('cameraTransition=null;distance=targetDistance');assert(evaluate('adaptiveSpeedLimit(state)')<=35);
  evaluate('distance=targetDistance=420');assert.equal(evaluate('adaptiveSpeedLimit(state)'),35);
- // Pause-safe navigation, moon following, custom speeds and renderer fallback.
+ // Pause-safe navigation, moon following, custom speeds and renderer unavailability.
  await evaluate("api('control',{paused:true})");
  evaluate("enterSystem(state.bodies.find(b=>b.name==='Marte').id)");await new Promise(setImmediate);
  evaluate("selected=state.bodies.find(b=>b.name==='Phobos').id;following=true;targetDistance=distance=state.bodies.find(b=>b.id===selected).radius/AU*3");

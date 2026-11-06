@@ -2006,3 +2006,6 @@ body.galaxy-mode .galaxy-star-layer {display:block}
 /* Avoid re-blurring the moving star field under large panels every frame. */
 body.galaxy-mode .galaxy-view .panel {backdrop-filter:none;background:linear-gradient(135deg,#12202b,#091017)}
 .galaxy-sun {left:0;top:0;will-change:transform}
+
+#webgl-required:not([hidden]){position:fixed;inset:0;z-index:10000;display:flex;flex-direction:column;justify-content:center;align-items:center;padding:32px;background:#080c15;color:#e0e9f3;text-align:center;font:16px/1.6 system-ui}
+#webgl-required strong{font-size:24px}#webgl-required p{max-width:600px}

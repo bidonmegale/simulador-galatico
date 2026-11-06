@@ -348,7 +348,7 @@ window.createOrbitaLabUI=function({getState,api,renderer,light,toast,calendar,se
    const canvas=$(id),g=canvas.getContext('2d'),rings=[4,7].includes(window.OrbitaPlanetRenderer.profile(planet).type),radius=Math.min(canvas.width/(rings?5.8:2.5),canvas.height*.40);
    g.fillStyle='#080e1b';g.fillRect(0,0,canvas.width,canvas.height);
    if(!renderer.draw(g,planet,canvas.width/2,canvas.height/2,radius,{time:state.time,now,yaw:previewYaw,pitch:previewPitch,light:light(b),comparison:true})){
-    g.fillStyle=planet.color;g.beginPath();g.arc(canvas.width/2,canvas.height/2,radius,0,Math.PI*2);g.fill();g.fillStyle='#e0e9f3';g.font='12px system-ui';g.fillText('Vista simplificada · WebGL indisponível',12,canvas.height-14);
+    g.fillStyle='#e0e9f3';g.font='12px system-ui';g.fillText('WebGL indisponível · ative a aceleração gráfica',12,canvas.height/2);
    }
   }
  }

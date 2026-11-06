@@ -56,7 +56,7 @@
   }return result;
  }
  // A single transparent point-cloud pass replaces thousands of Canvas paths.
- // Positions and hit testing remain shared with the Canvas fallback.
+ // Positions and hit testing use the same projection as the GPU.
  class GalacticStarLayer{
   constructor(){
    this.available=false;this.data=new Float32Array(6500*7);
@@ -306,20 +306,8 @@
    const projectStar=point=>{const x=point[0]-c.center[0],y=point[1]-c.center[1],z=point[2]-c.center[2],rx=cy*x-sy*y,ry=sy*x+cy*y,depth=c.distance-(cp*ry+sp*z);if(depth<=Math.max(.0001,c.distance*.005))return null;const scale=focal/depth;return {x:screenX+rx*scale,y:screenY-(cp*z-sp*ry)*scale,depth,scale};};
    for(const star of source){if(star.kind==='black_hole')continue;if(star.catalog&&c.distance>=2500&&star.id!=='sun'&&star.id!==this.selected&&!labels)continue;const p=projectStar(this.position(star,days));if(p&&p.x>-30&&p.x<width+30&&p.y>-30&&p.y<height+30)visible.push({star,p});}
 
-   const hits=[],starBatches=new Map();
-   const gpuStars=this.starLayer.draw(g,width,height,visible,this.selected,structuralAlpha);
-   // Tiny background stars share paint operations; keep their positions and hits.
-   if(!gpuStars)for(const item of visible){
-    const {star}=item;if(star.catalog||star.id===this.selected)continue;
-    const level=Math.min(3,Math.floor(star.brightness*4)),key=star.color+level;
-    if(!starBatches.has(key))starBatches.set(key,{color:star.color,alpha:structuralAlpha*(.35+(level+.5)/4*.55),items:[]});
-    starBatches.get(key).items.push(item);
-   }
-   for(const batch of starBatches.values()){
-    g.globalAlpha=batch.alpha;g.fillStyle=batch.color;g.beginPath();
-    for(const {star,p} of batch.items){const r=clamp((star.brightness**3+.15)*1.15,.35,1.35);g.moveTo(p.x+r,p.y);g.arc(p.x,p.y,r,0,TAU);}
-    g.fill();
-   }
+   const hits=[];
+   this.starLayer.draw(g,width,height,visible,this.selected,structuralAlpha);
    for(const {star,p} of visible){
     const prominent=star.catalog||star.id===this.selected,r=prominent?(star.id==='sun'?5.5:clamp(3.4-(star.magnitude||0)*.3,1.8,5)):clamp((star.brightness**3+.15)*1.15,.35,1.35);
     if(prominent){
