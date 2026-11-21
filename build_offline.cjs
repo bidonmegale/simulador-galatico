@@ -26,7 +26,7 @@ html=html.replace('datetime="2000-01-01T12:00:00Z">01/01/2000','datetime="'+init
 html=html.replace('12:00:00 UTC aprox.</span>','00:00:00 UTC aprox.</span>');
 html=html.replace('<link rel="stylesheet" href="style.css">','<style>'+read('static/style.css')+'</style>');
 html=html.replace('class="brand" href="index.html"','class="brand" href="#"');
-const scripts=['initial-state.js','comet-presets.js','lab-profiles.js','lab.js','collisions.js','local-engine.js','comparison-worker.js','comparison-worker-source.js','comparison.js','planet-assets.js','planet-renderer.js','lab-ui.js','time-worker-source.js','star-catalog.js','galaxy-renderer.js','app.js'];
+const scripts=['initial-state.js','comet-presets.js','lab-profiles.js','lab.js','collisions.js','local-engine.js','comparison-worker.js','comparison-worker-source.js','comparison.js','planet-assets.js','planet-renderer.js','lab-ui.js','time-worker-source.js','star-catalog.js','galaxy-renderer.js','impact-comparison.js','app.js'];
 for(const name of scripts){
  const source=read('static/'+name).replace(/<\/script/gi,'<\\/script');
  const tag='<script src="'+name+'"></script>';

@@ -13,9 +13,25 @@ function element(id=''){
 const document={body:element('document-body'),getElementById:element,createElement:()=>element(),querySelectorAll:()=>[],querySelector:()=>null,activeElement:{tagName:'BODY'}};
 const sandbox={Event,document,window:{location:{protocol:'file:'},innerWidth:1440,innerHeight:900,devicePixelRatio:1,addEventListener(){}},Intl,Map,Set,Math,performance:{now:()=>clockNow},console,requestAnimationFrame:f=>frames.push(f),setTimeout:()=>1,clearTimeout(){},confirm:()=>true,fetch:()=>{throw new Error('Network access is forbidden in the standalone.');}};
 vm.createContext(sandbox);
-for (const name of ['initial-state.js','comet-presets.js','lab-profiles.js','lab.js','collisions.js','local-engine.js','comparison-worker.js','comparison.js','planet-assets.js','planet-renderer.js','lab-ui.js','time-worker-source.js','star-catalog.js','galaxy-renderer.js','app.js']) vm.runInContext(fs.readFileSync('static/'+name,'utf8'),sandbox);
+for (const name of ['initial-state.js','comet-presets.js','lab-profiles.js','lab.js','collisions.js','local-engine.js','comparison-worker.js','comparison.js','planet-assets.js','planet-renderer.js','lab-ui.js','time-worker-source.js','star-catalog.js','galaxy-renderer.js','genesis.js','impact-comparison.js','app.js']) vm.runInContext(fs.readFileSync('static/'+name,'utf8'),sandbox);
 module.exports=(async()=>{
  await new Promise(setImmediate);
+ // Header entry, both synchronized canvases, scrubbing, replay and exit.
+ const originalScene=vm.runInContext('JSON.stringify(localSimulation.state)',sandbox);
+ for(const name of ['study-front','study-grazing'])Object.assign(element(name),{clientWidth:360,clientHeight:240});
+ vm.runInContext('planetRenderer.available=true;globalThis.studyDraws=[];globalThis.realDraw=planetRenderer.draw;planetRenderer.draw=(g,b,x,y,r,opts)=>{studyDraws.push([b.id,opts.now,r]);return true;}',sandbox);
+ element('open-impact-study').onclick();
+ for(const pair of ['meteor','planet']){
+  element('study-pair').value=pair;element('study-pair').onchange();
+  element('study-time').value='1.4';element('study-time').oninput();
+  vm.runInContext('studyDraws.length=0;impactStudy.render(2000)',sandbox);
+  const hosts=vm.runInContext('studyDraws.filter(d=>d[0].startsWith("comparison-"))',sandbox);
+  assert.equal(hosts.length,2);assert.equal(hosts[0][1],1400);assert.equal(hosts[0][2],hosts[1][2]);
+  element('study-restart').onclick();vm.runInContext('impactStudy.render(3000)',sandbox);
+  assert.equal(Number(element('study-time').value),-3);
+ }
+ element('impact-study').close();vm.runInContext('planetRenderer.draw=realDraw;planetRenderer.available=false',sandbox);
+ assert.equal(vm.runInContext('JSON.stringify(localSimulation.state)',sandbox),originalScene);
  // The explicit requirement notice follows context loss and recovery.
  vm.runInContext('updateGraphicsStatus()',sandbox);assert.equal(element('webgl-required').hidden,false);
  vm.runInContext('planetRenderer.available=true;updateGraphicsStatus()',sandbox);assert.equal(element('webgl-required').hidden,true);
@@ -45,9 +61,9 @@ module.exports=(async()=>{
  assert.equal(vm.runInContext('galaxyRenderer.builds',sandbox),1);
  assert.equal(vm.runInContext('hits.filter(h=>h.priority===2).length',sandbox),0);
  assert.equal(vm.runInContext('galaxyViewOptions.labels',sandbox),true);
- vm.runInContext('galaxyRenderer.camera.distance=galaxyRenderer.camera.targetDistance=10000',sandbox);
+ vm.runInContext("galaxyRenderer.selected='simbad-proxima-centauri';galaxyRenderer.camera.distance=galaxyRenderer.camera.targetDistance=10000",sandbox);
  frames.shift()(916);
- assert.equal(vm.runInContext('hits.filter(h=>h.priority===2).length',sandbox),20);
+ assert.equal(vm.runInContext('hits.filter(h=>h.priority===2).length',sandbox),24);
  const marker=vm.runInContext('hits.find(h=>h.priority===2&&h.id==="simbad-proxima-centauri")',sandbox);
  const markCanvas=element('universe');markCanvas.setPointerCapture=()=>{};
  markCanvas.listeners.pointerdown[0]({pointerId:44,clientX:marker.x+marker.w/2-3,clientY:marker.y});
@@ -67,7 +83,7 @@ module.exports=(async()=>{
  assert.notEqual(vm.runInContext('JSON.stringify(galaxyRenderer.camera)',sandbox),galaxyCameraBefore);
  frames.shift()(950);assert.equal(vm.runInContext('galaxyRenderer.builds',sandbox),1);
  assert.equal(element('galaxy-date').textContent,element('sim-date').textContent);
- assert.equal(element('galaxy-star-list').children.length,137);
+ assert.equal(element('galaxy-star-list').children.length,81);
  element('galaxy-search').value='sirius';element('galaxy-search').oninput();assert.equal(element('galaxy-star-list').children.length,1);
  element('galaxy-star-list').children[0].onclick();
  assert.equal(element('galaxy-object-name').textContent,'Sirius');assert.equal(element('galaxy-inspector').hidden,false);assert.equal(element('galaxy-enter-system').hidden,true);
@@ -134,6 +150,23 @@ module.exports=(async()=>{
  for(const key of ['name','mass','radius','color','a','e','inclination','phase','node','arg','kind','mode','x','y','z','vx','vy','vz'])form.elements[key]=element('field-'+key);
  form.elements.parent=element('parent-select');
  sandbox.FormData=class{constructor(f){this.data=Object.entries(f.elements).filter(([,el])=>!el.disabled).map(([key,el])=>[key,String(el.value)]);}[Symbol.iterator](){return this.data[Symbol.iterator]();}};
+ // Friendly orbit controls preserve exact elements and handle extreme eccentricity.
+ element('open-add').onclick();
+ assert.equal(element('simple-orbit-fields').hidden,false);
+ assert.equal(element('orbit-advanced').open,false);
+ element('orbit-size').value='1.524';element('orbit-size').oninput();
+ element('orbit-shape').value='.0934';element('orbit-shape').oninput();
+ assert.equal(Number(form.elements.a.value),1.524);assert.equal(Number(form.elements.e.value),.0934);
+ form.elements.inclination.value=125;form.elements.phase.value=180;
+ vm.runInContext('updateFriendlyOrbit()',sandbox);
+ assert.equal(Number(element('orbit-tilt').value),125);assert.equal(Number(element('orbit-start').value),180);
+ assert(element('orbit-tilt-value').textContent.includes('Sentido inverso'));
+ for(const e of [0,.85,.9999])for(const phase of [0,.01,90,180,359.99,360]){
+   const point=vm.runInContext(`orbitPreviewPoint(${e},${phase})`,sandbox);
+   assert(Number.isFinite(point.x)&&Number.isFinite(point.y));
+   assert(point.x>=98&&point.x<=262&&point.y>=18&&point.y<=182);
+ }
+ assert(Math.abs(vm.runInContext('orbitPreviewPoint(.9999,180).x',sandbox)-98)<1e-9);
  const planets=vm.runInContext('state.bodies.filter(b=>b.kind==="planet").map(b=>({id:b.id,name:b.name}))',sandbox);
  for(const planet of planets){
    vm.runInContext(`selectBody(${JSON.stringify(planet.id)})`,sandbox);
@@ -158,6 +191,27 @@ module.exports=(async()=>{
  assert.equal(element('form-error').textContent,'');
  const separation=vm.runInContext('Math.hypot(...state.bodies.at(-1).position.map((v,k)=>v-state.bodies.find(b=>b.id===systemRoot).position[k]))*AU',sandbox);
  assert(Math.abs(separation-384400)<.001,'Cartesian moon positions must convert km to AU once.');
+ element('back-solar').onclick();
+ // Searching reaches moons hidden from the overview and crosses planetary systems.
+ const searchBodies=query=>{element('body-search').value=query;element('body-search').oninput();return element('body-list').children;};
+ assert.equal(searchBodies('  JUPITER  ').length,2); // Includes the custom moon named after Júpiter.
+ assert.equal(element('body-list').children[0].children[1].textContent,'Júpiter');
+ assert.equal(searchBodies('Europa').length,1);
+ assert.equal(element('body-list').children[0].children[1].children[0].textContent,'Lua de Júpiter');
+ element('body-list').children[0].onclick();
+ assert.equal(element('object-name').textContent,'Europa');
+ assert.equal(vm.runInContext('state.bodies.find(b=>b.id===systemRoot).name',sandbox),'Júpiter');
+ assert.equal(element('body-search').value,'');
+ assert.equal(element('body-search-status').hidden,true);
+ assert.equal(searchBodies('Enceladus').length,1);
+ element('body-list').children[0].onclick();
+ assert.equal(element('object-name').textContent,'Enceladus');
+ assert.equal(vm.runInContext('state.bodies.find(b=>b.id===systemRoot).name',sandbox),'Saturno');
+ assert.equal(searchBodies('<corpo inexistente>').length,0);
+ assert(element('body-search-status').textContent.includes('Nenhum corpo encontrado'));
+ searchBodies('');
+ assert.equal(element('body-search-status').hidden,true);
+ assert.equal(element('body-list').children.length,vm.runInContext('viewBodies().length',sandbox));
  element('back-solar').onclick();
  element('body-search').value='Halley';element('body-search').oninput();
  assert.equal(element('body-list').children.length,1);
@@ -192,7 +246,8 @@ module.exports=(async()=>{
  assert.equal(element('impact-count').textContent,'1');
  assert(vm.runInContext('impactEffects.length>0',sandbox));
  frames.shift()(1100);
- element('impact-history-toggle').onclick();assert.equal(element('impact-dialog').hidden,false);
+ assert(!fs.readFileSync('static/index.html','utf8').includes('id="impact-history-toggle"'));
+ assert(fs.readFileSync('static/index.html','utf8').includes('id="lab-collision-action"'));
  assert(element('impact-history').children.length>0);
  const impactSaved=vm.runInContext('JSON.parse(JSON.stringify(state))',sandbox);
  await vm.runInContext('api("control",{collisions:false})',sandbox);
@@ -469,8 +524,8 @@ module.exports=(async()=>{
  await vm.runInContext("api('lab-step',{days:10})",sandbox);
  const solarOriginal=vm.runInContext('JSON.stringify(state.bodies)',sandbox);
  element('open-galaxy').onclick();element('galaxy-search').value='explorável';element('galaxy-search').oninput();
- assert.equal(element('galaxy-star-list').children.length,20);
- const sample=JSON.parse(vm.runInContext('JSON.stringify(window.ORBITA_STAR_CATALOG.planetary_systems)',sandbox));
+ assert.equal(element('galaxy-star-list').children.length,81);
+ const sample=JSON.parse(vm.runInContext('JSON.stringify(window.ORBITA_STAR_CATALOG.planetary_systems.filter(s=>!s.import_batch||["Kepler-22","K2-18","HR 8799"].includes(s.host)))',sandbox));
  for(const system of sample){
   if(vm.runInContext('viewMode',sandbox)!=='galaxy')element('open-galaxy').onclick();
   vm.runInContext('selectGalaxyStar('+JSON.stringify(system.star_id)+')',sandbox);
@@ -506,7 +561,7 @@ module.exports=(async()=>{
  assert.equal(vm.runInContext('galaxyDays()',sandbox),savedGalaxyPhase);
  element('open-galaxy').onclick();await element('galaxy-sun').onclick();
  assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(state.bodies)',sandbox)),JSON.parse(solarOriginal));
- console.log('Exoplanet UI OK: 19 catalog destinations, explorer search, source panels, real scenario entry, provenance and preserved Solar System / edits on return.');
+ console.log('Exoplanet UI OK: curated and representative new catalog destinations, explorer search, source panels, real scenario entry, provenance and preserved Solar System / edits on return.');
 
 
 
@@ -680,3 +735,155 @@ module.exports=Promise.resolve(module.exports).then(async()=>{
  console.log('Stellar close-up OK: physical zoom, surface clearance and exact camera tracking after stellar motion.');
 
 });
+
+module.exports=Promise.resolve(module.exports).then(async()=>{
+ const evaluate=code=>vm.runInContext(code,sandbox);
+ evaluate("viewMode='solar';labUI.navigation(null,false,true)");
+ for(const name of ['Terra','Lua','Phobos','Saturno']){
+  const id=evaluate(`state.bodies.find(b=>b.name===${JSON.stringify(name)}).id`);
+  evaluate(`selectBody(${JSON.stringify(id)})`);await new Promise(setImmediate);
+  await evaluate("api('control',{paused:true,speed:7})");
+  const before=evaluate('JSON.stringify([state.time,state.speed,state.paused,state.bodies.map(b=>[b.position,b.velocity])])');
+  const orientation=evaluate('JSON.stringify([yaw,pitch])');
+  assert.equal(element('explore-close').hidden,false);
+  element('explore-close').onclick();
+  assert.equal(evaluate('following'),true);
+  assert.equal(evaluate('selected'),id);
+  assert.equal(evaluate('targetDistance'),evaluate('Math.max(.000002,state.bodies.find(b=>b.id===selected).radius/AU*4)'));
+  evaluate('render(performance.now()+900)');await new Promise(setImmediate);
+  assert.equal(element('lab-dialog').hidden,false);
+  assert.equal(evaluate('labUI.target'),id);
+  assert.equal(evaluate('JSON.stringify([yaw,pitch])'),orientation);
+  assert.equal(evaluate('JSON.stringify([state.time,state.speed,state.paused,state.bodies.map(b=>[b.position,b.velocity])])'),before);
+  assert(evaluate('Math.hypot(...camera.center.map((v,k)=>v-state.bodies.find(b=>b.id===selected).position[k]))')<1e-12);
+  element('lab-dialog').close();
+  element('explore-close').onclick();evaluate('render(performance.now()+900)');await new Promise(setImmediate);
+  assert.equal(element('lab-dialog').hidden,false,'Explicit close-up reopens dismissed proximity controls.');
+  evaluate('zoom(20);render(performance.now()+900)');
+  // Finish the zoom damping before testing the distance-based dismissal.
+  evaluate('distance=targetDistance;render(performance.now()+1000)');
+  assert.equal(element('lab-dialog').hidden,true);
+ }
+ evaluate("selectBody('sun')");assert.equal(element('explore-close').hidden,true);
+ const before=evaluate('JSON.stringify([following,targetDistance])');element('explore-close').onclick();
+ assert.equal(evaluate('JSON.stringify([following,targetDistance])'),before);
+ console.log('Explore close-up OK: planets and tiny moons, centered arrival, laboratory access/reopening, free zoom, unchanged physics and manual pause/speed.');
+ // Main scene rotation must pass both poles through the actual pointer handlers.
+ vm.runInContext("globalThis.rotationBackup={yaw,pitch,roll,viewMode};viewMode='solar';pitch=0;roll=0;cameraTransition=null;",sandbox);
+ const rotationCanvas=element('universe');rotationCanvas.setPointerCapture=()=>{};
+ rotationCanvas.listeners.pointerdown[0]({pointerId:901,clientX:0,clientY:0});
+ rotationCanvas.listeners.pointermove[0]({pointerId:901,clientX:0,clientY:1600});
+ assert.equal(vm.runInContext('pitch',sandbox),8);
+ rotationCanvas.listeners.pointermove[0]({pointerId:901,clientX:0,clientY:-1600});
+ assert.equal(vm.runInContext('pitch',sandbox),-8);
+ // Check the actual scene handler, rather than only the shared rotation helper.
+ for(const initialYaw of [-2,.4])for(const initialPitch of [-Math.PI/2,0,Math.PI/2,2.3,7])for(const initialRoll of [0,.7,-2]){
+  for(const [dx,dy] of [[20,0],[-20,0],[0,20],[0,-20],[20,-20],[-20,20]]){
+   vm.runInContext(`pointers.clear();drag=null;yaw=${initialYaw};pitch=${initialPitch};roll=${initialRoll};globalThis.polarLandmark=window.OrbitaPlanetRenderer.pickSurface({name:'Lua'},0,0,{yaw,pitch,roll});`,sandbox);
+   rotationCanvas.listeners.pointerdown[0]({pointerId:902,clientX:0,clientY:0});
+   rotationCanvas.listeners.pointermove[0]({pointerId:902,clientX:dx,clientY:dy});
+   const point=vm.runInContext("window.OrbitaPlanetRenderer.surfaceProjection({name:'Lua'},polarLandmark.latitude,polarLandmark.longitude,{yaw,pitch,roll})",sandbox);
+   const length=Math.hypot(dx,dy),travel=Math.sin(length*.005);
+   assert(Math.abs(point[0]-travel*dx/length)<1e-9,'Horizontal movement must follow the hand at every orientation.');
+   assert(Math.abs(point[1]+travel*dy/length)<1e-9,'Vertical movement must follow the hand at every orientation.');
+   // Orbital projection and globe rendering must share the rolled camera basis.
+   const projection=vm.runInContext("(()=>{const m=window.OrbitaPlanetRenderer.viewMatrix(yaw,pitch,roll),p=[0,1,2].map(k=>camera.center[k]+m[k]*.001);return project(p);})()",sandbox);
+   assert(projection.x>vm.runInContext('camera.sx',sandbox));
+   assert(Math.abs(projection.y-vm.runInContext('camera.sy',sandbox))<1e-8);
+  }
+ }
+ console.log('Main scene drag OK: surface follows mouse/touch in all directions across poles, full turns and rolled orientations.');
+ vm.runInContext('pointers.clear();drag=null;({yaw,pitch,roll,viewMode}=rotationBackup);',sandbox);
+
+}).catch(error=>{console.error(error);process.exitCode=1;});
+
+module.exports=Promise.resolve(module.exports).then(async()=>{
+ const evaluate=code=>vm.runInContext(code,sandbox);
+ // Earlier export checks replace Blob/URL; exercise local fallback here.
+ sandbox.Worker=undefined;
+ await element('reset').onclick();await evaluate("api('control',{paused:true})");
+ evaluate('window.openCivilization()');
+ assert.equal(element('civilization-dialog').open,true);
+ assert.equal(element('expedition-launch').disabled,true);
+ assert(element('expedition-reason').textContent.includes('Dyson'));
+ evaluate(`(()=>{const b=state.bodies.find(b=>b.name==='Terra'),c=localSimulation.state.bodies.find(x=>x.id===b.id).environment.civilization;c.population=8e9;c.technology=6;c.space.health=1;c.space.projects={satellites:1,orbital:1,collectors:1,dyson:1};c.space.industry=1000000;})()`);
+ await evaluate("api('state')");
+ element('expedition-target').value='simbad-proxima-centauri';element('expedition-target').onchange();
+ assert.equal(element('expedition-launch').disabled,false);
+ assert(element('expedition-quote').textContent.includes('anos-luz'));
+ await element('expedition-launch').onclick();assert.equal(element('expedition-launch').disabled,true);
+ assert.equal(evaluate('state.interstellar.missions.length'),1);
+ const days=evaluate('state.interstellar.days');
+ element('civilization-dialog').close();
+ await evaluate("openPlanetarySystem('simbad-proxima-centauri')");
+ assert.equal(evaluate('state.interstellar.days'),days);
+ assert(document.body.children.includes(element('game-evolve-form')),'O quadro de tempo permanece fora da camada do laboratório.');
+ assert.equal(element('lab-dialog').hidden,true);
+ element('game-years').value=100;
+ await element('game-evolve-form').onsubmit({preventDefault(){}});
+ assert.equal(evaluate("state.interstellar.missions[0].status"),'outpost');
+ assert.equal(element('game-evolve-submit').disabled,false);
+ await evaluate("openPlanetarySystem('sun')");
+ assert.equal(evaluate("state.interstellar.missions[0].status"),'outpost');
+ evaluate('window.openCivilization()');
+ assert(element('expedition-list').children[0].textContent.includes('Posto orbital estabelecido'));
+ assert(element('civilization-summary').textContent.includes('1 postos'));
+ let exported;
+ sandbox.Blob=Blob;sandbox.URL={createObjectURL(blob){exported=blob;return 'blob:interstellar';},revokeObjectURL(){}};
+ await element('civilization-save').onclick();
+ const json=await exported.text();
+ assert(JSON.parse(json).exploration.systems.some(s=>s.id==='simbad-proxima-centauri'));
+ await element('reset').onclick();
+ await element('file').onchange({target:{files:[{size:exported.size,text:async()=>json}],value:'scenario.json'}});
+ assert.equal(evaluate('state.interstellar.missions.length'),1);
+ element('civilization-dialog').close();
+ console.log('Interstellar UI OK: requirements, launch, travel across scenario switches, arrival, global panel and restore.');
+ element('galaxy-search').value='J1407b';element('galaxy-search').oninput();
+ assert.equal(element('galaxy-star-list').children.length,1);
+ evaluate("selectGalaxyStar('aavso-v1400-centauri')");assert(element('galaxy-object-note').textContent.includes('14h 07m'));
+ assert(element('galaxy-system-summary').textContent.includes('não confirmados'));
+ await evaluate("openPlanetarySystem('aavso-v1400-centauri')");
+ evaluate("selectBody(state.bodies.find(b=>b.name==='J1407b').id)");
+ assert(evaluate("window.OrbitaPlanetRenderer.profile(state.bodies.find(b=>b.name==='J1407b')).ringCount===30"));
+ assert(element('object-data').children.some(row=>row.children?.some(child=>child.textContent?.includes('Reconstrução hipotética'))));
+ console.log('J1407b UI OK: alias search, stellar location, hypothesis disclosure and explorable ringed planet.');
+
+ await element('reset').onclick();evaluate('window.openCivilization()');
+ assert.equal(element('sector-map').children.length,12);
+ await element('strategy-start').onclick();
+ assert.equal(evaluate('state.interstellar.campaign'),true);
+ assert.equal(element('strategy-start').hidden,true);
+ assert(element('strategy-objective').textContent.includes('0/3'));
+ assert.equal(element('expedition-launch').disabled,false);
+ element('sector-map').children[0].onclick();assert(element('sector-detail').textContent.includes('3 postos'));
+ // Use the actual colony and expansion rules to prepare an integrated territory.
+ evaluate(`(()=>{const I=window.OrbitaInterstellar,s=localSimulation.state;
+ const targets=window.ORBITA_STAR_CATALOG.planetary_systems.slice(0,3).map(x=>x.star_id);
+ for(const target of targets)I.launch(s,{target});I.update(s,10000*365.25);
+ for(const project of ['industry','collectors','dyson']){for(const target of targets)I.build(s,{target,project});I.update(s,10000*365.25);}
+ })()`);
+ await evaluate("api('state')");
+ assert(element('sector-map').children[0].textContent.includes('Conquistar'));
+ await evaluate("strategyAction('sector-conquer',{target:'sector-0'})");
+ assert.equal(evaluate('state.interstellar.sectors.length'),1);
+ assert(element('sector-map').children[0].className.includes('expanding'));
+ evaluate('window.OrbitaInterstellar.update(localSimulation.state,100000*365.25)');await evaluate("api('state')");
+ assert(element('sector-map').children[0].className.includes('integrated'));
+ element('strategy-map-view').onclick();assert.equal(evaluate('viewMode'),'galaxy');frames.shift()(50000);
+ assert(evaluate('state.interstellar.sectors[0].progress')===1);
+ console.log('Strategy UI OK: optional campaign, objective, locked-sector explanation, conquest, integrated territory and finite galaxy drawing.');
+ await evaluate("api('reset')");
+ await evaluate("openPlanetarySystem('sun')");evaluate("labUI.open(state.bodies.find(b=>b.name==='Terra').id)");
+ element('collision-source').value=evaluate("state.bodies.find(b=>b.name==='Lua').id");
+ assert(element('collision-source').children.some(o=>o.textContent==='Lua'));
+ element('collision-speed').value='12';element('collision-angle').value='25';
+ await element('collision-launch').onclick();
+ assert.equal(evaluate('viewMode'),'solar');
+ assert.equal(evaluate('state.speed'),.1);
+ assert(evaluate("state.bodies.some(b=>b.name==='Lua'&&b.disruptive&&!b.catalog)"));
+ await element('collision-evolve').onclick();
+ assert(evaluate('state.collision_count')>0);
+ assert(element('collision-feedback').textContent.includes('dias avançados'));
+ console.log('Giant collision UI OK: source/target choices, Moon launch, solar view, slow playback and evolution feedback.');
+
+}).catch(error=>{console.error(error);process.exitCode=1;});

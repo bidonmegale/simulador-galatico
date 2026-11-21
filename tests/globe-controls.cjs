@@ -38,3 +38,44 @@ for(const time of [0,.05,20]){
  assert(point[2]>.95);
 }
 console.log('Globe controls OK: drag direction, CSS/retina scaling, bounded inertia, precise targeting, pinch transition, zoom limits, keyboard, reset/cancel and feature framing.');
+
+// Cross both poles repeatedly, including keyboard and inertia, without clipping.
+const free=setup(100,false);free.emit('pointerdown',0,0);
+for(let i=1;i<=80;i++){free.emit('pointermove',0,i*20,1,1000+i*16);assert(Math.abs(free.view.pitch-i*.2)<1e-10);}
+for(let i=79;i>=-80;i--){free.emit('pointermove',0,i*20,1,4000+(80-i)*16);assert(Math.abs(free.view.pitch-i*.2)<1e-10);}
+free.emit('pointerup',0,-1600);
+for(let i=0;i<160;i++)free.handlers.keydown({key:'ArrowDown',preventDefault(){}});
+assert(free.view.pitch>Math.PI*4);
+const polar=setup();polar.controls.change({...polar.view,pitch:Math.PI/2-.01});
+polar.emit('pointerdown',0,0);polar.emit('pointermove',0,4,1,1016);
+polar.emit('pointermove',0,6,1,1032);polar.emit('pointerup',0,6,1,1040);
+polar.controls.update(1050);assert(polar.view.pitch>Math.PI/2+.02);
+// Projection and picking stay inverse even on the far side of each pole.
+for(const pitch of [-7,-Math.PI,-1.6,1.6,Math.PI,7]){
+ const body={name:'Lua'},opts={yaw:.4,pitch,time:0};
+ const point=R.pickSurface(body,.2,-.3,opts);
+ const projected=R.surfaceProjection(body,point.latitude,point.longitude,opts);
+ assert(Math.abs(projected[0]-.2)<1e-10);assert(Math.abs(projected[1]+.3)<1e-10);
+}
+// A landmark at the center must follow the hand at either pole, with any roll.
+for(const pitch of [Math.PI/2,-Math.PI/2,Math.PI/2-.001,2.3])for(const roll of [0,.7,-2]){
+ for(const [dx,dy] of [[20,0],[-20,0],[0,20],[0,-20]]){
+  const polarDrag=setup(100,false),body={name:'Lua'};
+  polarDrag.controls.change({...polarDrag.view,yaw:.4,pitch,roll});
+  const center=R.pickSurface(body,0,0,polarDrag.view);
+  polarDrag.emit('pointerdown',0,0);polarDrag.emit('pointermove',dx,dy,1,1016);
+  const point=R.surfaceProjection(body,center.latitude,center.longitude,polarDrag.view);
+  assert(Math.abs(point[0]-Math.sin(dx/100))<1e-9,'Horizontal drag must carry the center sideways at the poles.');
+  assert(Math.abs(point[1]+Math.sin(dy/100))<1e-9,'Vertical drag must carry the center up/down regardless of roll.');
+  const picked=R.pickSurface(body,point[0],point[1],polarDrag.view);
+  const back=R.surfaceProjection(body,picked.latitude,picked.longitude,polarDrag.view);
+  assert(Math.hypot(...point.map((v,i)=>v-back[i]))<1e-9);
+ }
+}
+// Mixed drags and exact reversal preserve orientation without accumulating skew.
+let mixed={yaw:.4,pitch:Math.PI/2,roll:.6},initial=R.viewMatrix(mixed.yaw,mixed.pitch,mixed.roll);
+for(let i=0;i<500;i++)mixed=R.rotateView(mixed,-.013,.017);
+for(let i=0;i<500;i++)mixed=R.rotateView(mixed,.013,-.017);
+const restored=R.viewMatrix(mixed.yaw,mixed.pitch,mixed.roll);
+assert(Math.hypot(...restored.map((v,i)=>v-initial[i]))<1e-7);
+console.log('Screen-space rotation OK: horizontal/vertical drags at both poles, rolled views, accurate picking and reversible mixed turns.');

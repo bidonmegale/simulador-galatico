@@ -1,0 +1,28 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Órbita · Ejeção e acreção</title>
+<style>body{margin:0;background:#080e19;color:#e5eaf3;font:15px system-ui}main{max-width:1100px;margin:auto;padding:24px}h1{font-size:24px}canvas{width:100%;height:auto;background:#080e19;border:1px solid #334155;border-radius:16px}button,select{background:#25364c;color:white;border:1px solid #53677f;border-radius:8px;padding:10px}input{width:65%}p{color:#b5c4d7}output{margin-left:12px}</style>
+<main><h1>Ejeção e formação de luas</h1><p>Prévia do renderizador do jogo · iluminação integral, sem sombras. Tempo acelerado para observar cada etapa; agregação ilustrativa.</p>
+<canvas id="scene" width="1100" height="650"></canvas><p><button id="play">Pausar</button> <select id="phase"><option value="plume">Ejeção · primeiros dois dias</option><option value="growth">Agregação · 60 anos</option></select></p><input id="time" type="range" min="0" max="1000" value="0"><output id="label"></output></main>
+<script src="../static/planet-assets.js"></script><script src="../static/planet-renderer.js"></script>
+<script>
+const canvas=document.getElementById('scene'),ctx=canvas.getContext('2d'),R=window.OrbitaPlanetRenderer,renderer=new R();
+const slider=document.getElementById('time'),phase=document.getElementById('phase'),label=document.getElementById('label');
+let playing=true,progress=0,last=0;
+document.getElementById('play').onclick=e=>{playing=!playing;e.target.textContent=playing?'Pausar':'Reproduzir';};
+slider.oninput=()=>{progress=Number(slider.value)/1000;};phase.onchange=()=>{progress=0;};
+const disk=Array.from({length:24},(_,i)=>{const group=Math.floor(i/8),a=[2.1,3.8,5.6][group],period=.06*Math.pow(a,1.5);return {batch:'preview',born:0,settle:Math.max(2,period*12),condense:30*365.25*(group||1),group,a,period,mean:2*Math.PI*(i%8)/8,chunk_radius:.07,u:[1,0,0],v:[0,1,0]};});
+function frame(now){
+ const dt=last?Math.min(.1,(now-last)/1000):0;last=now;if(playing)progress=(progress+dt/35)%1;
+ const time=phase.value==='plume'?progress*2:progress*60*365.25;
+ slider.value=progress*1000;label.textContent=phase.value==='plume'?(time*24).toFixed(1)+' horas':(time/365.25).toFixed(1)+' anos';
+ ctx.clearRect(0,0,1100,650);
+ const body={id:'preview',name:'Terra',kind:'planet',mass:3e-6,radius:6371,color:'#6598c4',impact_disk:disk.filter(p=>!p.group||time<p.condense)};
+ const options={time,yaw:.35,pitch:.65,comparison:true,light:null};
+ if(!renderer.draw(ctx,body,550,325,62,options)){ctx.fillStyle='#b5c4d7';ctx.fillText('Esta prévia requer WebGL.',30,40);}
+ for(const group of [1,2]){const packet=disk.find(p=>p.group===group);if(time<packet.condense)continue;
+ const q=R.debrisFlight(packet,time),m=R.viewMatrix(options.yaw,options.pitch),v=[0,1,2].map(k=>q.reduce((s,p,j)=>s+p*m[k*3+j],0));
+ if(v[2]<0&&Math.hypot(v[0],v[1])<1)continue;
+ renderer.draw(ctx,{id:'moon-'+group,name:'Lua de impacto '+group,kind:'moon',radius:892,color:'#d7c5b1',rotation_period_days:packet.period},550+v[0]*62,325-v[1]*62,8.68,options);
+ }
+ requestAnimationFrame(frame);
+}requestAnimationFrame(frame);
+</script></html>

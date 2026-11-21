@@ -528,18 +528,48 @@ dialog::backdrop {
   border:0
 }
 .preset-tabs {
-  display:flex;
-  gap:6px;
+  display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  grid-auto-rows:1fr;
+  gap:8px;
   margin-bottom:21px
 }
 .preset-tabs button {
   background:#1a2333;
   border:1px solid var(--border);
   border-radius:8px;
-  padding:10px 8px;
-  flex:1;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:flex-start;
+  gap:6px;
+  min-width:0;
+  padding:10px 4px;
   font-size:11px;
-  color:#a6b2c6
+  line-height:1.35;
+  color:#a6b2c6;
+  transition:background .15s,border-color .15s
+}
+.preset-art {
+  display:block;
+  width:52px;
+  height:52px;
+  flex-shrink:0
+}
+.preset-tabs button span {
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  min-height:3em;
+  overflow-wrap:anywhere
+}
+.preset-tabs button:hover {
+  background:#263249;
+  border-color:#a6b2c677
+}
+.preset-tabs button:focus-visible {
+  outline:2px solid #d0c1ff;
+  outline-offset:3px
 }
 .preset-tabs button.active {
   border-color:#baacff77;
@@ -1363,9 +1393,6 @@ kbd {
     font-size:21px
   }
 }
-.preset-tabs {
-  flex-wrap:wrap
-}
 .preset-tabs [hidden] {
   display:none
 }
@@ -1990,12 +2017,13 @@ body.lab-active #inspector {visibility:hidden;pointer-events:none}
 @media(max-width:600px){#lab-dialog .lab-planet-overview {width:calc(100vw - 20px);max-height:25dvh}.lab-planet-overview dl {grid-template-columns:1fr 1fr}}
 
 /* Compact time toolbar, independent of the experiment workspace. */
-#lab-dialog .lab-time-controls {position:absolute;top:90px;left:50%;transform:translateX(-50%);width:min(280px,calc(100vw - 24px));box-sizing:border-box;pointer-events:auto;z-index:4;display:grid;grid-template-columns:minmax(0,1fr) 88px;align-items:end;column-gap:8px;row-gap:6px;padding:10px 12px;background:#101b27ed;border:1px solid #a9c7df30;border-radius:8px;margin:0}
-#lab-dialog .lab-time-controls label {display:block;margin:0;color:#aec3d5;font-size:11px;font-weight:500;line-height:16px;letter-spacing:0;text-transform:none}
-#lab-dialog .lab-time-controls input {display:block;box-sizing:border-box;margin:4px 0 0;width:100%;height:34px;min-height:34px;padding:0 9px;font-size:12px;border-radius:5px}
-#lab-dialog .lab-time-controls button {box-sizing:border-box;width:88px;height:34px;min-height:34px;margin:0;padding:0 8px;font-size:12px;font-weight:600;line-height:1;white-space:nowrap;border-radius:5px;box-shadow:none}
-#lab-dialog .lab-time-controls .field-hint {grid-column:1 / -1;grid-row:2;color:#8da3b6;font-size:10px;line-height:14px;margin:0}
-@media(max-width:1100px){#lab-dialog .lab-time-controls {top:150px}#lab-dialog.lab-overlay .lab-interactions {top:260px;max-height:calc(100dvh - 390px)}}
+body > .lab-time-controls {position:fixed;top:90px;left:50%;transform:translateX(-50%);width:min(280px,calc(100vw - 24px));box-sizing:border-box;pointer-events:auto;z-index:101;display:grid;grid-template-columns:minmax(0,1fr) 88px;align-items:end;column-gap:8px;row-gap:6px;padding:10px 12px;background:#101b27ed;border:1px solid #a9c7df30;border-radius:8px;margin:0}
+body > .lab-time-controls label {display:block;margin:0;color:#aec3d5;font-size:11px;font-weight:500;line-height:16px;letter-spacing:0;text-transform:none}
+body > .lab-time-controls input {display:block;box-sizing:border-box;margin:4px 0 0;width:100%;height:34px;min-height:34px;padding:0 9px;font-size:12px;border-radius:5px}
+body > .lab-time-controls button {box-sizing:border-box;width:88px;height:34px;min-height:34px;margin:0;padding:0 8px;font-size:12px;font-weight:600;line-height:1;white-space:nowrap;border-radius:5px;box-shadow:none}
+body > .lab-time-controls .field-hint {grid-column:1 / -1;grid-row:2;color:#8da3b6;font-size:10px;line-height:14px;margin:0}
+body.galaxy-mode > .lab-time-controls,body.contemplation > .lab-time-controls {display:none}
+@media(max-width:1100px){body > .lab-time-controls {top:150px}#lab-dialog.lab-overlay .lab-interactions {top:260px;max-height:calc(100dvh - 390px)}}
 
 .space-projects {display:grid;gap:12px}.space-project {display:grid;gap:8px;padding:12px;border:1px solid #a9c7df30;border-radius:8px;background:#132333}.space-project strong {color:#b8e7d5}.space-project p {font-size:12px;line-height:1.5;margin:0}.space-project small,.space-project span,#lab-space-summary {font-size:11px;color:#aac2d2}.space-project progress {width:100%;height:6px;accent-color:#a9dbca}.space-project button {font-size:12px;padding:8px}
 
@@ -2009,3 +2037,69 @@ body.galaxy-mode .galaxy-view .panel {backdrop-filter:none;background:linear-gra
 
 #webgl-required:not([hidden]){position:fixed;inset:0;z-index:10000;display:flex;flex-direction:column;justify-content:center;align-items:center;padding:32px;background:#080c15;color:#e0e9f3;text-align:center;font:16px/1.6 system-ui}
 #webgl-required strong{font-size:24px}#webgl-required p{max-width:600px}
+
+.body-search-context {display:block;color:var(--muted);font-size:10px;margin-top:3px;overflow:hidden;text-overflow:ellipsis}
+#body-search-status {margin:0 0 10px;flex-shrink:0}
+
+#civilization-dialog {width:min(600px,94vw);max-height:88dvh;overflow:auto}
+#civilization-dialog select {width:100%;margin-top:6px}
+.expedition-row {padding:12px;border:1px solid #ffffff20;border-radius:8px;font-size:13px}
+.civilization-actions {display:flex;gap:8px;flex-wrap:wrap}
+@media(max-width:760px){#open-civilization{font-size:10px;padding:8px}header .header-right{flex-wrap:wrap;justify-content:flex-end}}
+
+#outpost-manager{margin:20px 0;padding-top:12px;border-top:1px solid #ffffff25}.outpost-project{padding:10px 0}.outpost-project p{margin:4px 0;font-size:12px}.outpost-project progress{width:100%;height:8px;accent-color:#9de4ce}.civilization-actions{align-items:end}
+
+/* Galactic strategy: ownership remains distinct without darkening worlds. */
+#civilization-dialog{width:min(760px,94vw)}
+.strategy-command{padding:18px;margin:18px 0;border:1px solid #72d9c855;border-radius:14px;background:linear-gradient(135deg,#133439,#142139)}
+.strategy-command h3{margin:10px 0}.strategy-command progress{width:100%;accent-color:#87f3c4}
+#strategy-energy,#sector-detail{font-size:12px;color:#c6e6ec}
+#sector-map{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:16px 0}
+.sector-card{min-height:62px;border:1px dashed #70899f;background:#152737;color:#ccdce9;font-size:12px;text-align:left;padding:12px;border-radius:8px}
+.sector-card.expanding{border:1px solid #f6cf7d;background:#423822;color:#ffe4a1}
+.sector-card.integrated{border:1px solid #85f3c5;background:#194b48;color:#b5ffdf}
+@media(max-width:480px){#sector-map{grid-template-columns:repeat(2,minmax(0,1fr))}.strategy-command{padding:12px}}
+
+.catalog-pagination{display:flex;gap:8px;justify-content:space-between;padding:12px 0}.catalog-pagination button{flex:1}
+
+#impact-study{width:min(1040px,95vw);max-height:94dvh;overflow:auto}
+#impact-study .dialog-heading{align-items:center}
+#impact-study label[for="study-pair"]{display:block;margin-bottom:5px}
+#study-pair{max-width:22rem}
+#study-parameters{color:#b6c7d0;margin:10px 0}
+.study-views{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.study-views figure{margin:0;position:relative;border:1px solid #a3bac337;border-radius:8px;overflow:hidden}
+.study-views figcaption{position:absolute;top:8px;left:10px;color:#e8ecee;background:#09121dd9;border-radius:4px;padding:3px 6px;pointer-events:none}
+.study-views canvas{display:block;width:100%;height:clamp(160px,38vh,380px);background:#090f18}
+.study-controls{display:flex;align-items:center;gap:10px;margin-top:14px}
+.study-controls button{padding:9px 14px;border-radius:6px}
+.study-controls label{flex:1;margin:0}.study-controls input{display:block;width:100%;margin-top:5px}
+#study-clock{min-width:4.5em;text-align:right;font-variant-numeric:tabular-nums}
+@media(max-width:600px){.study-views{grid-template-columns:1fr}.study-views canvas{height:clamp(145px,23dvh,220px)}.study-controls{flex-wrap:wrap}.study-controls label{flex-basis:60%}#open-impact-study{font-size:11px;padding:7px}}
+
+/* Guided orbit creation; exact orbital elements remain available below. */
+#add-dialog {width:min(560px,calc(100vw - 24px));overflow-y:auto}
+#add-dialog label {font-size:14px}
+#add-dialog small,#add-dialog .field-hint {font-size:12px;color:#a5b3ca}
+#simple-orbit-title {font-size:18px;margin:22px 0 14px}
+.orbit-shortcuts {display:flex;flex-wrap:wrap;gap:7px;margin-bottom:18px}
+.orbit-shortcuts button {border:1px solid var(--border);border-radius:8px;padding:8px 10px;background:#1a2333;font-size:12px}
+#simple-orbit-fields output {color:#d0c1ff;font-size:13px}
+#orbit-size-unit {font-size:12px;color:#a5b3ca}
+#simple-orbit-fields input[type=range] {width:100%;accent-color:var(--accent);margin:4px 0;min-height:24px}
+.orbit-range-labels {display:flex;justify-content:space-between;color:#a5b3ca;font-size:12px}
+.orbit-preview {border:1px solid var(--border);border-radius:12px;background:#090f1c;margin:14px 0;padding:6px 12px 12px;text-align:center}
+#orbit-preview {display:block;width:100%;height:180px;cursor:crosshair;touch-action:manipulation}
+#orbit-preview-path {fill:none;stroke:#bfafff;stroke-width:2}
+#orbit-preview-center {fill:#ffdc8a}
+#orbit-preview-body {fill:#c5b6ff;stroke:#f0eaff;stroke-width:2}
+.orbit-preview p {font-size:12px;color:#a5b3ca;margin:4px 0;line-height:1.5}
+.orbit-tilt-preview {display:block;width:100%;height:72px;margin:-8px 0 14px;overflow:visible}
+.orbit-tilt-preview path {stroke:#bfafff;stroke-width:3}
+.orbit-tilt-preview .orbit-reference {stroke:#78869b;stroke-width:1;stroke-dasharray:4 4}
+.orbit-tilt-preview circle {fill:#ffdc8a}
+.orbit-tilt-preview text {fill:#a5b3ca;font-size:12px}
+#orbit-advanced {border-top:1px solid var(--border);margin:16px 0;padding-top:16px}
+#orbit-advanced summary {cursor:pointer;color:#d0c1ff;font-size:14px;padding:4px 0 16px}
+#orbit-advanced summary:focus-visible {outline:2px solid var(--accent);outline-offset:4px}
+@media(max-width:420px){#add-dialog {padding:18px}#add-dialog .field-row {gap:8px}.orbit-shortcuts button {flex:1}}

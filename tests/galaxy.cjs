@@ -1,6 +1,6 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const env={window:{}};vm.createContext(env);for(const file of ['star-catalog','galaxy-renderer'])vm.runInContext(fs.readFileSync(`static/${file}.js`,'utf8'),env);
-const R=env.window.OrbitaGalaxyRenderer,renderer=new R();assert.equal(renderer.catalog.length,136);assert.equal(renderer.structural.length,6500);
+const R=env.window.OrbitaGalaxyRenderer,renderer=new R();assert.equal(renderer.catalog.length,4899);assert.equal(renderer.structural.length,6500);
 const sirius=renderer.catalog.find(s=>s.name==='Sirius'),vega=renderer.catalog.find(s=>s.name==='Vega');assert(sirius&&vega);
 const source=env.window.ORBITA_STAR_CATALOG.stars.find(s=>s.name==='Sirius'),transformed=R.toGalactic(source.equatorial_pc);
 assert(Math.abs(Math.hypot(...source.equatorial_pc)-Math.hypot(...transformed))<1e-10);
@@ -17,7 +17,7 @@ assert(renderer.focus(vega.id));renderer.draw(g,1440,900,{days:200,now:3000});co
 const delta0=renderer.position(sirius,0).map((v,k)=>v-renderer.position(renderer.get('sun'),0)[k]),delta1=renderer.position(sirius,1234).map((v,k)=>v-renderer.position(renderer.get('sun'),1234)[k]);assert(Math.abs(Math.hypot(...delta0)-Math.hypot(...delta1))<1e-9,'Reference catalogue distances must survive illustrative orbital animation.');
 renderer.top();assert.equal(renderer.camera.pitch,1.56);renderer.overview();assert.equal(renderer.camera.targetDistance,42000);assert.equal(renderer.camera.anchor,null);
 const counts=renderer.objects.length;renderer.draw(g,360,800,{days:1000,now:4000});assert.equal(renderer.objects.length,counts);assert.equal(renderer.draw(g,0,800),null);assert.equal(renderer.draw(g,600,800,{days:NaN}),null);
-console.log('Galactic atlas OK: 136 catalogue objects, 6500 separate model stars, finite 3D objects, orthonormal coordinate conversion, perspective, orbit/zoom/pan/focus, local star hits and retained catalogue distances.');
+console.log('Galactic atlas OK: 4899 catalogue objects, 6500 separate model stars, finite 3D objects, orthonormal coordinate conversion, perspective, orbit/zoom/pan/focus, local star hits and retained catalogue distances.');
 
 const proxima=renderer.get('simbad-proxima-centauri');assert(proxima&&proxima.catalog);assert.equal(proxima.spectral_class,'M');assert.equal(proxima.spectral_type,'M5.5Ve');
 assert(Math.abs(proxima.distance_pc*R.PC_LY-4.24646)<.001);assert(proxima.distance_pc<renderer.catalog.find(s=>s.name==='Rigil Kentaurus').distance_pc);
@@ -78,15 +78,15 @@ console.log('Galactic return OK: local-to-global frame transition, retained yaw,
 
 for(const [width,height] of [[1440,900],[800,600],[390,600],[360,480]]){
  const atlas=new R();atlas.camera.distance=atlas.camera.targetDistance=10000;atlas.camera.center=atlas.camera.target=[...atlas.get('sun').position];const scene=atlas.draw(g,width,height,{days:0,now:0,labels:true});
- assert.equal(scene.explorableMarkers.length,20,`All destinations marked at ${width}×${height}`);
- assert.equal(new Set(scene.explorableMarkers.map(m=>m.id)).size,20);
+ assert(scene.explorableMarkers.length>0&&scene.explorableMarkers.length<=(width<760?12:24),`Bounded labels at ${width}×${height}`);
+ assert.equal(new Set(scene.explorableMarkers.map(m=>m.id)).size,scene.explorableMarkers.length);
  for(const [i,a] of scene.explorableMarkers.entries()){
   assert(a.x>=0&&a.x+a.w<=width&&a.y>=0&&a.y+a.h<=height);
   assert(scene.hits.some(h=>h.id===a.id&&h.priority===2&&h.w===a.w));
   for(const b of scene.explorableMarkers.slice(i+1))assert(!(a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y),'Explorer labels must not overlap');
  }
 }
-console.log('Explorer marks OK: all 20 destinations visible, separately clickable and labelled without overlap on desktop/mobile, when names are explicitly enabled.');
+console.log('Explorer marks OK: bounded destination labels visible, separately clickable and labelled without overlap on desktop/mobile, when names are explicitly enabled.');
 
 const center=new R(),hole=center.get('sagittarius-a-star');
 assert.equal(hole.kind,'black_hole');assert.equal(hole.mass_solar,4e6);
@@ -110,7 +110,7 @@ center.overview();assert.equal(center.camera.targetDistance,42000);
 center.focus('sun',35);center.camera.distance=35;assert.equal(center.draw(g,390,600,{days:0,now:9032}).blackHole,null,'No central symbol over local planetary destinations');
 console.log('Central black hole OK: fixed galactic origin, sourced mass and Schwarzschild radius, selectable overview, enlarged close-up, shadow/horizon distinction, guide toggle, viewing angles, pause and reduced motion.');
 
-for(const [w,h] of [[1440,900],[390,600],[360,480]]){const r=new R();r.camera.distance=r.camera.targetDistance=10000;r.camera.center=r.camera.target=[...r.get('sun').position];for(const labels of [false,true,false]){const s=r.draw(g,w,h,{labels});assert.equal(s.explorableMarkers.length,labels?20:0);assert(s.hits.some(h=>h.id==='sun'));}}
+for(const [w,h] of [[1440,900],[390,600],[360,480]]){const r=new R();r.camera.distance=r.camera.targetDistance=10000;r.camera.center=r.camera.target=[...r.get('sun').position];for(const labels of [false,true,false]){const s=r.draw(g,w,h,{labels});if(labels)assert(s.explorableMarkers.length>0&&s.explorableMarkers.length<=(w<760?12:24));else assert.equal(s.explorableMarkers.length,0);assert(s.hits.some(h=>h.id==='sun'));}}
 
 // The diffuse arm texture is built once, reused across motion/resize/zoom,
 // and never allocated when the galactic structure is hidden.
@@ -137,7 +137,7 @@ for(const [w,h] of [[1440,900],[390,600]]){
  const atlas=new R();let scene=atlas.draw(g,w,h,{now:0});
  assert.equal(scene.labelsVisible,false);assert.equal(scene.explorableMarkers.length,0);
  atlas.camera.distance=atlas.camera.targetDistance=10000;atlas.camera.center=atlas.camera.target=[...atlas.get('sun').position];
- scene=atlas.draw(g,w,h,{now:16});assert(scene.labelsVisible);assert.equal(scene.explorableMarkers.length,20);
+ scene=atlas.draw(g,w,h,{now:16});assert(scene.labelsVisible);assert(scene.explorableMarkers.length>0&&scene.explorableMarkers.length<=(w<760?12:24));
  assert.equal(atlas.draw(g,w,h,{now:32,labels:false}).explorableMarkers.length,0);
  atlas.overview(true);scene=atlas.draw(g,w,h,{now:48});assert.equal(scene.explorableMarkers.length,0);
  atlas.neighborhood();atlas.camera.distance=180;atlas.draw(g,w,h,{days:225,now:64});
@@ -153,3 +153,8 @@ for(const [w,h] of [[1440,900],[390,600]]){
  atlas.overview(true);assert.deepEqual([...atlas.camera.center],[0,0,0]);assert.equal(atlas.camera.distance,42000);
 }
 console.log('Zoom map and stable overview OK: automatic close labels, wide labels hidden, opt-out, solar focus release, fixed center across time jumps and immediate return.');
+
+const freeOrbit=new R();freeOrbit.camera.pitch=0;
+freeOrbit.orbit(0,1600);assert.equal(freeOrbit.camera.pitch,8);
+freeOrbit.orbit(0,-3200);assert.equal(freeOrbit.camera.pitch,-8);
+freeOrbit.draw(g,1440,900,{days:0,now:0});

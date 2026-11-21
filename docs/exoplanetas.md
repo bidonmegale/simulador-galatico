@@ -1,3 +1,5 @@
+> A seleção curada abaixo foi preservada. O catálogo completo agora tem 4.783 sistemas e 6.330 corpos planetários extrasolares. Veja [a expansão e seus critérios](catalogo-expandido.md).
+
 # Sistemas extrasolares exploráveis
 
 Consulta original: 03/11/2026. Ampliação: 04/11/2026 (19 sistemas, 52 planetas). Amostra educativa de soluções publicadas; não é um censo completo nem uma previsão de efemérides. O arquivo `star_catalog.json` conserva parâmetros, proveniência e separação entre grandezas medidas, mínimas e estimadas.

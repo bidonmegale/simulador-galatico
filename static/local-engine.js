@@ -53,7 +53,7 @@
   }
   class LocalSimulation {
     constructor(){this.reset();}
-    reset(){this.state=clone(window.ORBITA_INITIAL);Object.assign(this.state,{collisions:true,events:[],collision_count:0,clock_version:2});const today=new Date();this.state.epoch=new Date(Date.UTC(today.getFullYear(),today.getMonth(),today.getDate())).toISOString().replace('.000Z','Z');this.state.engine='N-corpos + luas keplerianas';this.referenceEnergy=this.energy();this.last=performance.now();}
+    reset(){this.state=clone(window.ORBITA_INITIAL);Object.assign(this.state,{interstellar:window.OrbitaInterstellar.fresh(),collisions:true,events:[],collision_count:0,clock_version:2});const today=new Date();this.state.epoch=new Date(Date.UTC(today.getFullYear(),today.getMonth(),today.getDate())).toISOString().replace('.000Z','Z');this.state.engine='N-corpos + luas keplerianas';this.referenceEnergy=this.energy();this.last=performance.now();}
     energy(){
       const bodies=this.state.bodies.filter(b=>!b.catalog);let energy=0;
       for(let i=0;i<bodies.length;i++){
@@ -131,7 +131,7 @@
     advanceYears(years,onProgress){
       const days=years*365.25,end=this.state.time+days;
       if(end>1e10)throw new Error('O salto ultrapassa o limite de tempo do cenário.');
-      const incoming=()=>this.state.bodies.some(b=>b.kind==='asteroid'&&b.parent&&this.state.bodies.some(p=>p.id===b.parent&&dot(b.position.map((v,k)=>v-p.position[k]),b.velocity.map((v,k)=>v-p.velocity[k]))<0));
+      const incoming=()=>this.state.bodies.some(b=>(b.kind==='asteroid'||b.disruptive)&&b.parent&&this.state.bodies.some(p=>p.id===b.parent&&dot(b.position.map((v,k)=>v-p.position[k]),b.velocity.map((v,k)=>v-p.velocity[k]))<0));
       // Resolve incoming local projectiles with real contact timing before the long jump.
       let attempts=0;
       while(incoming()&&this.state.time<end&&attempts++<2000){const elapsed=this.advance(Math.min(1,end-this.state.time));if(elapsed<1e-12)break;}
@@ -148,10 +148,13 @@
       this.referenceEnergy=this.energy();this.last=performance.now();return days;
     }
     updateCatalog(){
+      window.OrbitaCollisions.evolve(this.state);
       const byId=new Map(this.state.bodies.map(b=>[b.id,b]));
+      for(const b of this.state.bodies)delete b.impact_disk;
       for(const b of this.state.bodies){
         if(!b.catalog)continue;
         const parent=byId.get(b.parent);if(!parent)continue;
+        if(b.debris){if(!parent.impact_disk)parent.impact_disk=[];parent.impact_disk.push({ ...b.debris, chunk_radius:b.radius/parent.radius, a:b.kepler.a*AU/parent.radius, period:b.kepler.period, mean:b.kepler.mean, u:b.kepler.u, v:b.kepler.v });}
         const o=b.kepler,mean=((o.mean+2*Math.PI*this.state.time/o.period)%(2*Math.PI)+2*Math.PI)%(2*Math.PI);
         let eccentric=o.e<.8?mean:Math.PI;
         for(let i=0;i<30;i++){const correction=(eccentric-o.e*Math.sin(eccentric)-mean)/(1-o.e*Math.cos(eccentric));eccentric-=correction;if(Math.abs(correction)<1e-13)break;}
@@ -228,7 +231,7 @@
         const rotation=b.rotation_period_days!=null?{rotation_period_days:numeric(b.rotation_period_days,'Período de rotação',.001,1e8)}:{};
         const stellar=b.kind==='star'&&b.luminosity_solar!=null?{luminosity_solar:numeric(b.luminosity_solar,'Luminosidade solar',0,1e8)}:{};
         const exoplanet=b.kind==='planet'&&['gas','rock'].includes(b.exoplanet_class)?{exoplanet_class:b.exoplanet_class}:{};
-        ids.add(id);return {...(b.composition!=null?{composition:window.OrbitaLab.projectileComposition(b.composition)}:{}),...exoplanet,...stellar,...(b.environment!=null?{environment:window.OrbitaLab.validate(b.environment)}:{}),...catalogFields,...rotation,...(b.parent!=null?{parent:String(b.parent).slice(0,80)}:{}),id,name,mass,radius:numeric(b.radius,'Raio',.001,1e9),color:b.color,kind:b.kind,position:vector(b.position,'Posição',1e8),velocity:vector(b.velocity,'Velocidade',1e4)};
+        ids.add(id);return {...window.OrbitaCollisions.validateBody(b),...(b.composition!=null?{composition:window.OrbitaLab.projectileComposition(b.composition)}:{}),...exoplanet,...stellar,...(b.environment!=null?{environment:window.OrbitaLab.validate(b.environment)}:{}),...catalogFields,...rotation,...(b.parent!=null?{parent:String(b.parent).slice(0,80)}:{}),id,name,mass,radius:numeric(b.radius,'Raio',.001,1e9),color:b.color,kind:b.kind,position:vector(b.position,'Posição',1e8),velocity:vector(b.velocity,'Velocidade',1e4)};
       });
       if(bodies.filter(b=>!b.catalog).length>60)throw new Error('O cenário excede 60 corpos dinâmicos.');
       for(const b of bodies)if(b.parent&&(!ids.has(b.parent)||b.parent===b.id))throw new Error('Corpo principal do satélite inválido.');
@@ -246,7 +249,21 @@
       if(data.clock_version!==2)for(const b of bodies)if(b.environment)migrateClock(b.environment,b.environment.civilization?.years||0,time/365.25);
       const history=window.OrbitaCollisions.validate(data);
       const system_id=typeof data.system_id==='string'?data.system_id.slice(0,80):null;
-      Object.assign(this.state,{system_id,bodies,time,speed,epoch,collisions,reference_frame,...history,clock_version:2,paused:true});this.edit();
+      const interstellar=window.OrbitaInterstellar.validate(data.interstellar);
+      Object.assign(this.state,{interstellar,system_id,bodies,time,speed,epoch,collisions,reference_frame,...history,clock_version:2,paused:true});this.updateCatalog();this.edit();
+    }
+    launchCollision(data){
+      const target=this.state.bodies.find(b=>b.id===data.target),source=this.state.bodies.find(b=>b.id===data.source);
+      if(!target||!source||target===source||!['planet','moon'].includes(target.kind)||!['planet','moon','asteroid'].includes(source.kind)||target.mass<=0||source.mass<=0||source.mass>target.mass)throw new Error('Escolha um alvo maior e um projétil diferente, ambos com massa.');
+      const speed=numeric(data.speed??12,'Velocidade',1,100)*86400/AU,angle=numeric(data.angle??25,'Ângulo',0,65)*Math.PI/180;
+      if(this.state.bodies.length>976||this.state.bodies.filter(b=>!b.catalog).length+(source.catalog?1:0)+(target.catalog?1:0)>60)throw new Error('Não há espaço para o experimento e seus detritos.');
+      this.updateCatalog();
+      const distance=(target.radius+source.radius)*1.6/AU;
+      for(const b of [source,target]){delete b.catalog;delete b.kepler;delete b.debris;}
+      source.position=target.position.map((x,k)=>x+(k===0?distance:0));
+      source.velocity=target.velocity.map((x,k)=>x+speed*(k===0?-Math.cos(angle):k===1?Math.sin(angle):0));
+      source.parent=target.id;source.disruptive=true;
+      this.state.collisions=true;this.state.paused=false;this.state.speed=.1;this.edit();
     }
     demoImpact(id){
       const planet=this.state.bodies.find(b=>b.id===id&&b.kind==='planet'&&b.mass>0);
@@ -260,6 +277,7 @@
     }
     request(path,data={}){
       const now=performance.now(),elapsed=Math.min((now-this.last)/1000,.15);this.last=now;
+      const previousTime=this.state.time;
       switch(path){
         case 'state':{
           // A view may slow playback without changing the saved/manual speed or
@@ -275,10 +293,15 @@
           if('collisions'in data)this.state.collisions=data.collisions;
           this.state.speed=speed;if('paused'in data)this.state.paused=data.paused;break;
         }
+        case 'campaign-start':window.OrbitaInterstellar.startCampaign(this.state);this.edit();break;
+        case 'sector-conquer':window.OrbitaInterstellar.conquer(this.state,data);this.edit();break;
+        case 'interstellar-build':window.OrbitaInterstellar.build(this.state,data);this.edit();break;
+        case 'interstellar-launch':window.OrbitaInterstellar.launch(this.state,data);this.edit();break;
         case 'lab-open':{const body=this.state.bodies.find(b=>b.id===data.target);if(!body)throw new Error('Corpo não encontrado.');window.OrbitaLab.ensure(body,this.state);break;}
         case 'lab-action':window.OrbitaLab.apply(this.state,data,years=>this.advanceYears(years,this.onTimeProgress));this.edit();break;
         case 'time-jump':this.advanceYears(numeric(data.years,'Anos do sistema',1,1000000),this.onTimeProgress);this.edit();break;
         case 'lab-step':this.advance(numeric(data.days,'Dias',.01,365));break;
+        case 'collision-launch':this.launchCollision(data);break;
         case 'impact-demo':this.demoImpact(data.target);break;
         case 'add':this.add(data);break;
         case 'remove':{
@@ -293,6 +316,7 @@
         case 'load':this.load(data);break;
         default:throw new Error('Operação desconhecida.');
       }
+      window.OrbitaInterstellar.update(this.state,['load','reset'].includes(path)?0:this.state.time-previousTime);
       this.state.energy_error=this.referenceEnergy?Math.abs((this.energy()-this.referenceEnergy)/this.referenceEnergy):0;
       return clone(this.state);
     }

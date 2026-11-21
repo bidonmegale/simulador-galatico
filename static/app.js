@@ -3,6 +3,11 @@ const $ = (id) => document.getElementById(id);
 const canvas = $('universe');
 const ctx = canvas.getContext('2d');
 const planetRenderer = new window.OrbitaPlanetRenderer();
+let impactStudy;
+$('open-impact-study').onclick=()=>{
+  impactStudy??=window.OrbitaImpactComparison.create(planetRenderer);
+  impactStudy.open();
+};
 const galaxyRenderer=new window.OrbitaGalaxyRenderer();
 let viewMode='galaxy',galaxyBusy=false,lastStateAt=0,initialGalaxyView=true;
 const visitedSystems=new Map();
@@ -11,7 +16,7 @@ const galaxyDays=()=> (state?.time||0)+galaxyTimeOffset;
 const exoplanetSystem=id=>window.OrbitaExoplanets?.get(id);
 const currentSystemName=()=>exoplanetSystem(state?.system_id)?.name;
 const galaxyViewOptions={labels:true,orbits:false};
-let surfaceBody=null,surfaceYaw=0,surfacePitch=.2,surfaceZoom=1,surfaceFrameKey='',surfaceTour=true,surfaceLastNow=0;
+let surfaceBody=null,surfaceYaw=0,surfacePitch=.2,surfaceRoll=0,surfaceZoom=1,surfaceFrameKey='',surfaceTour=true,surfaceLastNow=0;
 let focusInterface=false;
 const AU = 149597870.7, EARTH = 3.0034896e-6, G = .0002959122082855911;
 const number = (n, digits = 2) => new Intl.NumberFormat('pt-BR', {maximumFractionDigits: digits}).format(n);
@@ -34,7 +39,7 @@ const compact = (n) => n !== 0 && Math.abs(n) < .001 ? n.toExponential(1).replac
 const kinds = {neutron_star:'Estrela de nêutrons',black_hole:'Buraco negro',pulsar:'Pulsar',magnetar:'Magnetar',star:'Estrela', planet:'Planeta', comet:'Cometa', asteroid:'Asteroide', moon:'Satélite natural'};
 let state = null, selected = null, following = false, width = 0, height = 0;
 let hits = [], trails = new Map(), orbitCache = [], orbitStamp = -Infinity, lastTrail = -Infinity;
-let yaw = .35, pitch = .66, distance = 42, targetDistance = 42, cameraTransition=null,lastCameraFrame=0;
+let yaw = .35, pitch = .66, roll = 0, distance = 42, targetDistance = 42, cameraTransition=null,lastCameraFrame=0;
 let queue = Promise.resolve(), online = false;
 let systemRoot = null;
 let orbitComparison=null,comparisonTarget=null,comparisonTracks=new Map();
@@ -186,6 +191,7 @@ function acceptState(next, suppressImpacts=false) {
   updateInspector();
   labUI.update();
   updateGalaxyTime();
+  updateCivilization();
   if(orbitComparison){$('comparison-status').textContent=state.paused?'Simulação pausada: retome o tempo para acumular o efeito.':'O desvio cresce com o tempo. As elipses solares pontilhadas são apenas referência.';orbitComparison.model.update(state);}
   const now = performance.now();
   if (now-lastTrail > 90 && !state.paused) {
@@ -202,14 +208,30 @@ function acceptState(next, suppressImpacts=false) {
     lastTrail = now;
   }
 }
+function normalizeSearch(value) {
+  return value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('pt-BR').trim();
+}
 function buildList() {
   $('body-list').replaceChildren();
-  for (const b of viewBodies().filter(b=>b.name.toLocaleLowerCase('pt-BR').includes($('body-search').value.trim().toLocaleLowerCase('pt-BR')))) {
+  const query=normalizeSearch($('body-search').value);
+  const bodies=query?(state?.bodies||[]).filter(b=>normalizeSearch(b.name).includes(query)):viewBodies();
+  $('body-search-status').hidden=!query;
+  $('body-search-status').textContent=query?(bodies.length
+    ? number(bodies.length,0)+' '+(bodies.length===1?'resultado':'resultados')+' em todo o sistema estelar'
+    : 'Nenhum corpo encontrado. Tente outro nome ou limpe a busca.') : '';
+  for (const b of bodies) {
     const row = document.createElement('button');
     row.className = 'body-row' + (b.id === selected ? ' active' : '');
     row.setAttribute('aria-label', `Selecionar ${b.name}`);
     const dot = document.createElement('span'); dot.className = 'body-dot'; dot.style.background = b.color;
     const name = document.createElement('span'); name.className = 'name'; name.textContent = b.name;
+    if(query){
+      const parent=state.bodies.find(body=>body.id===b.parent);
+      const detail=document.createElement('small');detail.className='body-search-context';
+      detail.textContent=parent?'Lua de '+parent.name:(kinds[b.kind]||'Corpo celeste');
+      name.append(detail);
+      row.setAttribute('aria-label', 'Selecionar '+b.name+', '+detail.textContent);
+    }
     const mass = document.createElement('span'); mass.className = 'mass'; mass.textContent = b.mass_unknown ? '—' : compact(b.mass/EARTH);
     row.append(dot, name, mass); row.onclick = () => selectBody(b.id);
     $('body-list').append(row);
@@ -271,7 +293,7 @@ function selectBody(id) {
   const body=state.bodies.find(b=>b.id===id);
   if(!body)return;
   if(body.kind==='planet' && systemRoot!==id){enterSystem(id);return;}
-  if(body.parent && !systemRoot)enterSystem(body.parent);
+  if(body.parent && body.parent!==systemRoot)enterSystem(body.parent);
   else if(systemRoot && body.id!==systemRoot && body.parent!==systemRoot){home();}
   selected=id;following=false;buildList();updateSystemNavigation();updateInspector();
 }
@@ -296,7 +318,8 @@ function updateInspector() {
   $('remove').hidden = false;
   $('remove').textContent=b.id==='sun'&&!currentSystemName()?'☀ Remover o Sol':b.kind==='star'?'☀ Remover estrela':'Remover corpo';
   const sample=exoplanetSystem(state.system_id),record=sample?.planets.find(p=>p.name===b.name);
-  if(record){const row=document.createElement('div'),dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent='Dados de referência';dd.textContent=`Período: ${number(record.period_days,3)} dias · massa ${record.mass_kind==='minimum'?'mínima':record.mass_kind==='estimated'?'estimada':'medida'} · raio ${record.radius_kind==='estimated'?'estimado':'medido'}. Cores, superfície e ambiente ilustrativos.`;row.append(dt,dd);$('object-data').append(row);}
+  if(record){const row=document.createElement('div'),dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent='Dados de referência';dd.textContent=`Período: ${number(record.period_days,3)} dias · massa ${record.mass_kind==='minimum'?'mínima':record.mass_kind==='estimated'?'estimada':'medida'} · raio ${record.radius_kind==='estimated'?'estimado':'medido'}. Cores, superfície e ambiente ilustrativos.`+(record.note?' '+record.note:'');row.append(dt,dd);$('object-data').append(row);}
+  $('explore-close').hidden = !['planet','moon'].includes(b.kind);
   $('follow').textContent = following ? '◎ Acompanhando · parar' : '◎ Acompanhar corpo';
 }
 
@@ -310,9 +333,10 @@ function resize() {
 window.addEventListener('resize', resize); resize();
 function project(point) {
   const x=point[0]-camera.center[0], y=point[1]-camera.center[1], z=point[2]-camera.center[2];
-  const rx=Math.cos(yaw)*x-Math.sin(yaw)*y;
+  const horizontal=Math.cos(yaw)*x-Math.sin(yaw)*y;
   const ry=Math.sin(yaw)*x+Math.cos(yaw)*y;
-  const up=Math.cos(pitch)*z-Math.sin(pitch)*ry;
+  const vertical=Math.cos(pitch)*z-Math.sin(pitch)*ry;
+  const rx=Math.cos(roll)*horizontal-Math.sin(roll)*vertical,up=Math.sin(roll)*horizontal+Math.cos(roll)*vertical;
   const depth=distance-(Math.cos(pitch)*ry+Math.sin(pitch)*z);
   if (depth <= distance*.005) return null;
   const scale=camera.focal/depth;
@@ -386,24 +410,24 @@ function renderSurface(now=performance.now()){
   const rect=target.getBoundingClientRect?.(),dpr=Math.min(window.devicePixelRatio||1,1.5);
   if(rect?.width&&rect?.height){const rw=Math.round(rect.width*dpr),rh=Math.round(rect.height*dpr);if(target.width!==rw||target.height!==rh){target.width=rw;target.height=rh;surfaceFrameKey='';}}
   const w=target.width,h=target.height,cx=w*(w/h>1.4?.61:.5),cy=h*.5;
-  const key=JSON.stringify([surfaceBody,planetRenderer.weatherFrame(body,now),state?.time,state?.revision,body?.environment?.temperature_k,body?.environment?.water_liters,surfaceYaw,surfacePitch,surfaceZoom,surfaceControls.dragging,surfaceControls.moving,planetRenderer.hasActiveEffects(surfaceBody)?performance.now():0,body?bodyLight(body):null,planetRenderer.available,planetRenderer.earthReady,planetRenderer.materialRevision]);
+  const key=JSON.stringify([surfaceBody,planetRenderer.weatherFrame(body,now),state?.time,state?.revision,body?.environment?.temperature_k,body?.environment?.water_liters,surfaceYaw,surfacePitch,surfaceRoll,surfaceZoom,surfaceControls.dragging,surfaceControls.moving,planetRenderer.hasActiveEffects(surfaceBody)?performance.now():0,body?bodyLight(body):null,planetRenderer.available,planetRenderer.earthReady,planetRenderer.materialRevision]);
   if(surfaceFrameKey===key)return;surfaceFrameKey=key;
   g.clearRect(0,0,w,h);window.OrbitaPlanetRenderer.drawBackdrop(g,w,h);
   if(!body){$('surface-description').textContent='Este corpo não está mais no cenário.';return;}
-  const profile=window.OrbitaPlanetRenderer.profile(body),rings=profile.type===4||profile.type===7;
-  const radius=rings?Math.min(w/5.6,h*.34):Math.min(w*.33,h*.39);
+  const profile=window.OrbitaPlanetRenderer.profile(body),rings=profile.type===4||profile.type===7||profile.ringCount;
+  const radius=profile.ringCount?Math.min(w/(profile.extent*2+.5),h/(profile.extent*2+.5)):rings?Math.min(w/5.6,h*.34):Math.min(w*.33,h*.39);
   if(body.kind==='star'){
     const halo=g.createRadialGradient(cx,cy,radius*.7,cx,cy,radius*1.7);halo.addColorStop(0,'#ffb75355');halo.addColorStop(1,'#ffb75300');g.fillStyle=halo;g.fillRect(0,0,w,h);
   }
-  if(!planetRenderer.draw(g,body,cx,cy,radius,{now,cinematic:true,time:state.time,yaw:surfaceYaw,pitch:surfacePitch,zoom:surfaceZoom,interactive:surfaceControls.dragging||surfaceControls.moving,light:bodyLight(body)})){
+  if(!planetRenderer.draw(g,body,cx,cy,radius,{now,cinematic:true,time:state.time,yaw:surfaceYaw,pitch:surfacePitch,roll:surfaceRoll,zoom:surfaceZoom,interactive:surfaceControls.dragging||surfaceControls.moving,light:bodyLight(body)})){
     g.fillStyle='#e0e9f3';g.font='16px system-ui';g.fillText('WebGL indisponível. Ative a aceleração gráfica do navegador.',24,h/2);
   }
-  planetRenderer.drawImpactOverlay(g,body,cx,cy,radius,{now,cinematic:true,time:state.time,yaw:surfaceYaw,pitch:surfacePitch,zoom:surfaceZoom});
+  planetRenderer.drawImpactOverlay(g,body,cx,cy,radius,{now,cinematic:true,time:state.time,yaw:surfaceYaw,pitch:surfacePitch,roll:surfaceRoll,zoom:surfaceZoom});
 }
 $('surface-view').onclick=async()=>{
   const body=state?.bodies.find(b=>b.id===selected);if(!body)return;
   surfaceFrameKey='';surfaceBody=body.id;surfaceLastNow=0;surfaceTour=!planetRenderer.reducedMotion;updateSurfaceTour();planetRenderer.freezeRotation(body,state.time,'surface');
-  surfaceControls.reset();const view=window.OrbitaPlanetRenderer.homeView(body,planetRenderer.rotationTime(body,state.time));surfaceYaw=view.yaw;surfacePitch=view.pitch;surfaceZoom=1;
+  surfaceControls.reset();const view=window.OrbitaPlanetRenderer.homeView(body,planetRenderer.rotationTime(body,state.time));surfaceYaw=view.yaw;surfacePitch=view.pitch;surfaceRoll=0;surfaceZoom=1;
   $('surface-name').textContent=body.name;
   const type=window.OrbitaPlanetRenderer.profile(body).type;
   $('surface-kind').textContent=body.kind==='moon'?'SATÉLITE NATURAL':[3,4].includes(type)?'GIGANTE GASOSO':[7,8].includes(type)?'GIGANTE DE GELO':body.kind==='star'?'ESTRELA · '+window.OrbitaExoplanets.stellarInfo(body).label:'MUNDO ROCHOSO';
@@ -418,11 +442,11 @@ $('surface-dialog').addEventListener('close',()=>{
 });
 const surfaceControls=new window.OrbitaPlanetRenderer.GlobeControls($('surface-canvas'),{
  start:()=>{surfaceTour=false;updateSurfaceTour();},
- view:()=>({yaw:surfaceYaw,pitch:surfacePitch,zoom:surfaceZoom}),
- change:view=>{surfaceYaw=view.yaw;surfacePitch=view.pitch;surfaceZoom=view.zoom;$('surface-magnification').textContent=number(surfaceZoom,1)+'×';surfaceFrameKey='';},
- radius:()=>{const c=$('surface-canvas'),rect=c.getBoundingClientRect(),b=state?.bodies.find(b=>b.id===surfaceBody),rings=b&&[4,7].includes(window.OrbitaPlanetRenderer.profile(b).type);return (rings?Math.min(c.width/5.6,c.height*.34):Math.min(c.width*.33,c.height*.39))*surfaceZoom*rect.width/c.width;},
+ view:()=>({yaw:surfaceYaw,pitch:surfacePitch,roll:surfaceRoll,zoom:surfaceZoom}),
+ change:view=>{surfaceYaw=view.yaw;surfacePitch=view.pitch;surfaceRoll=view.roll||0;surfaceZoom=view.zoom;$('surface-magnification').textContent=number(surfaceZoom,1)+'×';surfaceFrameKey='';},
+ radius:()=>{const c=$('surface-canvas'),rect=c.getBoundingClientRect(),b=state?.bodies.find(b=>b.id===surfaceBody),p=b&&window.OrbitaPlanetRenderer.profile(b),rings=p&&[4,7].includes(p.type);return (p?.ringCount?Math.min(c.width/(p.extent*2+.5),c.height/(p.extent*2+.5)):rings?Math.min(c.width/5.6,c.height*.34):Math.min(c.width*.33,c.height*.39))*surfaceZoom*rect.width/c.width;},
  inertia:()=>!planetRenderer.reducedMotion,
- reset:()=>{surfaceControls.stop();const body=state?.bodies.find(b=>b.id===surfaceBody);if(body){const view=window.OrbitaPlanetRenderer.homeView(body,planetRenderer.rotationTime(body,state.time));surfaceYaw=view.yaw;surfacePitch=view.pitch;}surfaceZoom=1;surfaceFrameKey='';}
+ reset:()=>{surfaceControls.stop();const body=state?.bodies.find(b=>b.id===surfaceBody);if(body){const view=window.OrbitaPlanetRenderer.homeView(body,planetRenderer.rotationTime(body,state.time));surfaceYaw=view.yaw;surfacePitch=view.pitch;surfaceRoll=0;}surfaceZoom=1;surfaceFrameKey='';}
 });
 function updateSurfaceTour(){
  $('surface-tour').textContent=surfaceTour?'Ⅱ Pausar passeio':'▷ Iniciar passeio';
@@ -458,13 +482,8 @@ function bodyDisplayPosition(b){
   return R.surfaceToWorld(parent,R.worldToSurface(parent,relative,state.time),planetRenderer.rotationTime(parent,state.time)).map((v,k)=>v+parent.position[k]);
 }
 function drawBody(b,s,sunScreen){
+  if(b.debris)return; // Persistent packets are drawn together around their parent.
   const r=bodyVisualRadius(b,s),exotic=['neutron_star','black_hole','pulsar','magnetar'].includes(b.kind);
-  if (b.kind==='asteroid'&&b.parent){
-    const parent=state.bodies.find(p=>p.id===b.parent);
-    if(parent){const previous=project(bodyDisplayPosition({...b,position:b.position.map((v,k)=>v-(b.velocity[k]-parent.velocity[k])*.005)}));
-      if(previous)window.OrbitaPlanetRenderer.drawMeteorHead(ctx,s.x,s.y,s.x-previous.x,s.y-previous.y,Math.max(1.8,r*.6),performance.now(),reducedEffects);
-    }
-  }
   if (s.x < -r*8 || s.x>width+r*8 || s.y<-r*8 || s.y>height+r*8) return;
   if (b.kind==='comet' && sunScreen) {
     const dx=s.x-sunScreen.x,dy=s.y-sunScreen.y,len=Math.hypot(dx,dy)||1;
@@ -498,7 +517,7 @@ function drawBody(b,s,sunScreen){
   if(!exotic&&planetRenderer.available){
    // Unresolved catalogue moons remain small map markers, not substitute globes.
    if(!useDetail||r<2){ctx.fillStyle=b.color;ctx.beginPath();ctx.arc(s.x,s.y,r,0,Math.PI*2);ctx.fill();}
-   else planetRenderer.draw(ctx,b,s.x,s.y,r,{time:state.time,yaw,pitch,light:bodyLight(b),spaceProjects:b.id==='sun'?state.bodies.reduce((sum,world)=>{const p=world.environment?.civilization?.space?.projects;for(const id of ['collectors','dyson'])sum[id]=Math.min(1,(sum[id]||0)+(p?.[id]||0));return sum;},{}):undefined});
+   else planetRenderer.draw(ctx,b,s.x,s.y,r,{time:state.time,yaw,pitch,roll,light:bodyLight(b),spaceProjects:b.id==='sun'?state.bodies.reduce((sum,world)=>{const p=world.environment?.civilization?.space?.projects;for(const id of ['collectors','dyson'])sum[id]=Math.min(1,(sum[id]||0)+(p?.[id]||0));return sum;},window.OrbitaInterstellar.visualProjects(state,state.system_id||'sun')):undefined});
   }
   if(b.kind==='asteroid'&&b.parent){
     const parent=state.bodies.find(other=>other.id===b.parent),destination=parent&&project(bodyDisplayPosition(parent));
@@ -588,7 +607,7 @@ function updateImpactHistory(){
   for(const e of events){
     const row=document.createElement('article'),title=document.createElement('strong'),details=document.createElement('p');row.className='impact-row';
     title.textContent=`${e.names[1]} → ${e.names[0]}`;
-    const date=simulationCalendar(e.time);details.textContent=`${date.date} · ${date.clock} · ${number(e.speed_kms,1)} km/s · fusão`;
+    const date=simulationCalendar(e.time);details.textContent=`${date.date} · ${date.clock} · ${number(e.speed_kms,1)} km/s · ${e.ejected_mass_solar?`${number(e.ejected_mass_solar/3.0034896e-6,4)} massas terrestres ejetadas`:"fusão"}`;
     row.append(title,details);$('impact-history').append(row);
   }
 }
@@ -596,7 +615,7 @@ function drawImpacts(now){
   impactEffects=impactEffects.filter(effect=>now-effect.born<window.OrbitaPlanetRenderer.IMPACT_DURATION);
   const ids=new Set(impactEffects.map(effect=>effect.event.survivor));
   for(const id of ids){const body=state.bodies.find(b=>b.id===id);if(!body)continue;
-    const screen=project(body.position);if(screen)planetRenderer.drawImpactOverlay(ctx,body,screen.x,screen.y,bodyVisualRadius(body,screen),{now,time:state.time,yaw,pitch});
+    const screen=project(body.position);if(screen)planetRenderer.drawImpactOverlay(ctx,body,screen.x,screen.y,bodyVisualRadius(body,screen),{now,time:state.time,yaw,pitch,roll});
   }
 }
 function updateGraphicsStatus(){
@@ -605,10 +624,11 @@ function updateGraphicsStatus(){
 }
 function render(now=performance.now()) {
   updateGraphicsStatus();
+  if($('impact-study').open&&impactStudy){impactStudy.render(now);requestAnimationFrame(render);return;}
   if(viewMode==='galaxy'){
     labUI.navigation(null,false,true);
     hits=[];const displayDays=galaxyDays()+(state&&!state.paused&&!galaxyBusy?Math.max(0,Math.min(.12,(now-lastStateAt)/1000))*state.speed:0);
-    const scene=galaxyRenderer.draw(ctx,width,height,{days:displayDays,now,...galaxyViewOptions});
+    const scene=galaxyRenderer.draw(ctx,width,height,{days:displayDays,now,...galaxyViewOptions,territories:state?.interstellar?.sectors||[],missions:state?.interstellar?.missions||[],infrastructure:(star,p,r)=>{if(state)planetRenderer.drawInfrastructure(ctx,{kind:'star'},p.x,p.y,Math.max(12,r*2),{now,yaw:.35,pitch:.4,spaceProjects:window.OrbitaInterstellar.visualProjects(state,star.id)});}});
     if(scene){hits=scene.hits;$('galaxy-sun').hidden=!scene.sun||scene.sun.x<20||scene.sun.x>width-20||scene.sun.y<90||scene.sun.y>height-180;if(scene.sun){$('galaxy-sun').style.transform=`translate3d(${scene.sun.x}px,${scene.sun.y}px,0) translate(-50%,-12px)`;}}
     requestAnimationFrame(render);return;
   }
@@ -696,7 +716,7 @@ canvas.addEventListener('pointermove',e=>{
   }
   if(!drag || pinched)return;
   if(Math.hypot(e.clientX-drag.startX,e.clientY-drag.startY)>4)drag.moved=true;
-  yaw+=(e.clientX-drag.x)*.005;pitch=Math.max(-1.56,Math.min(1.56,pitch+(e.clientY-drag.y)*.005));
+  ({yaw,pitch,roll}=window.OrbitaPlanetRenderer.rotateView({yaw,pitch,roll},-(e.clientX-drag.x)*.005,(e.clientY-drag.y)*.005));
   drag.x=e.clientX;drag.y=e.clientY;
 });
 canvas.addEventListener('pointerup',e=>{
@@ -707,7 +727,7 @@ canvas.addEventListener('pointerup',e=>{
   pointers.delete(e.pointerId);
   if(!pinched&&drag&&!drag.moved&&$('lab-dialog').open){
     const b=state.bodies.find(b=>b.id===labUI.target),screen=b&&project(bodyDisplayPosition(b));
-    if(screen&&labUI.pickSpace((e.clientX-screen.x)/bodyVisualRadius(b,screen),(screen.y-e.clientY)/bodyVisualRadius(b,screen),{yaw,pitch})){
+    if(screen&&labUI.pickSpace((e.clientX-screen.x)/bodyVisualRadius(b,screen),(screen.y-e.clientY)/bodyVisualRadius(b,screen),{yaw,pitch,roll})){
       if(pointers.size===0){drag=null;pinched=false;}return;
     }
   }
@@ -745,7 +765,8 @@ async function openPlanetarySystem(id){
   const before=await api('state'),current=before.system_id||'sun';
   if(id!==current){
    visitedSystems.set(current,before);
-   const next=visitedSystems.get(id)||(id==='sun'?window.ORBITA_INITIAL:window.OrbitaExoplanets.create(id,before.epoch));
+   const next=JSON.parse(JSON.stringify(visitedSystems.get(id)||(id==='sun'?window.ORBITA_INITIAL:window.OrbitaExoplanets.create(id,before.epoch))));
+   next.interstellar=before.interstellar;
    await api('load',next,{playback:{paused:before.paused,speed:before.speed}});
    galaxyTimeOffset+=before.time-state.time;
   }
@@ -765,28 +786,43 @@ function updateGalaxyInspector(){
  $('galaxy-focus').textContent=blackHole?'◎ Aproximar horizonte de eventos':'◎ Enquadrar estrela';
  if(blackHole){$('galaxy-black-hole-mass').textContent=number(star.mass_solar,0)+' massas solares';$('galaxy-horizon-radius').textContent=number(star.schwarzschild_radius_km,0)+' km · raio de Schwarzschild aproximado';$('galaxy-black-hole-source').href=star.source_url;}
  const sample=exoplanetSystem(star.id);
+ const mission=state?.interstellar?.missions.find(m=>m.target===star.id);
+ $('galaxy-expedition-status').textContent=mission?(mission.status==='outpost'?'Posto orbital da sua civilização':'Nave-semente em viagem · '+number(Math.max(0,mission.arrival-state.interstellar.days)/365.25,1)+' anos restantes'):'';
+ $('galaxy-open-civilization').hidden=!sample&&star.id!=='sun';
  $('galaxy-enter-system').hidden=star.id!=='sun'&&!sample;
  $('galaxy-enter-system').textContent=sample?`Explorar ${sample.name} · ${sample.planets.length} planetas ↗`:'Entrar no Sistema Solar ↗';
  $('galaxy-system-details').hidden=!sample;
  $('galaxy-system-summary').textContent=sample?sample.planets.map(p=>`${p.name} (${number(p.period_days,2)} d)`).join(' · ')+'. '+sample.note+' Raios ou massas ausentes são estimados. Cores, fases, planos orbitais e ambientes são ilustrativos.':'';
  $('galaxy-system-source').href=sample?.source_url||'#';
+ $('galaxy-research-links').replaceChildren();
+ for(const [i,url] of (sample?.source_urls||[]).entries()){const link=document.createElement('a');link.href=url;link.target='_blank';link.rel='noopener';link.textContent=['Coordenadas · AAVSO ↗','Estrela · estudo de 2020 ↗','Não detecção · estudo de 2025 ↗'][i]||'Pesquisa ↗';const row=document.createElement('p');row.append(link);$('galaxy-research-links').append(row);}
 }
 function selectGalaxyStar(id,focus=false){if(!galaxyRenderer.get(id))return;galaxyRenderer.selected=id;if(focus)galaxyRenderer.focus(id);buildGalaxyList();updateGalaxyInspector();}
+let galaxyCatalogPage=0,galaxyCatalogEntries=null;
 function buildGalaxyList(){
  const normalize=value=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('pt-BR');
  const query=normalize($('galaxy-search').value.trim());$('galaxy-star-list').replaceChildren();
- const stars=[...galaxyRenderer.catalog].sort((a,b)=>
-  (b.id==='sun')-(a.id==='sun')||
-  Boolean(exoplanetSystem(b.id))-Boolean(exoplanetSystem(a.id))||
-  a.name.localeCompare(b.name,'pt-BR',{sensitivity:'base'}));
- for(const star of [...stars,galaxyRenderer.blackHole]){const alias=star.id==='sun'?'sun':star.name==='Rigil Kentaurus'?'alfa alpha centauri a':star.name==='Toliman'?'alfa alpha centauri b':'';
-  if(!normalize(`${star.name} ${alias} ${(star.aliases||[]).join(' ')} ${star.constellation||''} ${star.explorable||star.id==='sun'?'exploravel explorável sistemas planetas':''}`).includes(query))continue;
+ if(!galaxyCatalogEntries)galaxyCatalogEntries=[...galaxyRenderer.catalog,galaxyRenderer.blackHole].sort((a,b)=>
+  (b.id==='sun')-(a.id==='sun')||Boolean(exoplanetSystem(b.id))-Boolean(exoplanetSystem(a.id))||a.name.localeCompare(b.name,'pt-BR',{sensitivity:'base'})).map(star=>{
+   const alias=star.id==='sun'?'sun':star.name==='Rigil Kentaurus'?'alfa alpha centauri a':star.name==='Toliman'?'alfa alpha centauri b':'';
+   const sample=exoplanetSystem(star.id);
+   return {star,search:normalize(`${star.name} ${alias} ${(star.aliases||[]).join(' ')} ${star.constellation||''} ${star.spectral_type||star.spectral_class||''} ${sample?sample.planets.map(p=>p.name).join(' '):''} ${star.explorable||star.id==='sun'?'exploravel explorável sistemas planetas':''}`)};
+  });
+ const matches=galaxyCatalogEntries.filter(entry=>entry.search.includes(query)),pageSize=80,pages=Math.max(1,Math.ceil(matches.length/pageSize));
+ galaxyCatalogPage=Math.max(0,Math.min(galaxyCatalogPage,pages-1));
+ for(const {star} of matches.slice(galaxyCatalogPage*pageSize,(galaxyCatalogPage+1)*pageSize)){
   const button=document.createElement('button');button.className='body-row'+(star.id===galaxyRenderer.selected?' active':'');button.setAttribute('aria-label','Localizar '+star.name);const dot=document.createElement('span');dot.className='body-dot';dot.style.background=star.color;
   const name=document.createElement('span');name.className='name';name.textContent=star.name;const sample=exoplanetSystem(star.id);if(sample||star.id==='sun'){const badge=document.createElement('small');badge.className='system-badge';badge.textContent='◉ Explorável'+(sample?' · '+sample.planets.length:'');name.append(badge);button.setAttribute('aria-label','Localizar '+star.name+', sistema explorável');}const distance=document.createElement('span');distance.className='mass';distance.textContent=star.kind==='black_hole'?'Centro galáctico':number(star.distance_pc*window.OrbitaGalaxyRenderer.PC_LY,1)+' a.l.';button.append(dot,name,distance);button.onclick=()=>selectGalaxyStar(star.id,true);$('galaxy-star-list').append(button);
  }
- $('galaxy-catalog-count').textContent=galaxyRenderer.catalog.length+' estrelas · 10 sistemas extrasolares + Sol · Sagittarius A*';
+ const systems=window.ORBITA_STAR_CATALOG.planetary_systems;
+ $('galaxy-catalog-count').textContent=galaxyRenderer.catalog.length+' estrelas · '+systems.length+' sistemas extrasolares · '+systems.reduce((n,s)=>n+s.planets.length,0)+' planetas extrasolares · '+matches.length+' resultados · página '+(galaxyCatalogPage+1)+'/'+pages;
+ if(!matches.length){const empty=document.createElement('p');empty.textContent='Nenhum resultado. Busque uma estrela, planeta ou designação de catálogo.';$('galaxy-star-list').append(empty);}
+ if(pages>1){const navigation=document.createElement('div');navigation.className='catalog-pagination';
+  for(const [label,delta] of [['← Anterior',-1],['Próxima →',1]]){const button=document.createElement('button');button.textContent=label;button.disabled=galaxyCatalogPage+delta<0||galaxyCatalogPage+delta>=pages;button.onclick=()=>{galaxyCatalogPage+=delta;buildGalaxyList();$('galaxy-star-list').scrollTop=0;};navigation.append(button);}
+  $('galaxy-star-list').append(navigation);
+ }
 }
-$('galaxy-search').oninput=buildGalaxyList;
+$('galaxy-search').oninput=()=>{galaxyCatalogPage=0;buildGalaxyList();};
 $('galaxy-labels').onchange=e=>galaxyViewOptions.labels=e.target.checked;$('galaxy-orbits').onchange=e=>galaxyViewOptions.orbits=e.target.checked;
 $('galaxy-overview').onclick=()=>galaxyRenderer.overview();$('galaxy-neighborhood').onclick=()=>{galaxyRenderer.neighborhood();updateGalaxyInspector();};
 $('galaxy-center').onclick=()=>selectGalaxyStar('sagittarius-a-star',true);
@@ -812,18 +848,33 @@ $('galaxy-step').onclick=async()=>{
  catch(error){toast(error.message);}finally{galaxyBusy=false;$('galaxy-step').textContent='Avançar tempo';updateGalaxyTime();}
 };
 $('open-galaxy').onclick=enterGalaxy;$('galaxy-sun').onclick=()=>openPlanetarySystem('sun');
-$('impact-history-toggle').onclick=()=>$('impact-dialog').showModal();
+$('collision-evolve').onclick=async()=>{
+  try{const before=state.time;await api('lab-step',{days:30});
+    const packets=state.bodies.filter(b=>b.debris),moons=state.bodies.filter(b=>b.name.startsWith('Lua de impacto'));
+    $('collision-feedback').textContent=`${number(state.time-before,2)} dias avançados · ${packets.length} pacotes de detritos · ${moons.length} luas formadas. O passo avança todo o sistema; encontros próximos podem limitar o tempo alcançado.`;
+  }catch(error){$('collision-feedback').textContent=error.message;}
+};
 $('collisions').onchange=e=>api('control',{collisions:e.target.checked}).catch(err=>{e.target.checked=state?.collisions!==false;toast(err.message);});
 $('body-search').oninput=buildList;
 $('fit-moons').onclick=()=>{const root=state?.bodies.find(b=>b.id===systemRoot);if(root){targetDistance=systemDistance(root,true);following=false;updateInspector();}};
 $('back-solar').onclick=()=>systemRoot?home():enterGalaxy();
 $('open-system').onclick=()=>selected&&enterSystem(selected);
-$('home').onclick=home;$('top').onclick=()=>{cameraTransition=null;pitch=1.56;};
+$('home').onclick=home;$('top').onclick=()=>{cameraTransition=null;pitch=1.56;roll=0;};
 $('zoom-in').onclick=()=>zoom(.7);$('zoom-out').onclick=()=>zoom(1.4);
 $('orbits').onchange=e=>showOrbits=e.target.checked;
 $('labels').onchange=e=>showLabels=e.target.checked;
 $('real-scale').onchange=e=>{realScale=e.target.checked;if(realScale)toast('Escala real: aproxime para enxergar os planetas.');};
 $('close-inspector').onclick=()=>{selected=null;following=false;buildList();updateInspector();};
+$('explore-close').onclick=()=>{
+  const body=state?.bodies.find(b=>b.id===selected);
+  if(viewMode!=='solar'||!body||!['planet','moon'].includes(body.kind))return;
+  // Re-arm proximity controls after a manual dismissal; they open on arrival.
+  labUI.navigation(null,false,true);
+  following=true;
+  targetDistance=Math.max(.000002,body.radius/AU*4);
+  beginCameraTransition(body.position,yaw,pitch);
+  updateInspector();
+};
 $('follow').onclick=()=>{cameraTransition=null;following=!following;if(following){const b=state.bodies.find(b=>b.id===selected);targetDistance=systemRoot ? systemDistance(state.bodies.find(x=>x.id===systemRoot)) : b.kind==='star'?7:Math.max(.04,b.radius/AU*120);}updateInspector();};
 $('pause').onclick=()=>state&&api('control',{paused:!state.paused}).catch(e=>toast(e.message));
 $('adaptive-time').onchange=e=>{adaptiveTime=e.target.checked;effectivePlaybackSpeed=null;updateAdaptiveTime();};
@@ -868,6 +919,110 @@ $('file').onchange=async e=>{
     await api('load',data);galaxyTimeOffset=savedGalaxyDays==null?0:savedGalaxyDays-state.time;visitedSystems.clear();for(const [id,scenario] of restored)visitedSystems.set(id,scenario);trails.clear();lastTrail=-Infinity;orbitStamp=-Infinity;home();toast('Cenário carregado e pausado.');
   }catch(err){toast(err instanceof SyntaxError?'Arquivo JSON inválido.':err.message);}finally{e.target.value='';}
 };
+function interstellarName(id){return id==='sun'?'Sistema Solar':exoplanetSystem(id)?.name||id;}
+function updateCivilization(){
+ if(!state||!$('civilization-dialog').open)return;
+ const net=state.interstellar,M=window.OrbitaInterstellar,metrics=M.metrics(state);
+ $('civilization-summary').textContent='K global registrado: '+(metrics.kardashev===null?'—':number(metrics.kardashev,3))+' · '+metrics.power_w.toExponential(3)+' W · '+metrics.inhabited+' sistemas habitados · '+metrics.outposts+' postos · '+number((net?.days||0)/365.25,1)+' anos de expedições';
+ const q=M.quote(state,$('expedition-target').value);
+ const source=state.bodies.find(b=>b.id===q.source);
+ $('civilization-origin').textContent='Origem ativa: '+interstellarName(state.system_id||'sun')+(source?' · indústria de '+source.name:q.source==='outpost'?' · indústria do posto orbital':'')+'. Para mudar a origem, entre no sistema desejado.';
+ $('expedition-quote').textContent=q.distance_ly>0?number(q.distance_ly,2)+' anos-luz · viagem de '+number(q.years,1)+' anos a 0,1 c':'Selecione um destino diferente da origem.';
+ $('expedition-reason').textContent=q.reason||'Pronta para lançar. A indústria será descontada uma única vez.';
+ $('expedition-launch').disabled=!!q.reason||interstellarBusy;
+ $('civilization-step').disabled=interstellarBusy;
+ $('expedition-list').replaceChildren();
+ for(const m of net?.missions||[]){const row=document.createElement('p');row.className='expedition-row';row.textContent=interstellarName(m.origin)+' → '+interstellarName(m.target)+' · '+(m.status==='outpost'?'Posto orbital estabelecido':number(Math.max(0,m.arrival-net.days)/365.25,1)+' anos até a chegada');$('expedition-list').append(row);}
+ if(!net?.missions.length)$('expedition-list').textContent='Nenhuma expedição lançada. Desenvolva um mundo até Dyson e escolha o primeiro destino.';
+ updateOutpost();
+ updateStrategy();
+}
+function updateStrategy(){
+ const M=window.OrbitaInterstellar,m=M.metrics(state),net=state.interstellar;
+ const dysons=net.missions.filter(x=>x.status==='outpost'&&x.base.projects.dyson===1&&x.luminosity_solar>0).length;
+ $('strategy-objective').textContent=m.kardashev>=3?'Tipo III alcançado · civilização galáctica':dysons<3?'Objetivo: desenvolver '+dysons+'/3 postos com Dyson':'Objetivo: integrar setores até Kardashev III';
+ $('strategy-progress').value=Math.min(1,m.power_w/1e36);
+ $('strategy-energy').textContent=number(Math.min(100,m.power_w/1e34),2)+'% de 10³⁶ W · '+number(m.sectorStars,0)+' estrelas integradas · '+m.sectors+'/12 setores completos';
+ $('strategy-start').hidden=net.campaign||net.missions.length>0;
+ $('strategy-start-hint').hidden=$('strategy-start').hidden;
+ $('strategy-start').disabled=interstellarBusy;
+ $('sector-map').replaceChildren();
+ for(const q of M.sectorStatus(state)){
+  const button=document.createElement('button');button.className='sector-card '+(q.owned?(q.progress===1?'integrated':'expanding'):'');
+  button.textContent=q.name+' · '+(q.owned?number(q.progress*100,1)+'%':number(q.years/1000,0)+' mil anos')+(!q.reason?' · Conquistar':'');
+  button.title=q.reason||'Conquistar por 1.500.000 pontos industriais';button.disabled=interstellarBusy;
+  button.onclick=()=>{ $('sector-detail').textContent=q.name+' · '+(q.reason||'Expansão disponível')+' · '+(q.origin?'Estaleiro: '+interstellarName(q.origin):'1 bilhão de estrelas · coleta de 50,1% da potência solar média')+'.';if(!q.reason)strategyAction('sector-conquer',{target:q.id}); };
+  $('sector-map').append(button);
+ }
+}
+async function strategyAction(path,data={}){
+ if(interstellarBusy)return;interstellarBusy=true;updateCivilization();
+ try{await api(path,data);$('civilization-feedback').textContent=path==='campaign-start'?'Era interestelar iniciada. Escolha seu primeiro destino e lance a nave-semente.':'Frota de expansão enviada. Avance o tempo para integrar o setor e gerar energia.';}
+ catch(error){$('civilization-feedback').textContent=error.message;}
+ finally{interstellarBusy=false;updateCivilization();}
+}
+$('strategy-start').onclick=()=>strategyAction('campaign-start');
+$('strategy-map-view').onclick=()=>{$('civilization-dialog').close();enterGalaxy();galaxyRenderer.overview();};
+let interstellarBusy=false,outpostOptionsKey='';
+function updateOutpost(){
+ const M=window.OrbitaInterstellar,posts=state.interstellar?.missions.filter(m=>m.status==='outpost')||[];
+ $('outpost-manager').hidden=!posts.length;
+ const key=posts.map(m=>m.target).join('|');
+ if(key!==outpostOptionsKey){
+  const previous=$('outpost-target').value;outpostOptionsKey=key;$('outpost-target').replaceChildren();
+  for(const m of posts){const option=document.createElement('option');option.value=m.target;option.textContent=interstellarName(m.target);$('outpost-target').append(option);}
+  $('outpost-target').value=posts.some(m=>m.target===previous)?previous:posts[0]?.target||'';
+ }
+ const target=$('outpost-target').value,m=M.baseFor(state,target);if(!m)return;
+ $('outpost-summary').textContent=number(m.base.industry,0)+' pontos industriais · '+(m.luminosity_solar>0?(m.base.projects.industry===1?'1.000':'100'):'0')+'/ano · '+M.basePower(state,m).toExponential(3)+' W';
+ for(const p of M.projectStatus(state,target)){
+  $('outpost-'+p.id+'-status').textContent=p.name+' · '+number(p.progress*100,1)+'% · '+number(p.cost,0)+' pontos · '+number(p.years,0)+' anos de obra';
+  $('outpost-'+p.id+'-progress').value=p.progress;
+  const button=$('outpost-'+p.id+'-build');button.disabled=!!p.reason||interstellarBusy;
+  button.textContent=p.reason||(Object.hasOwn(m.base.projects,p.id)?'Retomar '+p.name:'Construir '+p.name);
+ }
+ $('outpost-pause').disabled=!m.base.active||interstellarBusy;
+ $('outpost-view').disabled=interstellarBusy;
+}
+$('outpost-target').onchange=updateOutpost;
+async function buildOutpost(project){
+ if(interstellarBusy)return;interstellarBusy=true;updateCivilization();
+ try{await api('interstellar-build',{target:$('outpost-target').value,project});$('civilization-feedback').textContent=project==='pause'?'Obra pausada. A indústria continua acumulando.':'Obra iniciada. Avance o tempo para acompanhar.';}
+ catch(error){$('civilization-feedback').textContent=error.message;}
+ finally{interstellarBusy=false;updateCivilization();}
+}
+for(const id of ['industry','collectors','dyson'])$('outpost-'+id+'-build').onclick=()=>buildOutpost(id);
+$('outpost-pause').onclick=()=>buildOutpost('pause');
+$('outpost-view').onclick=async()=>{
+ const target=$('outpost-target').value;if(!window.OrbitaInterstellar.baseFor(state,target))return;
+ $('civilization-dialog').close();await openPlanetarySystem(target);
+ if((state.system_id||'sun')!==target)return;
+ const star=state.bodies.find(b=>b.id==='sun'&&b.kind==='star');if(!star){toast('A estrela foi removida deste cenário.');return;}
+ selectBody(star.id);following=true;targetDistance=Math.max(.00002,star.radius/AU*12);beginCameraTransition(star.position,.35,.4);updateInspector();
+};
+window.openCivilization=()=>{
+ $('expedition-target').replaceChildren();
+ for(const entry of [{id:'sun',name:'Sistema Solar'},...window.ORBITA_STAR_CATALOG.planetary_systems.map(s=>({id:s.star_id,name:s.name}))]){const option=document.createElement('option');option.value=entry.id;option.textContent=entry.name;$('expedition-target').append(option);}
+ const preferred=galaxyRenderer.selected;
+ $('expedition-target').value=preferred&&(preferred==='sun'||exoplanetSystem(preferred))&&preferred!==(state.system_id||'sun')?preferred:window.ORBITA_STAR_CATALOG.planetary_systems.find(s=>s.star_id!==(state.system_id||'sun')).star_id;
+ $('civilization-feedback').textContent='';$('civilization-dialog').showModal();updateCivilization();
+ if(window.OrbitaInterstellar.baseFor(state,preferred)){$('outpost-target').value=preferred;updateOutpost();}
+};
+$('galaxy-open-civilization').onclick=()=>window.openCivilization();
+$('expedition-target').onchange=updateCivilization;
+$('expedition-launch').onclick=async()=>{
+ if(interstellarBusy)return;interstellarBusy=true;updateCivilization();
+ try{await api('interstellar-launch',{target:$('expedition-target').value});$('civilization-feedback').textContent='Nave-semente lançada. Avance o tempo para acompanhar a viagem.';}
+ catch(error){$('civilization-feedback').textContent=error.message;}
+ finally{interstellarBusy=false;updateCivilization();}
+};
+$('civilization-step').onclick=async()=>{
+ if(interstellarBusy)return;interstellarBusy=true;updateCivilization();
+ try{const years=Number($('civilization-years').value);if(![100,1000,10000,100000].includes(years))throw new Error('Escolha a duração do avanço.');await api('time-jump',{years});$('civilization-feedback').textContent=number(years,0)+' anos avançados no sistema, nos postos e nas expedições.';}
+ catch(error){$('civilization-feedback').textContent=error.message;}
+ finally{interstellarBusy=false;updateCivilization();}
+};
+$('civilization-save').onclick=()=>$('save').onclick();
 $('help').onclick=()=>$('help-dialog').showModal();
 $('open-add').onclick=()=>{$('form-error').textContent='';const addOption=document.createElement('option');addOption.value='';addOption.textContent='Adicionar novo corpo';$('replace-select').replaceChildren(addOption);
   for(const planet of state.bodies.filter(b=>b.kind==='planet')){const option=document.createElement('option');option.value=planet.id;option.textContent=`Substituir ${planet.name}`;$('replace-select').append(option);}
@@ -883,13 +1038,87 @@ Object.assign(presets,{
   pulsar:{name:'Novo pulsar',mass:466000,radius:12,color:'#8bcfff',a:20,e:.05,inclination:15,phase:45},
   magnetar:{name:'Novo magnetar',mass:600000,radius:12,color:'#db9aff',a:25,e:.05,inclination:10,phase:45}
 });
+// Friendly controls and exact elements share the existing creation payload.
+function orbitPreviewPoint(e,phase){
+  const mean=phase*Math.PI/180;
+  // Bisection remains stable for nearly parabolic ellipses.
+  let lo=0,hi=2*Math.PI;
+  for(let n=0;n<48;n++){const mid=(lo+hi)/2;if(mid-e*Math.sin(mid)<mean)lo=mid;else hi=mid;}
+  const E=(lo+hi)/2;
+  return {x:180+82*Math.cos(E),y:100-82*Math.sqrt(1-e*e)*Math.sin(E)};
+}
+function updateFriendlyOrbit(){
+  const form=$('add-form'),moon=form.elements.kind.value==='moon';
+  const a=Number(form.elements.a.value),e=Number(form.elements.e.value),tilt=Number(form.elements.inclination.value),phase=Number(form.elements.phase.value);
+  for(const [id,key] of [['orbit-size','a'],['orbit-shape','e'],['orbit-tilt','inclination'],['orbit-start','phase']])$(id).value=form.elements[key].value;
+  $('orbit-size').min=form.elements.a.min;$('orbit-size').max=form.elements.a.max;
+  $('orbit-size-unit').textContent=moon?'em km do planeta':'em distâncias Terra–Sol';
+  $('orbit-shortcuts').hidden=moon;
+  const valid=Number.isFinite(a)&&a>0&&Number.isFinite(e)&&e>=0&&e<1&&Number.isFinite(tilt)&&Number.isFinite(phase)&&phase>=0&&phase<=360;
+  if(!valid){$('orbit-size-hint').textContent='Informe valores válidos para atualizar a prévia.';return;}
+  const references=[{a:.387,name:'Mercúrio'},{a:.723,name:'Vênus'},{a:1,name:'Terra'},{a:1.524,name:'Marte'},{a:5.203,name:'Júpiter'},{a:9.537,name:'Saturno'},{a:19.19,name:'Urano'},{a:30.07,name:'Netuno'}];
+  let reference='';
+  if(!moon){
+    const near=references.find(r=>Math.abs(a-r.a)/r.a<.08);
+    const next=references.findIndex(r=>r.a>a);
+    reference=near?`Tamanho parecido com a órbita de ${near.name}.`:next===0?'Menor que a órbita de Mercúrio.':next===-1?'Maior que a órbita de Netuno.':`Entre os tamanhos das órbitas de ${references[next-1].name} e ${references[next].name}.`;
+  }
+  $('orbit-size-hint').textContent=moon?'Medida entre os centros. O caminho precisa ficar fora da superfície do planeta.':`${number(a,3)} vezes a distância média Terra–Sol. ${reference}`;
+  $('orbit-shape-value').textContent=e<.02?'Quase circular':e<.25?'Pouco alongada':e<.7?'Alongada':'Muito alongada';
+  $('orbit-shape').setAttribute('aria-valuetext',$('orbit-shape-value').textContent);
+  $('orbit-tilt-value').textContent=`${number(tilt,1)}° · ${tilt<1?'Alinhada':tilt>90?'Sentido inverso':tilt===90?'Perpendicular':'Inclinada'}`;
+  $('orbit-tilt').setAttribute('aria-valuetext',$('orbit-tilt-value').textContent);
+  $('orbit-start-value').textContent=`${number(phase/360*100,1)}% da volta em tempo`;
+  $('orbit-start').setAttribute('aria-valuetext',$('orbit-start-value').textContent);
+  const point=orbitPreviewPoint(e,phase);
+  $('orbit-preview-path').setAttribute('ry',82*Math.sqrt(1-e*e));
+  $('orbit-preview-center').setAttribute('cx',180+82*e);
+  $('orbit-preview-center').style.fill=moon?'#c5b6ff':'#ffdc8a';
+  $('orbit-preview-body').setAttribute('cx',point.x);$('orbit-preview-body').setAttribute('cy',point.y);
+  $('orbit-preview-body').style.fill=form.elements.color.value;
+  $('orbit-preview').setAttribute('aria-label',`Órbita ${$('orbit-shape-value').textContent.toLowerCase()}. Clique para escolher a posição inicial; o controle abaixo também permite ajustar.`);
+  const unit=moon?'km':'distâncias Terra–Sol';
+  $('orbit-distance-summary').textContent=`Mais perto: ${number(a*(1-e),moon?0:3)} · Mais longe: ${number(a*(1+e),moon?0:3)} ${unit}`;
+  const angle=tilt*Math.PI/180,dx=80*Math.cos(angle),dy=26*Math.sin(angle);
+  $('orbit-tilt-line').setAttribute('d',`M${150-dx} ${36+dy}L${150+dx} ${36-dy}`);
+}
+for(const [id,key] of [['orbit-size','a'],['orbit-shape','e'],['orbit-tilt','inclination'],['orbit-start','phase']]){
+  $(id).oninput=()=>{const source=$(id),target=$('add-form').elements[key];target.value=source.value;updateFriendlyOrbit();};
+}
+$('add-form').addEventListener('input',event=>{if(['a','e','inclination','phase','node','arg','color'].includes(event.target.name))updateFriendlyOrbit();});
+$('orbit-preview').onclick=event=>{
+  const form=$('add-form'),e=Number(form.elements.e.value);
+  if(!Number.isFinite(e)||e<0||e>=1)return;
+  const svg=$('orbit-preview'),point=svg.createSVGPoint();point.x=event.clientX;point.y=event.clientY;
+  const matrix=svg.getScreenCTM();if(!matrix)return;
+  const local=point.matrixTransform(matrix.inverse());
+  // Choose the closest point on the displayed ellipse, then convert E to mean anomaly.
+  let best=Infinity,phase=0;
+  for(let i=0;i<1440;i++){
+    const E=i/1440*2*Math.PI,x=180+82*Math.cos(E),y=100-82*Math.sqrt(1-e*e)*Math.sin(E),distance=(x-local.x)**2+(y-local.y)**2;
+    if(distance<best){best=distance;phase=(E-e*Math.sin(E))*180/Math.PI;}
+  }
+  form.elements.phase.value=phase;updateFriendlyOrbit();
+};
+const orbitTemplates={earth:{a:1,e:.0167,inclination:0},mars:{a:1.524,e:.0934,inclination:1.85},comet:{a:12,e:.85,inclination:35}};
+document.querySelectorAll('[data-orbit-template]').forEach(button=>button.onclick=()=>{
+  const form=$('add-form');for(const [key,value] of Object.entries(orbitTemplates[button.dataset.orbitTemplate]))form.elements[key].value=value;
+  form.elements.phase.value=45;form.elements.node.value=0;form.elements.arg.value=0;updateFriendlyOrbit();
+});
+// Reveal invalid exact inputs before the browser tries to focus them.
+$('add-form').addEventListener('invalid',event=>{if($('orbit-advanced').contains(event.target))$('orbit-advanced').open=true;},true);
 function updateReplacement(){
   const form=$('add-form'),replacing=!!$('replace-select').value;
+  $('orbit-advanced').hidden=replacing;
+  $('simple-orbit-fields').hidden=replacing||form.elements.mode.value==='cartesian';
+  $('simple-orbit-fields').querySelectorAll('input,button').forEach(i=>i.disabled=replacing||form.elements.mode.value==='cartesian');
+  if(!replacing&&form.elements.mode.value==='cartesian')$('orbit-advanced').open=true;
   $('initial-fields').hidden=replacing;$('creation-mode').disabled=replacing;
   $('orbital-fields').hidden=replacing||form.elements.mode.value==='cartesian';
   $('cartesian-fields').hidden=replacing||form.elements.mode.value!=='cartesian';
   for(const id of ['orbital-fields','cartesian-fields'])$(id).querySelectorAll('input').forEach(i=>i.disabled=replacing||$(id).hidden);
   form.querySelector('[type=submit]').textContent=replacing?'Substituir e simular':'＋ Criar e simular';
+  updateFriendlyOrbit();
 }
 $('replace-select').onchange=()=>{
   if($('replace-select').value&&$('add-form').elements.kind.value==='moon')choosePreset('planet');
@@ -921,19 +1150,21 @@ function choosePreset(kind) {
   $('orbit-unit').textContent=moon?'km do planeta':'UA';
   form.elements.a.min=moon?'1':'.05';form.elements.a.max=moon?'149597870700':'1000';
   $('orbital-option').disabled=!moon&&!hasSun;
-  $('orbital-option').textContent=moon?'Elementos orbitais · ao redor do planeta':'Elementos orbitais · ao redor do Sol';
+  $('orbital-option').textContent=moon?'Órbita ao redor do planeta':'Órbita ao redor do Sol';
   $('cartesian-option').textContent=moon?'Posição e velocidade · relativas ao planeta':hasSun?'Posição e velocidade · relativas ao Sol':'Posição e velocidade · relativas à origem';
-  $('orbit-hint').textContent=moon?'Distância entre os centros em km. A órbita deve ficar fora da superfície do planeta. A gravidade dos outros corpos pode alterar a estabilidade.':'UA = distância média Terra–Sol. Excentricidade maior cria uma órbita mais alongada. Fase = anomalia média.';
+  $('orbit-hint').textContent=moon?'Distância entre os centros em km. A órbita deve ficar fora da superfície do planeta. A gravidade dos outros corpos pode alterar a estabilidade.':'O tamanho define a escala da órbita; o formato define quanto a distância varia durante a volta. A prévia é ilustrativa: a gravidade dos outros corpos pode mudar o caminho.';
   $('cartesian-hint').textContent=moon?'Posição XYZ em km e velocidade em km/s, relativas ao planeta escolhido.':hasSun?'Coordenadas heliocêntricas em UA, no plano da eclíptica. O eixo Z aponta para fora do plano.':'Sem Sol: posição em UA e velocidade em km/s relativas à origem inercial do cenário.';
   document.querySelectorAll('.position-unit').forEach(unit=>unit.textContent=moon?'km':'UA');
   if(moon){form.elements.x.value=form.elements.a.value;form.elements.y.value=0;form.elements.z.value=0;const planet=state.bodies.find(b=>b.id===$('parent-select').value);form.elements.vx.value=0;form.elements.vy.value=planet?Math.sqrt(G*planet.mass/(Number(form.elements.a.value)/AU))*AU/86400:1;form.elements.vz.value=0;}
   else{form.elements.x.value=2.5;form.elements.y.value=0;form.elements.z.value=0;form.elements.vx.value=0;form.elements.vy.value=19;form.elements.vz.value=0;}
-  if(!moon&&!hasSun)form.elements.mode.value='cartesian';
+  form.elements.mode.value=!moon&&!hasSun?'cartesian':'orbital';
+  $('orbit-advanced').open=form.elements.mode.value==='cartesian';
   updateReplacement();
 }
 $('parent-select').onchange=()=>{
   const planet=state.bodies.find(b=>b.id===$('parent-select').value);moonDefaults(planet);
   if(planet){const form=$('add-form');form.elements.x.value=form.elements.a.value;form.elements.vy.value=Math.sqrt(G*planet.mass/(Number(form.elements.a.value)/AU))*AU/86400;}
+  updateFriendlyOrbit();
 };
 document.querySelectorAll('[data-preset]').forEach(button=>button.onclick=()=>choosePreset(button.dataset.preset));
 for(const comet of window.ORBITA_COMETS || []){
@@ -963,6 +1194,7 @@ $('add-form').onsubmit=async e=>{
   catch(err){$('form-error').textContent=err.message;}finally{button.disabled=false;}
 };
 window.addEventListener('keydown',e=>{
+  if($('civilization-dialog').open||$('impact-study').open)return;
   if(viewMode==='galaxy'){if(['INPUT','SELECT','TEXTAREA','BUTTON'].includes(document.activeElement.tagName))return;if(e.code==='Space'){e.preventDefault();$('galaxy-pause').click();}if(e.key.toLowerCase()==='h')galaxyRenderer.overview();if(e.key==='+'||e.key==='=')galaxyRenderer.zoom(.8);if(e.key==='-')galaxyRenderer.zoom(1.25);return;}
   if(e.key==='Escape'&&$('lab-dialog').open){$('lab-dialog').close();return;}
   if(document.querySelector('dialog[open]') || ['INPUT','SELECT','TEXTAREA','BUTTON'].includes(document.activeElement.tagName))return;

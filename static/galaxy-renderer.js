@@ -149,7 +149,7 @@
    // An overview must not keep chasing a star around the galactic center.
    if(factor>1&&c.targetDistance>=2500&&c.anchor){this.releaseFocus();c.target=[0,0,0];}
   }
-  orbit(dx,dy){this.camera.yaw+=dx*.005;this.camera.pitch=clamp(this.camera.pitch+dy*.005,-1.56,1.56);}
+  orbit(dx,dy){this.camera.yaw+=dx*.005;this.camera.pitch+=dy*.005;}
   pan(dx,dy,width,height){
    const c=this.camera,yaw=c.yaw+c.frameRotation,scale=c.distance/(Math.min(width,height)*1.16),right=[Math.cos(yaw),-Math.sin(yaw),0],up=[-Math.sin(c.pitch)*Math.sin(yaw),-Math.sin(c.pitch)*Math.cos(yaw),Math.cos(c.pitch)];
    const displacement=right.map((n,k)=>-dx*scale*n+dy*scale*up[k]);
@@ -263,7 +263,7 @@
    }
    g.globalAlpha=1;
   }
-  draw(g,width,height,{days=0,now=0,labels=true,orbits=false}={}){
+  draw(g,width,height,{days=0,now=0,labels=true,orbits=false,infrastructure=null,territories=[],missions=[]}={}){
    if(width<=0||height<=0||!Number.isFinite(days))return null;
    const c=this.camera,dt=this.lastNow==null?1/60:clamp((now-this.lastNow)/1000,1/240,.1),blend=1-Math.exp(-dt*10);this.lastNow=now;this.lastDays=days;
    if(c.anchor&&this.get(c.anchor)){
@@ -298,6 +298,27 @@
    }
    if(orbits&&c.distance>1500){for(const r of [4000,8200,12000,16000])this.line(g,Array.from({length:129},(_,i)=>[r*Math.cos(i*TAU/128),r*Math.sin(i*TAU/128),0]),width,height,'#9bb1da24',true);}
    const structuralAlpha=clamp((c.distance-900)/2600,0,1),visible=[];
+   // Territory boundaries are a strategic overlay, not shadows on celestial bodies.
+   if(c.distance>6000)for(const sector of territories){
+    const index=Number(sector.id.split('-')[1]),a=index*TAU/12,b=a+TAU/12-.025;
+    const points=[];
+    for(let j=0;j<=18;j++){const angle=a+(b-a)*j/18;points.push([14500*Math.cos(angle),14500*Math.sin(angle),0]);}
+    for(let j=18;j>=0;j--){const angle=a+(b-a)*j/18;points.push([4500*Math.cos(angle),4500*Math.sin(angle),0]);}
+    const projected=points.map(p=>this.project(p,width,height));if(projected.some(p=>!p))continue;
+    g.save();g.fillStyle=sector.progress===1?'#71e8bb24':'#ffc66e18';g.strokeStyle=sector.progress===1?'#87f3c4aa':'#ffd38caa';g.lineWidth=1.5;
+    g.beginPath();projected.forEach((p,i)=>i?g.lineTo(p.x,p.y):g.moveTo(p.x,p.y));g.closePath();g.fill();g.stroke();
+    const label=this.project([10000*Math.cos((a+b)/2),10000*Math.sin((a+b)/2),0],width,height);
+    if(label){g.fillStyle=sector.progress===1?'#b7ffdd':'#ffe0a1';g.font='11px sans-serif';g.fillText((window.OrbitaInterstellar?.SECTORS[index]?.name||'Setor')+' '+Math.round(sector.progress*100)+'%',label.x,label.y);}
+    // Industrial nodes appear as the sector is integrated.
+    for(let j=0;j<Math.ceil(sector.progress*20);j++){const angle=a+.04+(b-a-.08)*(j%5)/4,r=6000+Math.floor(j/5)*2100,p=this.project([r*Math.cos(angle),r*Math.sin(angle),0],width,height);if(p){g.fillStyle='#b2ffe5';g.fillRect(p.x-1.5,p.y-1.5,3,3);}}
+    g.restore();
+   }
+   for(const mission of missions){
+    const origin=this.get(mission.origin),target=this.get(mission.target);if(!origin||!target)continue;
+    const a=this.position(origin,days),b=this.position(target,days);
+    this.line(g,[a,b],width,height,mission.status==='outpost'?'#86edc56a':'#ffd38c8a');
+    const p=this.project(b,width,height);if(p&&c.distance<6000){g.save();g.strokeStyle=mission.status==='outpost'?'#91ffd3':'#ffd38c';g.lineWidth=1.5;g.beginPath();g.arc(p.x,p.y,13,0,TAU);g.stroke();g.restore();}
+   }
    this.drawStellarGlow(g,width,height,days,structuralAlpha);
    const selectedStar=this.get(this.selected);
    const source=structuralAlpha>0?this.objects:selectedStar&&!selectedStar.catalog?[...this.catalog,selectedStar]:this.catalog;
@@ -318,6 +339,7 @@
     }
     g.beginPath();g.arc(p.x,p.y,r,0,TAU);g.fill();
     }
+    if(prominent&&(c.distance<2500||star.id===this.selected))infrastructure?.(star,p,r);
     // The catalogue occupies a small real neighborhood; don't select unresolved copies at galactic scale.
     if(prominent&&(c.distance<2500||star.id==='sun'||star.id===this.selected)||!prominent&&structuralAlpha>.5)hits.push({id:star.id,x:p.x,y:p.y,r:Math.max(7,r+3),priority:prominent?1:0,depth:p.depth});
    }
@@ -326,7 +348,8 @@
    const blackHole=this.drawBlackHole(g,width,height,days,labels);if(blackHole)hits.push({...blackHole,priority:3});
    const markers=[],reserved=blackHole&&width>=760?[{x:blackHole.x-blackHole.r*2.1,y:blackHole.y-blackHole.r*1.2,w:blackHole.r*4.2,h:blackHole.r*2.4}]:[];
    // Callouts separate nearby catalogue hosts without moving their real positions.
-   const explorers=visible.filter(s=>s.star.explorable&&labels).sort((a,b)=>(b.star.id==='sun')-(a.star.id==='sun')||a.star.name.localeCompare(b.star.name));
+   const labelLimit=width<760?Math.max(2,Math.min(12,2*Math.floor((height-260)/27))):24;
+   const explorers=visible.filter(s=>s.star.explorable&&labels).sort((a,b)=>(b.star.id===this.selected)-(a.star.id===this.selected)||(b.star.id==='sun')-(a.star.id==='sun')||Math.hypot(a.p.x-width*.58,a.p.y-height*.5)-Math.hypot(b.p.x-width*.58,b.p.y-height*.5)).slice(0,labelLimit);
    g.font='11px system-ui';
    for(const {star,p} of explorers){
     g.strokeStyle='#9de4ce';g.lineWidth=1.5;g.beginPath();g.arc(p.x,p.y,8,0,TAU);g.stroke();
@@ -373,10 +396,14 @@ window.OrbitaExoplanets={
   const spectral=entry?.spectral_type||entry?.spectral_class||(body.name==='Sol'?'G2V':'Não catalogada');
   const colors={O:'#a6c8ff',B:'#bfd8ff',A:'#e5edff',F:'#fff0ce',G:'#ffdf9d',K:'#ffc18b',M:'#f49c82'};
   const size=body.radius/695700;
-  const family=size>10?'Gigante':size>2?'Subgigante':spectral.startsWith('M')?'Anã vermelha':'Sequência principal';
+  const family=entry?.id==='aavso-v1400-centauri'?'Pré-sequência principal':size>10?'Gigante':size>2?'Subgigante':spectral.startsWith('M')?'Anã vermelha':'Sequência principal';
   return {spectral,label:spectral==='Não catalogada'?spectral:family+' · '+spectral,color:colors[spectral[0]]||body.color};
  },
- get(id){return window.ORBITA_STAR_CATALOG.planetary_systems?.find(s=>s.star_id===id);},
+ get(id){
+  const source=window.ORBITA_STAR_CATALOG.planetary_systems;
+  if(this.systemSource!==source){this.systemSource=source;this.systemIndex=new Map((source||[]).map(s=>[s.star_id,s]));}
+  return this.systemIndex.get(id);
+ },
  create(id,epoch){
   const system=this.get(id);if(!system)throw new Error('Sistema não disponível.');
   const EARTH=3.0034896e-6,G=.0002959122082855911,AU=149597870.7;

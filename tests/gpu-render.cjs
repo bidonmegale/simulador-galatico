@@ -70,9 +70,9 @@ for(const [name,material,yaw,pitch] of [['Terra','rock',.35,.75],['Terra','water
  renderer.impactVisuals.set('gpu-impact',{born:1000,point:normal,power:1,scale:.045,duration:20000,gravity:9.81,event:{survivor:body.id,time:0,energy_j:1e25}});
  capture('impacto-'+material,body,{yaw,pitch,light:R.surfaceToWorld(body,normal,0),zoom:4,center:[.68,.08]});
  frames.push({name:'referencia-'+material,size:frameResolution,surface:bodyTexture(body),uniforms:recorded.map(u=>u.name==='uBlastPower'?{...u,value:0}:u)});
- if(material==='rock')for(const age of [.4,2,5,10]){
+ for(const age of [.4,2,5,10,17]){
   const now=1000+550+age*(20000-550)/19;
-  capture('pluma-'+age,body,{yaw,pitch,now,zoom:3,center:[.60,.08]});
+  capture((material==='rock'?'pluma-':'pluma-'+material+'-')+age,body,{yaw,pitch,now,zoom:3,center:[.60,.08]});
   // Freeze weather so the sequence shows the blast, not ordinary wind.
   frames.at(-1).uniforms=frames.at(-1).uniforms.map(u=>u.name==='uWeatherTime'?{...u,value:0}:u);
  }
@@ -133,10 +133,77 @@ for(const name of ['Terra','Marte','Lua']){
  assert.equal(body.environment.water_liters,reservoir);assert.equal(env.window.OrbitaLab.analyse(body,engine.state).coverage,1);
  capture('oceano-apos-impacto-'+name,body,{comparison:true,time:engine.state.time,light:null});
 }
+const j1407=env.window.OrbitaExoplanets.create('aavso-v1400-centauri','2026-11-03T00:00:00Z').bodies[1];
+for(const [name,light] of [['J1407b',[.52,.72,.46]],['J1407b-oposto',[-.52,-.72,-.46]],['J1407b-sem-estrela',null]])capture(name,j1407,{comparison:true,light,yaw:0,pitch:Math.PI/2+25*Math.PI/180});
+capture('J1407b-inclinado',j1407,{comparison:true,yaw:.35,pitch:1.1});
+const fractureEarth=JSON.parse(JSON.stringify(env.window.ORBITA_INITIAL.bodies.find(b=>b.name==='Terra')));
+const fractureView=R.viewMatrix(.35,.75),sideNormal=fractureView.slice(0,3).map((v,k)=>v*.92+fractureView[6+k]*Math.sqrt(1-.92*.92));
+fractureEarth.environment.craters=[];
+capture('fratura-intacta',fractureEarth,{comparison:true});
+fractureEarth.environment.craters=[{time:0,diameter_km:0,energy_j:1e30,normal:sideNormal,fracture_radius:.65}];
+capture('fratura-lateral',fractureEarth,{comparison:true});
+capture('fratura-luz-invertida',fractureEarth,{comparison:true,light:[-.52,-.72,-.46]});
+capture('fratura-sem-estrela',fractureEarth,{comparison:true,light:null});
+fractureEarth.environment.craters[0].normal=fractureView.slice(6,9);
+capture('fratura-frontal',fractureEarth,{comparison:true});
+fractureEarth.environment.craters[0].normal=fractureView.slice(6,9).map(v=>-v);
+capture('fratura-posterior',fractureEarth,{comparison:true});
+fractureEarth.environment.craters=[sideNormal,fractureView.slice(6,9),fractureView.slice(0,3).map(v=>-v)].map(normal=>({time:0,diameter_km:0,energy_j:1e30,normal,fracture_radius:.85}));
+capture('fratura-multipla',fractureEarth,{comparison:true});
+const scarMoon=JSON.parse(JSON.stringify(env.window.ORBITA_INITIAL.bodies.find(b=>b.name==='Lua')));
+scarMoon.environment.craters=fractureEarth.environment.craters;
+for(const [name,light] of [['fratura-mineral',[1,0,0]],['fratura-mineral-oposta',[-1,0,0]],['fratura-mineral-sem-sol',null]])capture(name,scarMoon,{comparison:true,light});
+const collisionScene=new env.window.OrbitaLocalSimulation(),impactEarth=collisionScene.state.bodies.find(b=>b.name==='Terra'),impactMoon=collisionScene.state.bodies.find(b=>b.name==='Lua');
+collisionScene.request('collision-launch',{source:impactMoon.id,target:impactEarth.id,speed:12,angle:25});collisionScene.advance(.05);
+const impactGlobe=JSON.parse(JSON.stringify(impactEarth));delete impactGlobe.impact_disk;
+capture('fratura-lua-terra',impactGlobe,{comparison:true,time:collisionScene.state.time,yaw:-25*Math.PI/360,pitch:.5});
+const fragment={id:'fragment-preview',name:'Fragmento de acreção',kind:'moon',radius:700,mass:1e-10,color:'#c7b8a1'};
+capture('fragmento-quente',fragment,{comparison:true,fragmentHeat:1,light:null});
+capture('fragmento-frio',fragment,{comparison:true,fragmentHeat:0,light:null});
+renderer.impactVisuals.clear();renderer.knownImpacts.clear();
+renderer.observeImpacts(collisionScene.state);
+for(const [name,now] of [['contato-0',1000],['contato-1',2500],['contato-2',7000],['contato-recuperado',23000]])
+ capture(name,impactGlobe,{time:collisionScene.state.time,now,yaw:-25*Math.PI/360,pitch:.5,giantVapor:false});
+// Isolate geometry above, then exercise the emitted volume, its lifetime and lighting.
+for(const [name,extra] of [['vapor-ativo',{}],['vapor-referencia',{giantVapor:false}],['vapor-invertido',{light:[-.52,-.72,-.46]}],['vapor-sem-estrela',{light:null}],['vapor-extinto',{now:25000}],['vapor-extinto-base',{now:25000,giantVapor:false}]])
+ capture(name,impactGlobe,{time:collisionScene.state.time,now:6500,yaw:.72,pitch:.28,...extra});
+// Hold shape and weather fixed to isolate moving melt on an intact surface.
+const flowMoon=JSON.parse(JSON.stringify(scarMoon)),flowNormal=R.viewMatrix(.35,.75).slice(6,9);
+flowMoon.environment.craters=[{time:0,diameter_km:0,energy_j:1e30,normal:flowNormal,fracture_radius:.65}];
+renderer.impactVisuals.clear();
+renderer.impactVisuals.set('molten-flow',{giant:true,born:0,duration:19000,point:R.worldToSurface(flowMoon,flowNormal,0),power:1,scale:.04,contactScale:.25,event:{survivor:flowMoon.id,time:0}});
+for(const [name,age] of [['1',1],['4',4],['repetido',4],['final',14],['base',14]]){
+ capture('contato-fluxo-'+name,flowMoon,{now:age*1000,giantVapor:false});
+ frames.at(-1).uniforms=recorded.map(u=>u.name==='uImpactShape'?{...u,value:[1,0,0,0]}:u.name==='uWeatherTime'?{...u,value:0}:u.name==='uGiantImpact'&&name==='base'?{...u,value:2}:u);
+}
+renderer.impactVisuals.clear();
+const contactOnly=process.env.ORBITA_CONTACT_ONLY==='1';
+// Same physical remnant and fixed projection: isolate heating, crust and radius.
+const magmaGlobe=JSON.parse(JSON.stringify(impactGlobe));
+renderer.observeImpacts(collisionScene.state,true);renderer.knownImpacts.clear();renderer.observeImpacts(collisionScene.state);
+for(const age of [0,2,5,10]){
+ capture('magma-'+age,magmaGlobe,{now:1000+age*1000,giantVapor:false,yaw:.72,pitch:.28});
+ frames.at(-1).size=512;
+ frames.at(-1).uniforms=recorded.map(u=>u.name==='uImpactShape'?{...u,value:[1,0,0,0]}:u.name==='uWeatherTime'?{...u,value:0}:u);
+}
+for(const [name,temperature,light] of [['quente',2788,null],['oposto',2788,[-.52,-.72,-.46]],['crosta',1700,null],['frio',1000,null]]){
+ magmaGlobe.environment.temperature_k=temperature;
+ capture('magma-'+name,magmaGlobe,{now:11000,giantVapor:false,yaw:.72,pitch:.28,light});
+ frames.at(-1).size=512;
+ frames.at(-1).uniforms=recorded.map(u=>u.name==='uImpactShape'?{...u,value:[1,0,0,0]}:u.name==='uWeatherTime'?{...u,value:0}:u);
+}
+const magmaOnly=process.env.ORBITA_MAGMA_ONLY==='1';
+const fragmentOnly=process.env.ORBITA_FRAGMENT_ONLY==='1';
+const fractureOnly=process.env.ORBITA_FRACTURE_ONLY==='1';
+const j1407Only=process.env.ORBITA_J1407_ONLY==='1';
+const impactOnly=process.env.ORBITA_IMPACT_ONLY==='1';
 const directory=path.resolve(process.argv[3]||'/tmp/orbita-gpu');
 if(process.argv[2]==='prepare'){
  fs.mkdirSync(directory,{recursive:true});
- fs.writeFileSync(path.join(directory,'input.json'),JSON.stringify({vertex:R.vertexShader,fragment:R.fragmentShader,earth:earthTexture,surfaces:surfaceImages,frames}));
+ // Optional smaller framebuffer for software GLES on constrained machines.
+ const sizeLimit=Number(process.env.ORBITA_GPU_SIZE);
+ if(sizeLimit>=256)for(const frame of frames)frame.size=Math.min(frame.size,sizeLimit);
+ fs.writeFileSync(path.join(directory,'input.json'),JSON.stringify({vertex:R.vertexShader,fragment:R.fragmentShader,earth:earthTexture,surfaces:surfaceImages,frames:magmaOnly?frames.filter(f=>/^magma-/.test(f.name)):contactOnly?frames.filter(f=>/^(contato-|vapor-)/.test(f.name)):fragmentOnly?frames.filter(f=>/^fragmento-/.test(f.name)):fractureOnly?frames.filter(f=>/^fratura-/.test(f.name)):j1407Only?frames.filter(f=>/^J1407b/.test(f.name)||['Saturno','Saturno-Sol-oposto','Urano','Urano-Sol-oposto'].includes(f.name)):impactOnly?frames.filter(f=>/^(impacto-|referencia-|pluma-)/.test(f.name)):frames}));
 }else{
  assert.equal(process.argv[2],'check','Use bash tests/gpu-render.sh [output-directory].');
  const output=JSON.parse(fs.readFileSync(path.join(directory,'output.json'),'utf8'));
@@ -147,6 +214,96 @@ if(process.argv[2]==='prepare'){
   const pixels=Buffer.from(frame.pixels,'base64');let visible=0;for(let i=3;i<pixels.length;i+=4)if(pixels[i]>100)visible++;
   assert(visible>frame.size**2*.03,frame.name+' empty render');images.set(frame.name,{pixels,size:frame.size});
   fs.writeFileSync(path.join(destination,frame.name+'.png'),pngImage(frame.size,frame.size,pixels));
+ }
+ if(magmaOnly){
+  const hotPixels=image=>{let n=0;for(let i=0;i<image.pixels.length;i+=4)if(image.pixels[i+3]>240&&image.pixels[i]>180&&image.pixels[i]-image.pixels[i+1]>40)n++;return n;};
+  const heating=[0,2,5,10].map(t=>hotPixels(images.get('magma-'+t)));
+  assert(heating[3]>heating[0]+2000,'Heat must spread from contact over the globe');
+  assert(heating[1]<heating[2]&&heating[2]<heating[3],'Incandescence must grow gradually');
+  assert(hotPixels(images.get('magma-quente'))>hotPixels(images.get('magma-crosta'))+1000);
+  assert(hotPixels(images.get('magma-crosta'))>hotPixels(images.get('magma-frio'))+1000);
+  const hot=images.get('magma-quente'),opposite=images.get('magma-oposto');
+  for(const name of ['magma-0','magma-2','magma-5','magma-10','magma-crosta','magma-frio']){
+   const im=images.get(name);for(let i=3;i<im.pixels.length;i+=4)assert.equal(im.pixels[i],hot.pixels[i],'Heating and cooling must preserve the entire silhouette');
+  }
+  // Ignore atmospheric rim; the material itself cannot depend on a star.
+  for(let y=230;y<282;y++)for(let x=230;x<282;x++){
+   const i=(y*512+x)*4;for(let k=0;k<3;k++)assert(Math.abs(hot.pixels[i+k]-opposite.pixels[i+k])<=1);
+  }
+  console.log('Magma GPU OK: gradual spread, cooling crust, unchanged silhouette and fully illuminated material.',heating);process.exit(0);
+ }
+ if(contactOnly){
+  const counts=['contato-0','contato-1','contato-2'].map(name=>{
+   const image=images.get(name);let n=0;for(let i=3;i<image.pixels.length;i+=4)if(image.pixels[i]>240)n++;return n;
+  });
+  const initial=images.get('contato-0'),settled=images.get('contato-recuperado');
+  const alpha=image=>Buffer.from(Array.from({length:image.pixels.length/4},(_,i)=>image.pixels[i*4+3]));
+  assert(!alpha(images.get('contato-1')).equals(alpha(initial)),'Contact must temporarily deform the globe');
+  assert(alpha(settled).equals(alpha(initial)),'The globe must fully recover its circular silhouette');
+  for(const name of ['contato-0','contato-1','contato-2','contato-recuperado']){
+   const im=images.get(name);for(let y=0;y<im.size;y++){
+    let first=-1,last=-1;for(let x=0;x<im.size;x++)if(im.pixels[(y*im.size+x)*4+3]>240){if(first<0)first=x;last=x;}
+    for(let x=first;x>=0&&x<=last;x++)assert(im.pixels[(y*im.size+x)*4+3]>240,'The surviving globe cannot have a hole or a missing wedge');
+   }
+  }
+  const flow=images.get('contato-fluxo-4'),early=images.get('contato-fluxo-1');
+  let moving=0;for(let i=0;i<flow.pixels.length;i+=4)if(flow.pixels[i+3]>240&&Math.abs(flow.pixels[i]-early.pixels[i])>12)moving++;
+  assert(moving>500,'Molten material must visibly flow with fixed globe geometry');
+  assert(flow.pixels.equals(images.get('contato-fluxo-repetido').pixels),'Paused material must remain deterministic');
+  assert(images.get('contato-fluxo-final').pixels.equals(images.get('contato-fluxo-base').pixels),'Flow must settle exactly into the persistent surface');
+  console.log('Molten flow GPU OK: changing channels, deterministic pause and exact final material.',moving);
+  const vapor=images.get('vapor-ativo'),reference=images.get('vapor-referencia');
+  let outside=0;for(let i=0;i<vapor.pixels.length;i+=4){
+   if(reference.pixels[i+3]<10&&vapor.pixels[i+3]>30)outside++;
+   if(reference.pixels[i+3]<10)for(const name of ['vapor-invertido','vapor-sem-estrela'])assert.deepEqual(vapor.pixels.subarray(i,i+4),images.get(name).pixels.subarray(i,i+4),'Vapor emission cannot depend on stellar lighting');
+  }
+  assert(outside>vapor.size*vapor.size*.003,'Planetary vapor must occupy visible volume beyond the surface');
+  assert.deepEqual(images.get('vapor-extinto').pixels,images.get('vapor-extinto-base').pixels,'Vapor must fully dissolve');
+  console.log('Giant vapor GPU OK: visible off-surface emission, lighting invariance and finite lifetime.',outside);
+  console.log('Giant contact GPU OK: smooth deformation, no holes and complete silhouette recovery.',counts);process.exit(0);
+ }
+ if(fragmentOnly){
+  const hot=images.get('fragmento-quente'),cold=images.get('fragmento-frio');
+  let changed=0;for(let i=0;i<hot.pixels.length;i+=4)if(hot.pixels[i+3]>240&&Math.abs(hot.pixels[i]-cold.pixels[i])>10)changed++;
+  assert(changed>hot.size*hot.size*.02,'Molten veins must visibly change the terrain');
+  console.log('Fragment GPU OK: textured hot/cold surfaces, actual GLSL rendered.');process.exit(0);
+ }
+ if(fractureOnly){
+  const original=images.get('fratura-intacta'),cut=images.get('fratura-lateral');
+  let changed=0;
+  for(const name of ['fratura-lateral','fratura-frontal','fratura-posterior','fratura-multipla']){
+   const im=images.get(name);for(let i=3;i<im.pixels.length;i+=4)assert.equal(im.pixels[i],original.pixels[i],'Saved impacts must preserve the entire circular silhouette');
+  }
+  for(let i=0;i<cut.pixels.length;i+=4)if(cut.pixels[i+3]>240&&Math.abs(cut.pixels[i]-original.pixels[i])>10)changed++;
+  assert(changed>500,'Impact melt must remain visible on the complete surface');
+  assert(images.get('fratura-posterior').pixels.equals(original.pixels),'Far-side scars must not shine through the globe');
+  for(const name of ['fratura-mineral-oposta','fratura-mineral-sem-sol'])assert(images.get('fratura-mineral').pixels.equals(images.get(name).pixels),'Impact minerals must remain fully lit');
+  console.log(`Impact recovery GLSL OK: complete saved silhouettes, ${changed} scar pixels, multiple impacts, far-side occlusion and lighting invariance.`);process.exit(0);
+ }
+ if(j1407Only){
+  const face=images.get('J1407b');
+  assert.deepEqual(face.pixels,images.get('J1407b-oposto').pixels,'Ring system must not acquire a night side');
+  assert.deepEqual(face.pixels,images.get('J1407b-sem-estrela').pixels,'Ring system stays illuminated without a star');
+  for(const name of ['Saturno','Urano'])assert.deepEqual(images.get(name).pixels,images.get(name+'-Sol-oposto').pixels);
+  const y=Math.floor(face.size/2);let bands=0,inside=false;
+  for(let x=Math.ceil(face.size/2+1.35/6.1*face.size/2);x<face.size;x++){
+   const on=face.pixels[(y*face.size+x)*4+3]>45;if(on&&!inside)bands++;inside=on;
+  }
+  assert.equal(bands,30,'Thirty separate annuli must be resolved in actual pixels');
+  assert.notDeepEqual(face.pixels,images.get('J1407b-inclinado').pixels);
+  console.log('J1407b GLSL OK: 30 resolved rings, tilted geometry, no shadows with reversed/absent star; Saturn and Uranus unchanged by illumination.');process.exit(0);
+ }
+ if(impactOnly){
+  for(const material of ['rock','water','gas','vacuum']){
+   const a=images.get('impacto-'+material),b=images.get('referencia-'+material);
+   assert.notDeepEqual(a.pixels,b.pixels,material+' must change rendered pixels');
+   const prefix=material==='rock'?'pluma-':'pluma-'+material+'-';
+   for(const [earlier,later] of [[.4,2],[2,5],[5,10],[10,17]]){
+    assert.notDeepEqual(images.get(prefix+earlier).pixels,images.get(prefix+later).pixels,material+' must evolve through every stage');
+   }
+  }
+  console.log(`Impact GLSL OK: ${output.frames.length} real renders, four materials, five stages, finite volumes and changing pixels.`);
+  process.exit(0);
  }
  // Stellar activity changes real pixels, while reduced motion freezes it.
  assert.deepEqual(images.get('Sol-reduzido-0').pixels,images.get('Sol-reduzido-12').pixels);

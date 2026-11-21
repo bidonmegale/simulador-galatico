@@ -152,3 +152,81 @@ console.log('Weather and close exploration OK: independent animation, comparison
  earth.environment.temperature_k=288.15;earth.environment.dry_pressure_bar=0;
  console.log('Earth flood OK: original continents, progressive inundation, full ocean, water impacts and phase changes.');
 }
+
+// Back fragments must be copied before drawing the host into the shared canvas.
+{
+ const order=[],originalDebris=renderer.drawDebris;
+ renderer.drawDebris=function(ctx,b,x,y,r,o,front){
+  if(b.id!=='host')return;
+  if(!front)this.draw(ctx,{id:'fragment',name:'Fragmento',kind:'moon',color:'#c7b8a1'},0,0,15,{comparison:true,fragmentHeat:.8});
+  order.push(front?'front':'back');
+ };
+ calls.length=0;
+ renderer.draw({drawImage(){order.push('copy');}},{id:'host',name:'Terra',kind:'planet',color:'#ffffff'},0,0,80,{comparison:true});
+ renderer.drawDebris=originalDebris;
+ assert.deepEqual(order,['copy','back','copy','front']);
+ const heat=calls.filter(c=>c[0]==='uniform1f'&&c[1]==='uFragmentHeat').map(c=>c[2]);
+ assert.deepEqual(heat,[.8,0],'Fragment heat must not leak into parent');
+ console.log('Fragment GPU composition OK: back/host/front order and isolated molten material.');
+}
+
+{
+ const body={id:'giant-target',name:'Terra',kind:'planet',radius:6371,mass:3e-6,color:'#6598c4'};
+ const event={id:'giant-event',survivor:body.id,removed:'moon',normal:[1,0,0],time:0,energy_j:1e30,impactor_radius_km:1737,ejected_mass_solar:1e-8};
+ const effect={event,born:1000,point:[1,0,0],...R.impactEnvelope(body,event)};
+ assert(effect.giant);assert.equal(R.impactAge(effect,1000),0,'Giant impact has no replayed approach');
+ assert(Math.abs(effect.contactScale-1737/6371)<1e-12,'Contact flash follows projectile radius');
+ renderer.impactVisuals.set(event.id,effect);
+ assert.equal(renderer.impactView(body,1100),null,'No meteor close-up on giant collision');
+ calls.length=0;renderer.draw(target,body,0,0,80,{now:1100,time:0});
+ assert(calls.some(c=>c[0]==='uniform1f'&&c[1]==='uBlastPower'&&c[2]>0),'Excavation and shock remain animated');
+ assert(calls.some(c=>c[0]==='uniform1f'&&c[1]==='uGiantImpact'&&c[2]===1),'Giant collisions use their own volume model');
+ assert(calls.some(c=>c[0]==='uniform1f'&&c[1]==='uBlastScale'&&Math.abs(c[2]-1737/6371)<1e-12));
+ assert(calls.some(c=>c[0]==='uniform1f'&&c[1]==='uGiantVapor'&&c[2]===1));
+ renderer.reducedMotion=true;calls.length=0;renderer.draw(target,body,0,0,80,{now:1100,time:0});
+ assert(calls.some(c=>c[0]==='uniform1f'&&c[1]==='uGiantVapor'&&c[2]===0),'Reduced motion omits transient planetary vapor');renderer.reducedMotion=false;
+ const meteor=R.impactEnvelope(body,{energy_j:1e22,impactor_radius_km:2});
+ assert.equal(meteor.giant,false);assert(R.impactAge({...meteor,born:1000},1000)<0,'Small meteors retain their cinematic approach');
+ assert(R.impactEnvelope(body,{impactor_radius_km:1000}).giant,'Large historical events without ejecta metadata are recognized');
+ renderer.impactVisuals.delete(event.id);
+ console.log('Giant collision OK: radius-scaled contact, separate planetary vapor, reduced motion, no meteor replay/close-up and small meteor behavior preserved.');
+}
+
+// Giant impacts relax to a sphere; historical crater metadata cannot cut it open.
+const giantShape={giant:true,contactScale:.27,scale:.2,power:1,point:[1,0,0],born:0,duration:28000,event:{survivor:earthVisual.id,time:0}};
+assert.equal(R.impactStrain(giantShape,0),0);
+assert(R.impactStrain(giantShape,1)>0);
+assert(R.impactStrain(giantShape,3)<0,'A weaker rebound follows the compression');
+for(let age=0;age<=19;age+=.1){
+ const strain=R.impactStrain(giantShape,age);
+ assert(Number.isFinite(strain)&&Math.abs(strain)<.13);
+ const axial=1-strain,radial=1/Math.sqrt(axial);
+ assert(Math.abs(axial*radial*radial-1)<1e-12,'Shape relaxation preserves the surviving volume');
+ assert.equal(R.impactStrain(giantShape,age,true),0,'Reduced motion keeps a spherical globe');
+}
+for(const age of [14,19,100])assert.equal(R.impactStrain(giantShape,age),0);
+assert.equal(R.impactStrain({...giantShape,giant:false},1),0);
+renderer.impactVisuals.clear();renderer.impactVisuals.set('relaxation',giantShape);
+earthVisual.environment.craters=[{time:0,diameter_km:0,energy_j:1e30,normal:[1,0,0],fracture_radius:.85}];
+function shapeAt(options){calls.length=0;renderer.draw(target,earthVisual,0,0,80,{time:0,...options});return Array.from(calls.find(c=>c[1]==='uImpactShape')[2]);}
+const deformed=shapeAt({now:2000});assert(deformed[3]>0);
+assert.deepEqual(shapeAt({now:2000}),deformed,'A frozen presentation clock preserves the shape');
+assert.equal(shapeAt({now:23000})[3],0);
+assert.equal(shapeAt({now:29000})[3],0,'Expiry must not reopen saved scars');
+assert.equal(shapeAt({now:2000,comparison:true})[3],0);
+renderer.observeImpacts({bodies:[earthVisual],events:[]},true);
+assert.equal(shapeAt({now:2000})[3],0,'Loading an old fractured world restores a complete globe');
+console.log('Impact relaxation OK: bounded compression/rebound, volume preservation, pause, reduced motion, comparison, expiry and legacy scars.');
+
+const gentle=R.impactEnvelope(earthVisual,{energy_j:1e26,impactor_radius_km:1700});
+const violent=R.impactEnvelope(earthVisual,{energy_j:1e31,impactor_radius_km:1700});
+assert(violent.strength>gentle.strength,'Contact energy controls the deformation');
+const dense=R.impactEnvelope({...earthVisual,mass:earthVisual.mass*4},{energy_j:1e31,impactor_radius_km:1700});
+assert(dense.relaxation<violent.relaxation,'Stronger gravity shortens the recovery time');
+let switches=0,lastSign=1;
+for(let age=.05;age<14;age+=.05){const sign=Math.sign(R.impactStrain(giantShape,age));if(sign&&sign!==lastSign){switches++;lastSign=sign;}}
+assert.equal(switches,1,'A single weak rebound replaces repeated elastic oscillation');
+renderer.impactVisuals.set('gentle-motion',giantShape);renderer.reducedMotion=true;
+shapeAt({now:2000});assert(calls.some(c=>c[1]==='uGiantImpact'&&c[2]===2),'Reduced motion disables advection without replaying the meteor plume');
+renderer.reducedMotion=false;
+console.log('Fluid recovery OK: energy sensitivity, gravity timing, single rebound and reduced-motion material state.');
