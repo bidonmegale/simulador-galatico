@@ -53,7 +53,7 @@ window.createOrbitaGenesis=function({getState,api,renderer}){
  function rate(snapshot){
   if(!shot)return null;
   if(shot.evolving||shot.finished)return 0;
-  if(!shot.event)return shot.rate;
+  if(!shot.event||shot.event.second_survivor)return shot.rate;
   const period=shot.disk[0]?.period||.15;
   return Math.min(snapshot.speed,period*(.004+.025*ease(shot.contactSeconds/12)));
  }
@@ -64,18 +64,21 @@ window.createOrbitaGenesis=function({getState,api,renderer}){
   const dt=s.last?clamp((now-s.last)/1000,0,.5):0;s.last=now;
   if(!state.paused){s.seconds+=dt;if(s.event)s.contactSeconds+=dt;}
   if(!s.event){
-   const event=state.events.find(e=>e.survivor===s.target&&e.removed===s.source&&e.time>=s.born);
+   const event=state.events.find(e=>e.survivor===s.target&&(e.removed===s.source||e.second_survivor===s.source)&&e.time>=s.born);
    if(event){s.event=event;s.disk=(body.impact_disk||[]).filter(p=>Math.abs(p.born-event.time)<1e-6).map(p=>({...p}));s.effect=renderer.activeImpacts(body.id).find(e=>e.event.id===event.id);s.orbitTime=state.time;}
   }
   if(s.evolving){
    if(!state.paused)s.blend=Math.min(1,s.blend+dt/.7);
    s.displayTime=s.fromTime+(s.toTime-s.fromTime)*ease(s.blend);
-   const end=Math.max(...s.disk.filter(p=>p.group).map(p=>p.born+p.condense));
-   if(s.displayTime>=end){s.evolving=false;s.finished=true;s.finale=0;s.displayTime=state.time;}
+   const lunar=s.disk.some(p=>p.lunar);
+   const moon=lunar&&state.bodies.find(b=>b.impact_origin?.batch===s.disk[0]?.batch);
+   const end=moon?moon.impact_origin.formed:Math.max(...s.disk.filter(p=>p.group).map(p=>p.born+p.condense));
+   if(s.displayTime>=end&&(!lunar||moon)){s.evolving=false;s.finished=true;s.finale=0;s.displayTime=state.time;}
    else if(!state.paused&&!s.pending&&s.blend>=1){
     s.pending=true;s.fromTime=s.displayTime;
-    api('time-jump',{years:Math.max(1,Math.min(100,(end-state.time)/365.25,Math.max(1,(end-s.event.time)/365.25/60)))})
-     .then(()=>{s.toTime=getState().time;s.blend=0;})
+    const elapsed=state.time-s.event.time;
+    const jump=lunar&&elapsed<365.25?api('lab-step',{days:clamp(elapsed*.07,1,24)}):api('time-jump',{years:Math.max(1,Math.min(100,(end-state.time)/365.25,Math.max(1,(end-s.event.time)/365.25/60)))});
+    jump.then(()=>{s.toTime=getState().time;s.blend=0;})
      .catch(error=>{s.evolving=false;fail(error);}).finally(()=>s.pending=false);
    }
   }
@@ -84,21 +87,24 @@ window.createOrbitaGenesis=function({getState,api,renderer}){
   // While decades pass, angular motion is deliberately slowed so mergers can be read.
   if(!state.paused)s.orbitTime=(s.evolving||s.finished)?s.orbitTime+dt*(s.disk[0]?.period||1)*.035:time;
   const age=s.event?Math.max(0,time-s.event.time):0;
-  const progress=s.disk.length?clamp(age/Math.max(...s.disk.map(p=>p.condense)),0,1):0;
+  const lunarDisk=s.disk.some(p=>p.lunar);
+  const currentDisk=lunarDisk?(body.impact_disk||[]).filter(p=>p.batch===s.disk[0].batch):s.disk;
+  const initialSeeds=s.disk.filter(p=>p.group).length;
+  const progress=lunarDisk&&initialSeeds?clamp(1-currentDisk.filter(p=>p.group).length/initialSeeds,0,1):s.disk.length?clamp(age/Math.max(...s.disk.map(p=>p.condense)),0,1):0;
   if((s.evolving||s.finished)&&!state.paused)s.diskReveal=Math.min(1,(s.diskReveal||0)+dt/7);
   const camera=window.OrbitaGenesisCamera({width,height,diskReveal:s.diskReveal||0,seconds:s.seconds,contact:s.event?s.contactSeconds:null,progress,manual:s.manual,yaw:s.yaw,pitch:s.pitch,reduced:renderer.reducedMotion});
   s.progress=progress;let focusWeight=0;
   if(s.evolving&&!s.manual&&!renderer.reducedMotion){
    const first=ease((progress-.30)/.06)*(1-ease((progress-.45)/.05));
    const last=ease((progress-.76)/.06)*(1-ease((progress-.95)/.05));
-   const weight=Math.max(first,last),packet=s.disk.find(p=>p.group===(last>first?2:1));
+   const weight=Math.max(first,last),packet=currentDisk.find(p=>p.group===(lunarDisk?1:last>first?2:1));
    if(packet&&weight>0){
     focusWeight=weight;
     // Frame the actual growing moons, rather than forcing the parent into
     // every close-up. The minimum span prevents a zoom spike at coalescence.
     const m=R.viewMatrix(camera.yaw,camera.pitch),bounds=[[Infinity,-Infinity],[Infinity,-Infinity]];
-    for(const part of s.disk.filter(p=>p.group===packet.group)){
-     const structure=R.debrisStructure(part,s.disk,time);if(structure.radius<.001)continue;
+    for(const part of currentDisk.filter(p=>p.group===packet.group)){
+     const structure=R.debrisStructure(part,currentDisk,time);if(structure.radius<.001)continue;
      const position=R.debrisFlight({...part,mean:structure.mean,orbitTime:s.orbitTime},time);
      for(let k=0;k<2;k++){
       const q=position.reduce((sum,v,j)=>sum+v*m[k*3+j],0);
@@ -115,27 +121,29 @@ window.createOrbitaGenesis=function({getState,api,renderer}){
   }
   $('genesis').setAttribute('data-focus',String(focusWeight>.05));
   s.lastCamera=camera;
-  const options={time,orbitTime:s.orbitTime,yaw:camera.yaw,pitch:camera.pitch,now,cinematic:true,disk:s.disk,
-   projectile:s.projectile,thermalStart:s.thermalStart,contactNormal:s.event?.normal,contactSeconds:s.event?s.contactSeconds:undefined};
+  const options={time,orbitTime:s.orbitTime,yaw:camera.yaw,pitch:camera.pitch,now,cinematic:true,disk:currentDisk,
+   departing:s.event?.second_survivor,projectile:s.event?.second_survivor?null:s.projectile,thermalStart:s.thermalStart,contactNormal:s.event?.normal,contactSeconds:s.event?s.contactSeconds:undefined};
   if(s.effect){renderer.impactVisuals.set(s.event.id,s.effect);options.now=s.effect.born+s.contactSeconds*1000;}
   renderer.freezeRotation(body,s.spinTime,'genesis');
   renderer.drawGenesis(g,body,state.bodies,camera.x,camera.y,camera.radius,options);
-  const formed=s.disk.filter(p=>p.group&&time-p.born>=p.condense).reduce((set,p)=>set.add(p.group),new Set()).size;
+  const lunar=s.disk.some(p=>p.lunar),goal=lunar?1:2;
+  const formed=lunar?Number(state.bodies.some(b=>b.impact_origin?.batch===s.disk[0]?.batch)):s.disk.filter(p=>p.group&&time-p.born>=p.condense).reduce((set,p)=>set.add(p.group),new Set()).size;
   const missed=!s.event&&state.bodies.some(b=>b.id===s.source&&Math.hypot(...b.position.map((v,k)=>v-body.position[k]))>body.radius/149597870.7*8);
-  const stage=!s.event?'01':s.contactSeconds<9?'02':progress<.15?'03':formed<2?'04':'05';
-  const names={'01':missed?'Passagem sem contato':'Encontro de mundos','02':'O instante da ruptura','03':'Um disco nasce','04':'A gravidade reúne','05':'Novas luas. Nova história.'};
-  const descriptions={'01':missed?'O corpo desviou do alvo. Volte ao planeta e experimente um ângulo menor.':'A câmera acompanha o encontro. Arraste para assumir o enquadramento.','02':'O choque aquece a rocha a partir do contato. Material fundido e vapor se espalham.','03':body.environment?.temperature_k>=2000?'Um oceano de magma permanece quente. Inicie a evolução para abrir o enquadramento e acompanhar as luas.':'Rocha fundida e crosta coexistem. Inicie a evolução para abrir o enquadramento e acompanhar as luas.','04':'Poeira alimenta núcleos. Aglomerados se unem, enquanto o anel interno permanece.','05':'A matéria ejetada agora faz parte de um novo sistema de satélites.'};
+  const dispersed=s.event&&!s.event.second_survivor&&!s.disk.length&&s.contactSeconds>=9;
+  const stage=dispersed?'disperso':s.event?.second_survivor?'rasante':!s.event?'01':s.contactSeconds<9?'02':(s.disk.some(p=>p.lunar)?age<(s.disk.at(-1)?.settle||0)*2:progress<.15)?'03':formed<goal?'04':'05';
+  const names={disperso:'Impacto sem disco orbital',rasante:'Os dois mundos se separam','01':missed?'Passagem sem contato':'Encontro de mundos','02':'O instante da ruptura','03':'Um disco nasce','04':'A gravidade reúne','05':'Novas luas. Nova história.'};
+  const descriptions={disperso:'O encontro terminou sem material em órbita capaz de alimentar uma lua.',rasante:'O contato desviou as trajetórias. Os dois corpos conservam suas massas e seguem em movimento.','01':missed?'O corpo desviou do alvo. Volte ao planeta e experimente um ângulo menor.':'A câmera acompanha o encontro. Arraste para assumir o enquadramento.','02':'O choque aquece a rocha a partir do contato. Material fundido e vapor se espalham.','03':body.environment?.temperature_k>=2000?'Um oceano de magma permanece quente. Inicie a evolução para abrir o enquadramento e acompanhar as luas.':'Rocha fundida e crosta coexistem. Inicie a evolução para abrir o enquadramento e acompanhar as luas.','04':'Poeira alimenta núcleos. Aglomerados se unem, enquanto o material interno retorna ao planeta.','05':'A matéria ejetada agora faz parte de um novo sistema de satélites.'};
   $('genesis').setAttribute('data-phase',stage);
   $('genesis-camera').textContent=s.manual?'Câmera livre':'Câmera de cinema';$('genesis-camera').setAttribute('aria-pressed',String(!s.manual));
-  $('genesis-phase').textContent=names[stage];$('genesis-number').textContent=stage+' / 05';
+  $('genesis-phase').textContent=names[stage];$('genesis-number').textContent=stage==='disperso'?'Fim do encontro':stage==='rasante'?'Contato rasante':stage+' / 05';
   $('genesis-description').textContent=s.error||descriptions[stage];
   $('genesis-clock').textContent=!s.event?'EM APROXIMAÇÃO':age<1?'T + '+fmt(age*24,2)+' horas':'T + '+(age<365.25?fmt(age,1)+' dias':fmt(age/365.25,1)+' anos');
-  $('genesis-moons').textContent=formed+' / 2';
+  $('genesis-moons').textContent=dispersed?'0':formed+' / '+goal;
   $('genesis-material').textContent=s.event?fmt(s.event.ejected_mass_solar/Math.max(1e-30,body.mass+s.event.ejected_mass_solar)*100,1)+'%':'—';
   $('genesis-progress').value=progress;
   $('genesis-pause').textContent=state.paused?'▶ Continuar':'Ⅱ Pausar';
-  $('genesis-evolve').disabled=!s.disk.some(p=>p.group)||s.contactSeconds<14||s.evolving||formed>=2;
-  $('genesis-evolve').textContent=s.evolving?'Evolução em curso…':formed>=2?'Formação concluída':'▶ Assistir à formação das luas';
+  $('genesis-evolve').disabled=!s.disk.some(p=>p.group)||s.contactSeconds<14||s.evolving||formed>=goal;
+  $('genesis-evolve').textContent=dispersed?'Sem disco para acreção':s.evolving?'Evolução em curso…':formed>=goal?'Formação concluída':'▶ Assistir à formação das luas';
   $('genesis-timescale').textContent=s.evolving?'Tempo acelerado · todo o sistema avança · órbitas visuais desaceleradas':(body.environment?.impact_thermal?'Resfriamento em tempo simulado · iluminação integral':'Observação do cenário · iluminação integral');
   for(let i=1;i<=5;i++)$('genesis-step-'+i).setAttribute('data-active',String(i<=Number(stage)));
   return true;

@@ -62,3 +62,18 @@ for(const name of ['Io','Europa','Titan','Triton','Phobos','Lua']){
  assert(error<.01,name+' contact error '+error+'°');moonError=Math.max(moonError,error);
 }
 console.log(`Moon impacts OK: six contacts, maximum aim error ${moonError.toFixed(6)}°, renderer/target spin parity, promotion, save/load and atomic invalid-period rejection.`);
+
+engine.request('reset');
+function entry(name,altitude,speed){
+ const target=engine.state.bodies.find(b=>b.name===name),radius=1;
+ const position=[...target.position],velocity=[...target.velocity];
+ position[0]+=(target.radius+radius+altitude)/149597870.7;
+ velocity[0]+=speed*86400/149597870.7;
+ return R.incomingStrength(target,{position,velocity,radius});
+}
+const surfaceEntry=entry('Terra',0,20);
+assert(surfaceEntry>entry('Terra',30,20));
+assert(surfaceEntry>entry('Terra',0,10));
+assert(surfaceEntry>entry('Marte',0,20));
+assert.equal(entry('Lua',0,70),0);
+assert.equal(entry('Terra',0,0),0);

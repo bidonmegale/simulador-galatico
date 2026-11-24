@@ -11,9 +11,17 @@ const model={window:{ORBITA_LAB_PROFILES:profiles}};
 vm.createContext(model);vm.runInContext(read('static/lab.js'),model);
 for(const body of initial.bodies)if(profiles[body.name])model.window.OrbitaLab.ensure(body,initial);
 write('initial-state.js','window.ORBITA_INITIAL = '+JSON.stringify(initial)+';\n');
-write('lab-profiles.js','window.ORBITA_LAB_PROFILES = '+JSON.stringify(profiles)+';\n');
+// The physics workers need the same land/ocean pixels as the globe, without a canvas.
+const earthImage=fs.readFileSync(path.join(staticDir,'assets/earth-geography.png'));
+const {width,height,pixels}=require('./tools/png.cjs').decode(earthImage);
+const waterBits=Buffer.alloc(Math.ceil(width*height/8));
+for(let i=0;i<width*height;i++){
+ if(pixels[4*i+2]>pixels[4*i+1]*1.18)waterBits[i>>3]|=1<<(7-(i%8));
+}
+const geography={width,height,hex:waterBits.toString('hex')};
+write('lab-profiles.js','window.ORBITA_LAB_PROFILES = '+JSON.stringify(profiles)+';\nwindow.ORBITA_EARTH_WATER = '+JSON.stringify(geography)+';\n');
 write('comet-presets.js','window.ORBITA_COMETS = '+JSON.stringify(JSON.parse(read('comet_catalog.json')).comets)+';\n');
-const earth=fs.readFileSync(path.join(staticDir,'assets/earth-geography.png')).toString('base64');
+const earth=earthImage.toString('base64');
 const materials=JSON.parse(read('static/assets/surfaces/manifest.json')),surfaces={};
 for(const [name,filename] of Object.entries(materials.maps))surfaces[name]='data:image/png;base64,'+fs.readFileSync(path.join(staticDir,'assets/surfaces',filename)).toString('base64');
 write('planet-assets.js','window.ORBITA_PLANET_ASSETS = '+JSON.stringify({earth:'data:image/png;base64,'+earth,surfaces})+';\n');
@@ -26,7 +34,7 @@ html=html.replace('datetime="2000-01-01T12:00:00Z">01/01/2000','datetime="'+init
 html=html.replace('12:00:00 UTC aprox.</span>','00:00:00 UTC aprox.</span>');
 html=html.replace('<link rel="stylesheet" href="style.css">','<style>'+read('static/style.css')+'</style>');
 html=html.replace('class="brand" href="index.html"','class="brand" href="#"');
-const scripts=['initial-state.js','comet-presets.js','lab-profiles.js','lab.js','collisions.js','local-engine.js','comparison-worker.js','comparison-worker-source.js','comparison.js','planet-assets.js','planet-renderer.js','lab-ui.js','time-worker-source.js','star-catalog.js','galaxy-renderer.js','impact-comparison.js','app.js'];
+const scripts=['initial-state.js','comet-presets.js','lab-profiles.js','lab.js','collisions.js','local-engine.js','comparison-worker.js','comparison-worker-source.js','comparison.js','planet-assets.js','planet-renderer.js','lab-ui.js','time-worker-source.js','star-catalog.js','galaxy-renderer.js','time-playback.js','app.js'];
 for(const name of scripts){
  const source=read('static/'+name).replace(/<\/script/gi,'<\\/script');
  const tag='<script src="'+name+'"></script>';

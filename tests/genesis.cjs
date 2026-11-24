@@ -23,20 +23,21 @@ module.exports=(async()=>{
  for(let i=0;i<1800;i++){
   frame();await Promise.resolve();await Promise.resolve();await Promise.resolve();
   if(element('genesis-phase').textContent==='A gravidade reúne')sawGather=true;
-  if(element('genesis-moons').textContent==='2 / 2')break;
+  if(element('genesis-evolve').textContent==='Formação concluída')break;
  }
- assert(sawGather);assert.equal(element('genesis-moons').textContent,'2 / 2');
- const closeups=frames.filter(f=>f.options.time>365.25*45&&f.options.time<365.25*59);
- assert(closeups.some(f=>f.r>180),'Late moon mergers get a real close-up instead of remaining tiny beside the planet');
- for(const f of closeups)assert(f.r<400,'Merger close-up has a bounded magnification');
+ assert(samples.some(frame=>{
+  const seeds=frame.disk.filter(p=>p.group).length;
+  return seeds>1&&seeds<8;
+ }),'Cinematic evolution shows intermediate mergers');
+ assert(sawGather);assert.equal(element('genesis-moons').textContent,'1 / 1');
  const finaleTime=sim.state.time;for(let i=0;i<50;i++){frame();await Promise.resolve();}
  assert.equal(sim.state.time,finaleTime,'The finale cannot advance the physical calendar');assert(sim.state.paused);
  assert(Math.abs(sim.state.bodies.reduce((n,b)=>n+b.mass,0)-mass)<1e-14);
- assert.equal(sim.state.bodies.filter(b=>b.debris).length,8);
+ assert.equal(sim.state.bodies.filter(b=>b.debris).length,0);
  const end=samples.at(-1).orbitTime;frame();assert.equal(samples.at(-1).orbitTime,end,'Completed observation remains still');
- sim.request('load',sim.request('state'));assert.equal(sim.state.bodies.filter(b=>b.name.startsWith('Lua de impacto')).length,2);
+ sim.request('load',sim.request('state'));assert.equal(sim.state.bodies.filter(b=>b.name.startsWith('Lua de impacto')).length,1);
  element('genesis-exit').onclick();assert(!director.active);assert.equal(director.rate(sim.state),null);
- console.log('Genesis OK: approach pacing, actual contact, paused choreography, accelerated whole-system evolution, two moons, mass conservation, persistence and exit.');
+ console.log('Genesis OK: approach pacing, actual contact, paused choreography, accelerated whole-system evolution, one moon, mass conservation, persistence and exit.');
  // The shared giant overlay must render finite geometry throughout its lifetime.
  const g=new Proxy({}, {get:(_,key)=>key.startsWith('create')?()=>({addColorStop(){}}):(...args)=>{for(const a of args)if(typeof a==='number')assert(Number.isFinite(a),key);},set:()=>true});
  renderer.available=true;

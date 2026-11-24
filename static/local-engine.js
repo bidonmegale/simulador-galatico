@@ -74,6 +74,7 @@
     }
     advance(days){
       let remaining=days,steps=0,acc=this.acceleration();let bodies=this.state.bodies.filter(b=>!b.catalog);
+      const tides=window.OrbitaCollisions;
       let labTime=this.state.time;
       const evolveEnvironmentTo=time=>{
         const elapsed=time-labTime;if(elapsed<=1e-12)return;
@@ -84,11 +85,36 @@
       while(remaining>1e-12&&steps<1600){
         const starts=new Map(bodies.map(b=>[b.id,[...b.position]]));
         let dt=Math.min(.25,remaining);
+        const encounters=[];
         for(let i=0;i<bodies.length;i++)for(let j=i+1;j<bodies.length;j++){
           const a=bodies[i],b=bodies[j],r=Math.hypot(...a.position.map((x,k)=>x-b.position[k])),m=a.mass+b.mass;
           if(m>0&&r>1e-9)dt=Math.min(dt,Math.max(1e-5,.025*Math.sqrt(r*r*r/(G*m))));
+          if((a.kind==='planet'||a.kind==='moon')&&(b.kind==='planet'||b.kind==='moon')){
+            const onset=tides.tideSettings.startRadii*Math.max(a.radius,b.radius)/AU;
+            if(r<onset*1.1||r-onset<dt*Math.hypot(a.velocity[0]-b.velocity[0],a.velocity[1]-b.velocity[1],a.velocity[2]-b.velocity[2]))encounters.push([a,b,r*AU]);
+          }
         }
         for(let i=0;i<bodies.length;i++)for(let k=0;k<3;k++){bodies[i].velocity[k]+=.5*dt*acc[i][k];bodies[i].position[k]+=dt*bodies[i].velocity[k];}
+        // Integrate in simulated seconds, independently of cameras and render cadence.
+        const strongest=new Map();
+        for(const [a,b,start] of encounters){
+          const end=AU*Math.hypot(...a.position.map((x,k)=>x-b.position[k]));
+          const outer=Math.min(start,tides.tideSettings.startRadii*Math.max(a.radius,b.radius));
+          const inner=Math.max(end,a.radius+b.radius);
+          if(outer<=inner)continue;
+          const seconds=dt*86400*(outer-inner)/(start-end);
+          for(const [body,other] of [[a,b],[b,a]]){
+            const stress=tides.tideStress(body,other,(outer+inner)/2);
+            if(stress>(strongest.get(body)?.stress||0))strongest.set(body,{source:other.id,stress,seconds});
+          }
+        }
+        for(const body of bodies){
+          const tide=strongest.get(body);
+          if(tide){
+            const heat=body.tidal_heating?.source===tide.source?body.tidal_heating.heat:0;
+            body.tidal_heating={source:tide.source,heat:tides.heatAfterTide(heat,tide.stress,tide.seconds)};
+          }else if(body.tidal_heating)delete body.tidal_heating;
+        }
         const impacts=this.state.collisions?window.OrbitaCollisions.fuse(this.state,starts,dt):[];
         if(impacts.length){for(const event of impacts){
           evolveEnvironmentTo(event.time);
@@ -103,8 +129,10 @@
     }
     jumpOrbits(days){
       const bodies=this.state.bodies.filter(b=>!b.catalog),primary=bodies.reduce((a,b)=>!a||b.mass>a.mass?b:a,null);
+      for(const b of bodies)if(b.tidal_heating)delete b.tidal_heating;
       if(!primary||primary.mass<=0){for(const b of bodies)b.position=b.position.map((v,k)=>v+b.velocity[k]*days);this.state.time+=days;this.updateCatalog();return {};}
       const total=bodies.reduce((n,b)=>n+b.mass,0),center=[0,1,2].map(k=>bodies.reduce((n,b)=>n+b.mass*b.position[k],0)/total),speed=[0,1,2].map(k=>bodies.reduce((n,b)=>n+b.mass*b.velocity[k],0)/total);
+      const previousVelocities=new Map(bodies.map(b=>[b.id,[...b.velocity]]));
       const byId=new Map(bodies.map(b=>[b.id,b])),relative=new Map(),parents=new Map();
       for(const b of bodies){if(b===primary)continue;
         const parent=byId.get(b.parent)||primary;
@@ -120,6 +148,16 @@
       for(const b of bodies)resolve(b.id);
       const offset=[0,1,2].map(k=>bodies.reduce((n,b)=>n+b.mass*root.get(b.id).position[k],0)/total),drift=[0,1,2].map(k=>bodies.reduce((n,b)=>n+b.mass*root.get(b.id).velocity[k],0)/total);
       for(const b of bodies){const orbit=root.get(b.id);b.position=orbit.position.map((v,k)=>v+center[k]+speed[k]*days-offset[k]);b.velocity=orbit.velocity.map((v,k)=>v+speed[k]-drift[k]);}
+      // Transport cached debris velocities with their host's new orbital frame.
+      // Otherwise updateCatalog mistakes the host's Keplerian velocity change
+      // for lost ejecta momentum and repeatedly kicks the planet off its orbit.
+      for(const b of this.state.bodies){
+        if(!b.catalog||!(b.stream||b.debris?.launch||b.impact_origin))continue;
+        const host=byId.get(b.parent);
+        if(!host)continue;
+        const oldVelocity=previousVelocities.get(host.id);
+        b.velocity=b.velocity.map((v,k)=>v+host.velocity[k]-oldVelocity[k]);
+      }
       this.state.time+=days;this.updateCatalog();
       const overrides={};
       if(primary.id==='sun'){
@@ -129,6 +167,12 @@
       return overrides;
     }
     advanceYears(years,onProgress){
+      const steps=this.advanceYearSteps(years);let step;
+      do{step=steps.next();if(!step.done&&step.value.percent%10===0)onProgress?.(step.value);}while(!step.done);
+      return step.value;
+    }
+    // Both playback and direct jumps consume exactly the same physical steps.
+    *advanceYearSteps(years){
       const days=years*365.25,end=this.state.time+days;
       if(end>1e10)throw new Error('O salto ultrapassa o limite de tempo do cenário.');
       const incoming=()=>this.state.bodies.some(b=>(b.kind==='asteroid'||b.disruptive)&&b.parent&&this.state.bodies.some(p=>p.id===b.parent&&dot(b.position.map((v,k)=>v-p.position[k]),b.velocity.map((v,k)=>v-p.velocity[k]))<0));
@@ -142,26 +186,99 @@
         const flux_overrides=this.jumpOrbits(dt);
         // Average orbital flux prevents century-size samples aliasing one season forever.
         window.OrbitaLab?.advance({...this.state,flux_overrides},dt);
-        if((i+1)%10===0)onProgress?.({percent:i+1,time:this.state.time});
+        yield {percent:i+1,time:this.state.time};
       }
       this.state.time=end;this.state.clock_version=2;this.state.engine='N-corpos · saltos longos com órbitas aproximadas';
       this.referenceEnergy=this.energy();this.last=performance.now();return days;
     }
+    async replayYears(path,data,onFrame){
+      if(path!=='time-jump'&&!(path==='lab-action'&&data.action==='game_evolve'))throw new Error('Reprodução de tempo inválida.');
+      const years=numeric(data.years,'Anos do sistema',1,1000000),previousTime=this.state.time;
+      const run=async()=>{
+        for(const progress of this.advanceYearSteps(years)){
+          const frame=clone(this.state);
+          window.OrbitaInterstellar.update(frame,frame.time-previousTime);
+          await onFrame({progress,state:frame});
+        }
+      };
+      try{
+        if(path==='lab-action')await window.OrbitaLab.apply(this.state,data,run);
+        else await run();
+        window.OrbitaInterstellar.update(this.state,this.state.time-previousTime);
+        this.edit();
+        this.state.energy_error=this.referenceEnergy?Math.abs((this.energy()-this.referenceEnergy)/this.referenceEnergy):0;
+        this.last=performance.now();return clone(this.state);
+      }finally{this.last=performance.now();}
+    }
     updateCatalog(){
+      // Balance each impact family's inertial momentum across the ballistic
+      // drift, fallback and condensation, including steps that skip a landing.
+      const balances=new Map(),tracked=b=>b.catalog&&(b.stream||b.debris?.launch||b.impact_origin);
+      for(const b of this.state.bodies.filter(tracked)){
+        const family=balances.get(b.parent)||{momentum:[0,0,0],members:[]};
+        b.velocity.forEach((v,k)=>family.momentum[k]+=v*b.mass);
+        balances.set(b.parent,family);
+      }
+      const hosts=new Map(this.state.bodies.map(b=>[b.id,b]));
+      for(const [id,family] of balances){
+        const host=hosts.get(id);if(host)host.velocity.forEach((v,k)=>family.momentum[k]+=v*host.mass);
+      }
+      this.state.bodies=this.state.bodies.filter(b=>{
+        const f=b.stream,host=hosts.get(b.parent);
+        if(f?.fate!=='fallback'||!host||this.state.time-f.born<f.duration)return true;
+        host.mass+=b.mass;host.radius=Math.cbrt(host.radius**3+b.radius**3);this.state.revision++;return false;
+      });
       window.OrbitaCollisions.evolve(this.state);
       const byId=new Map(this.state.bodies.map(b=>[b.id,b]));
-      for(const b of this.state.bodies)delete b.impact_disk;
+      for(const b of this.state.bodies){delete b.impact_disk;delete b.impact_streams;}
       for(const b of this.state.bodies){
         if(!b.catalog)continue;
         const parent=byId.get(b.parent);if(!parent)continue;
-        if(b.debris){if(!parent.impact_disk)parent.impact_disk=[];parent.impact_disk.push({ ...b.debris, chunk_radius:b.radius/parent.radius, a:b.kepler.a*AU/parent.radius, period:b.kepler.period, mean:b.kepler.mean, u:b.kepler.u, v:b.kepler.v });}
-        const o=b.kepler,mean=((o.mean+2*Math.PI*this.state.time/o.period)%(2*Math.PI)+2*Math.PI)%(2*Math.PI);
+        if(tracked(b))balances.get(b.parent)?.members.push(b);
+        if(b.stream){
+          const f=b.stream,local=driftConic(f.start,f.launch,f.mu,Math.max(0,this.state.time-f.born));
+          b.position=local.position.map((x,k)=>parent.position[k]+x);
+          b.velocity=local.velocity.map((x,k)=>parent.velocity[k]+x);
+          (parent.impact_streams??=[]).push(f);
+          continue;
+        }
+        if(b.debris){
+          const d=b.debris,o=b.kepler,unit=d.launch_radius||parent.radius/AU;
+          const packet={...d,chunk_radius:b.radius/parent.radius,a:o.a/unit,period:o.period,mean:o.mean,u:o.u,v:o.v};
+          (parent.impact_disk??=[]).push(packet);
+          if(d.launch){
+            const local=window.OrbitaCollisions.diskMotion(packet,this.state.time);
+            b.position=local.position.map((x,k)=>parent.position[k]+x*unit);
+            b.velocity=local.velocity.map((x,k)=>parent.velocity[k]+x*unit);
+            packet.radius_scale=unit*AU/parent.radius;
+            continue;
+          }
+        }
+        const o=b.kepler;
+        let phase=o.mean+2*Math.PI*this.state.time/o.period;
+        if(b.impact_origin?.birth_a){
+          const origin=b.impact_origin,age=Math.max(0,this.state.time-origin.formed);
+          // Constant-Q tidal approximation: a^(13/2) grows linearly with time.
+          const tau=365.25*5000,log=Math.log1p(age/tau);
+          const birthPeriod=2*Math.PI*Math.sqrt(origin.birth_a**3/(.0002959122082855911*parent.mass));
+          phase=o.mean+2*Math.PI/birthPeriod*(origin.formed+tau*1.3*Math.expm1(log/1.3));
+          o.a=origin.birth_a*Math.exp(2*log/13);o.period=birthPeriod*Math.exp(3*log/13);
+        }
+        const mean=((phase)%(2*Math.PI)+2*Math.PI)%(2*Math.PI);
         let eccentric=o.e<.8?mean:Math.PI;
         for(let i=0;i<30;i++){const correction=(eccentric-o.e*Math.sin(eccentric)-mean)/(1-o.e*Math.cos(eccentric));eccentric-=correction;if(Math.abs(correction)<1e-13)break;}
         const x=o.a*(Math.cos(eccentric)-o.e),y=o.a*Math.sqrt(1-o.e*o.e)*Math.sin(eccentric),n=2*Math.PI/o.period;
         const vx=-o.a*n*Math.sin(eccentric)/(1-o.e*Math.cos(eccentric)),vy=o.a*n*Math.sqrt(1-o.e*o.e)*Math.cos(eccentric)/(1-o.e*Math.cos(eccentric));
         b.position=o.u.map((u,k)=>parent.position[k]+x*u+y*o.v[k]);
         b.velocity=o.u.map((u,k)=>parent.velocity[k]+vx*u+vy*o.v[k]);
+      }
+      for(const [id,{momentum,members}] of balances){
+        const host=byId.get(id);if(!host)continue;
+        const family=[host,...members],mass=family.reduce((sum,b)=>sum+b.mass,0);
+        for(let k=0;k<3;k++){
+          const impulse=momentum[k]-family.reduce((sum,b)=>sum+b.mass*b.velocity[k],0);
+          for(const b of family)b.velocity[k]+=impulse/mass;
+        }
       }
     }
     add(data){
@@ -221,7 +338,8 @@
         if(!id||ids.has(id)||!name||!color(b.color)||!['star','planet','comet','asteroid','moon','neutron_star','black_hole','pulsar','magnetar'].includes(b.kind))throw new Error('Corpo inválido.');
         if(id==='sun'&&(b.kind!=='star'||mass<=0))throw new Error('Um corpo identificado como Sol deve ser uma estrela de massa positiva.');
         let catalogFields={};
-        if(b.catalog){
+        if(b.catalog&&b.stream)catalogFields={catalog:true};
+        else if(b.catalog){
           const o=b.kepler;
           if(b.kind!=='moon'||!o||typeof o!=='object')throw new Error('Órbita de catálogo inválida.');
           catalogFields={catalog:true,radius_unknown:!!b.radius_unknown,mass_unknown:!!b.mass_unknown,kepler:{
@@ -256,10 +374,10 @@
       const target=this.state.bodies.find(b=>b.id===data.target),source=this.state.bodies.find(b=>b.id===data.source);
       if(!target||!source||target===source||!['planet','moon'].includes(target.kind)||!['planet','moon','asteroid'].includes(source.kind)||target.mass<=0||source.mass<=0||source.mass>target.mass)throw new Error('Escolha um alvo maior e um projétil diferente, ambos com massa.');
       const speed=numeric(data.speed??12,'Velocidade',1,100)*86400/AU,angle=numeric(data.angle??25,'Ângulo',0,65)*Math.PI/180;
-      if(this.state.bodies.length>976||this.state.bodies.filter(b=>!b.catalog).length+(source.catalog?1:0)+(target.catalog?1:0)>60)throw new Error('Não há espaço para o experimento e seus detritos.');
+      if(this.state.bodies.length>974||this.state.bodies.filter(b=>!b.catalog).length+(source.catalog?1:0)+(target.catalog?1:0)>60)throw new Error('Não há espaço para o experimento e seus detritos.');
       this.updateCatalog();
       const distance=(target.radius+source.radius)*1.6/AU;
-      for(const b of [source,target]){delete b.catalog;delete b.kepler;delete b.debris;}
+      for(const b of [source,target]){delete b.catalog;delete b.kepler;delete b.debris;delete b.stream;delete b.tidal_heating;}
       source.position=target.position.map((x,k)=>x+(k===0?distance:0));
       source.velocity=target.velocity.map((x,k)=>x+speed*(k===0?-Math.cos(angle):k===1?Math.sin(angle):0));
       source.parent=target.id;source.disruptive=true;

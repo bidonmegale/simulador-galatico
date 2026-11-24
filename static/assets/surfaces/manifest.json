@@ -2,7 +2,7 @@
   "description": "Procedural albedo, uniformly illuminated; generated from the native game shader.",
   "width": 2048,
   "height": 1024,
-  "material_sha256": "fff1cb3b3f504c5aee40fc91e200f9e1f66e7442f69d930db1ad3762d0184425",
+  "material_sha256": "bc701f505574664dcad3dcd27ce0163f47870b78a99e870769b946d2a49ac08a",
   "maps": {
     "Lua": "01.png",
     "Mercúrio": "02.png",

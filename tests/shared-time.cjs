@@ -42,3 +42,18 @@ console.log('Shared time OK: 1000 calendar years, all worlds, moving orbits/moon
 E.request('load',{...initial,bodies:[]});E.request('time-jump',{years:100});assert.equal(E.state.time,100*Y);assert.equal(E.state.bodies.length,0);
 const emptySaved=JSON.stringify(E.state);assert.throws(()=>E.request('time-jump',{years:0}));assert.equal(JSON.stringify(E.state),emptySaved);
 console.log('Global time endpoint OK without a selected planet or any remaining bodies.');
+
+// Io's ejecta must not turn orbital-frame changes into repeated planetary kicks.
+E.request('reset');
+const ioEarth=planet('Terra'),io=planet('Io');
+E.request('collision-launch',{target:ioEarth.id,source:io.id,speed:12,angle:25});
+for(let jump=0;jump<5;jump++){
+  E.request('time-jump',{years:1000});
+  const earthNow=planet('Terra'),sunNow=planet('Sol');
+  assert(earthNow,'Earth survives repeated millennium jumps after Io impact');
+  const distance=Math.hypot(...earthNow.position.map((v,k)=>v-sunNow.position[k]));
+  assert(distance>.9&&distance<1.1,`Earth orbit after jump ${jump+1}: ${distance} AU`);
+  E.advance(.01); // Normal playback resumes between explicit jumps.
+  E.request('load',E.request('state')); // Worker round trips also refresh the catalog.
+}
+console.log('Io impact OK: five millennium jumps preserve Earth and its solar orbit.');

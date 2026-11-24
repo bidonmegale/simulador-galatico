@@ -4,6 +4,16 @@
 
 A revisão atual melhora os materiais, a definição e a navegação dos globos, preservando a iluminação sem sombras e a física existente. As imagens abaixo foram atualizadas com os materiais atuais.
 
+## Comparação dos quatro planetas
+
+Cada par usa o mesmo ângulo, zoom e instante da simulação e das nuvens. A primeira linha de Marte mostra o disco com 54 pixels de diâmetro, a segunda mostra o globo inteiro e a terceira aproxima o centro do vale em 2,5×. O laboratório e a vista de superfície abrem Marte voltado para essa formação ilustrativa.
+
+![Marte antes e depois, do disco de 54 pixels aos canais do vale](marte-antes-depois.png)
+
+Na Terra, a frente de nuvens atravessa o sul do oceano Índico. Em Júpiter, dá para seguir a faixa que se curva junto ao oval e forma redemoinhos à esquerda nesta vista. Em Saturno, a divisão de Cassini separa a faixa larga e clara do anel externo.
+
+![Terra, Júpiter e Saturno antes e depois no mesmo enquadramento](atmosferas-aneis-antes-depois.png)
+
 ## Estrelas ativas e águas costeiras
 
 A superfície das estrelas agora usa convecção animada em duas escalas, regiões de atividade e a cor própria de cada estrela. A coroa inclui filamentos e três arcos de plasma ilustrativos. A animação respeita movimento reduzido e comparações estáticas; o detalhe de granulação acompanha o tamanho dos pixels. São efeitos de aparência, não um modelo magnetohidrodinâmico.

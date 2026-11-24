@@ -1928,8 +1928,8 @@ dialog{border-radius:10px;background:#0a121b;border-color:#b5c6ce35;box-shadow:0
 #lab-dialog .lab-interactions {position:relative;grid-column:2;grid-row:2/4;inset:auto;width:auto;min-height:0;overflow:auto;border:0;border-left:1px solid #a9c7df25;border-radius:0;padding:24px;background:#101b27}
 #lab-dialog .lab-interactions h3 {font-size:21px;line-height:1.35;margin:8px 0}
 #lab-dialog .lab-tabs {display:flex;gap:4px;position:sticky;top:-24px;z-index:3;background:#101b27;padding:12px 0;border-bottom:1px solid #a9c7df25;margin-bottom:20px}
-#lab-dialog .lab-tabs button {flex:1;border:0;border-radius:7px;padding:10px 4px;background:transparent;color:#a9bdcd}
-#lab-dialog .lab-tabs button[aria-pressed="true"] {background:#a9dbca;color:#10281f;font-weight:700}
+#lab-dialog .lab-tabs > button {flex:1;border:0;border-radius:7px;padding:10px 4px;background:transparent;color:#a9bdcd}
+#lab-dialog .lab-tabs > button[aria-expanded="true"] {background:#a9dbca;color:#10281f;font-weight:700}
 #lab-dialog .lab-protocols {padding:16px;background:#182b38;border:1px solid #9dc7d42b;border-radius:10px;margin-bottom:20px}
 #lab-dialog .lab-protocols label {display:block;margin-top:12px;font-size:12px}
 #lab-dialog .lab-protocols select {width:100%;margin-top:8px}
@@ -1972,10 +1972,16 @@ dialog{border-radius:10px;background:#0a121b;border-color:#b5c6ce35;box-shadow:0
 #lab-dialog .dialog-heading {position:absolute;top:0;left:0;right:0;background:transparent;border:0}
 #lab-dialog .dialog-heading .eyebrow {display:none}
 #lab-dialog .lab-interactions {position:absolute;top:95px;right:24px;bottom:auto;width:min(320px,calc(100vw - 48px));max-height:calc(100dvh - 290px);padding:0;border:0;background:transparent;overflow:auto}
-#lab-dialog .lab-interactions>.eyebrow,#lab-dialog .lab-interactions>h3,#lab-dialog .lab-interactions>.field-hint,#lab-dialog .lab-tabs button {display:none}
+#lab-dialog .lab-interactions>.eyebrow,#lab-dialog .lab-interactions>h3,#lab-dialog .lab-interactions>.field-hint {display:none}
 #lab-dialog .lab-tabs {position:static;background:transparent;border:0;padding:0;margin:0 0 12px}
-#lab-area {width:100%;background:#0c1721e8;border:1px solid #a9c7df40;border-radius:6px;padding:10px;color:#e1eaf3}
-#lab-dialog .lab-workspace:not([hidden]) {padding:14px;background:#0c1721eb;border-radius:6px}
+#lab-dialog .lab-tabs {display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin-bottom:6px}
+#lab-dialog .lab-tabs > button {display:flex;align-items:center;gap:10px;padding:13px 12px;text-align:left;font-size:14px;font-weight:600;background:#12212e;color:#e1eaf3;border:1px solid #9dbde350;border-radius:9px;cursor:pointer}
+#lab-dialog .lab-tabs > button::before {content:"";border:5px solid transparent;border-left-color:currentColor;transform-origin:25% 50%}
+#lab-dialog .lab-tabs > button[aria-expanded="true"]::before {transform:rotate(90deg)}
+#lab-dialog .lab-tabs > button:hover {border-color:#a9dbca}
+#lab-dialog .lab-workspace:not([hidden]) {padding:14px;background:#0c1721f5;border-radius:6px;overflow:auto;min-height:0}
+@keyframes lab-panel-enter {from {transform:translateX(32px);opacity:0} to {transform:translateX(0);opacity:1}}
+@media(prefers-reduced-motion:no-preference){#lab-dialog .lab-workspace:not([hidden]) {animation:lab-panel-enter .22s ease-out}}
 #lab-dialog .lab-metrics {display:none}
 #lab-dialog #lab-status {top:auto;bottom:170px;background:transparent;border:0}
 #lab-dialog .lab-scene-controls {position:absolute;bottom:12px;left:50%;transform:translateX(-50%);width:min(610px,90vw);margin:0;padding:8px;background:transparent;border:0}
@@ -1985,7 +1991,7 @@ dialog{border-radius:10px;background:#0a121b;border-color:#b5c6ce35;box-shadow:0
 /* Laboratory is a non-modal HUD; all empty space belongs to orbital navigation. */
 #lab-dialog.lab-overlay {position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;background:transparent;box-shadow:none;border:0;pointer-events:none}
 #lab-dialog.lab-overlay .lab-stage,#lab-dialog.lab-overlay .dialog-heading,#lab-dialog.lab-overlay .lab-scene-controls {display:none}
-#lab-dialog.lab-overlay .lab-interactions {pointer-events:auto;top:90px;max-height:calc(100dvh - 240px)}
+#lab-dialog.lab-overlay .lab-interactions {display:block;overflow:auto;pointer-events:auto;top:192px;max-height:calc(100dvh - 216px)}
 #lab-dialog.lab-overlay #lab-center-target {display:none}
 body.lab-active #inspector {visibility:hidden;pointer-events:none}
 
@@ -2017,13 +2023,13 @@ body.lab-active #inspector {visibility:hidden;pointer-events:none}
 @media(max-width:600px){#lab-dialog .lab-planet-overview {width:calc(100vw - 20px);max-height:25dvh}.lab-planet-overview dl {grid-template-columns:1fr 1fr}}
 
 /* Compact time toolbar, independent of the experiment workspace. */
-body > .lab-time-controls {position:fixed;top:90px;left:50%;transform:translateX(-50%);width:min(280px,calc(100vw - 24px));box-sizing:border-box;pointer-events:auto;z-index:101;display:grid;grid-template-columns:minmax(0,1fr) 88px;align-items:end;column-gap:8px;row-gap:6px;padding:10px 12px;background:#101b27ed;border:1px solid #a9c7df30;border-radius:8px;margin:0}
+body > .lab-time-controls {position:fixed;top:90px;left:50%;transform:translateX(-50%);width:min(360px,calc(100vw - 24px));box-sizing:border-box;pointer-events:auto;z-index:101;display:grid;grid-template-columns:minmax(0,1fr) 88px;align-items:end;column-gap:8px;row-gap:6px;padding:10px 12px;background:#101b27ed;border:1px solid #a9c7df30;border-radius:8px;margin:0}
 body > .lab-time-controls label {display:block;margin:0;color:#aec3d5;font-size:11px;font-weight:500;line-height:16px;letter-spacing:0;text-transform:none}
 body > .lab-time-controls input {display:block;box-sizing:border-box;margin:4px 0 0;width:100%;height:34px;min-height:34px;padding:0 9px;font-size:12px;border-radius:5px}
 body > .lab-time-controls button {box-sizing:border-box;width:88px;height:34px;min-height:34px;margin:0;padding:0 8px;font-size:12px;font-weight:600;line-height:1;white-space:nowrap;border-radius:5px;box-shadow:none}
-body > .lab-time-controls .field-hint {grid-column:1 / -1;grid-row:2;color:#8da3b6;font-size:10px;line-height:14px;margin:0}
+body > .lab-time-controls .field-hint {grid-column:1 / -1;color:#8da3b6;font-size:10px;line-height:14px;margin:0}
 body.galaxy-mode > .lab-time-controls,body.contemplation > .lab-time-controls {display:none}
-@media(max-width:1100px){body > .lab-time-controls {top:150px}#lab-dialog.lab-overlay .lab-interactions {top:260px;max-height:calc(100dvh - 390px)}}
+@media(max-width:1100px){body > .lab-time-controls {top:150px}#lab-dialog.lab-overlay .lab-interactions {top:min(330px,65dvh);max-height:calc(100dvh - min(330px,65dvh) - 24px)}}
 
 .space-projects {display:grid;gap:12px}.space-project {display:grid;gap:8px;padding:12px;border:1px solid #a9c7df30;border-radius:8px;background:#132333}.space-project strong {color:#b8e7d5}.space-project p {font-size:12px;line-height:1.5;margin:0}.space-project small,.space-project span,#lab-space-summary {font-size:11px;color:#aac2d2}.space-project progress {width:100%;height:6px;accent-color:#a9dbca}.space-project button {font-size:12px;padding:8px}
 
@@ -2062,21 +2068,6 @@ body.galaxy-mode .galaxy-view .panel {backdrop-filter:none;background:linear-gra
 
 .catalog-pagination{display:flex;gap:8px;justify-content:space-between;padding:12px 0}.catalog-pagination button{flex:1}
 
-#impact-study{width:min(1040px,95vw);max-height:94dvh;overflow:auto}
-#impact-study .dialog-heading{align-items:center}
-#impact-study label[for="study-pair"]{display:block;margin-bottom:5px}
-#study-pair{max-width:22rem}
-#study-parameters{color:#b6c7d0;margin:10px 0}
-.study-views{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.study-views figure{margin:0;position:relative;border:1px solid #a3bac337;border-radius:8px;overflow:hidden}
-.study-views figcaption{position:absolute;top:8px;left:10px;color:#e8ecee;background:#09121dd9;border-radius:4px;padding:3px 6px;pointer-events:none}
-.study-views canvas{display:block;width:100%;height:clamp(160px,38vh,380px);background:#090f18}
-.study-controls{display:flex;align-items:center;gap:10px;margin-top:14px}
-.study-controls button{padding:9px 14px;border-radius:6px}
-.study-controls label{flex:1;margin:0}.study-controls input{display:block;width:100%;margin-top:5px}
-#study-clock{min-width:4.5em;text-align:right;font-variant-numeric:tabular-nums}
-@media(max-width:600px){.study-views{grid-template-columns:1fr}.study-views canvas{height:clamp(145px,23dvh,220px)}.study-controls{flex-wrap:wrap}.study-controls label{flex-basis:60%}#open-impact-study{font-size:11px;padding:7px}}
-
 /* Guided orbit creation; exact orbital elements remain available below. */
 #add-dialog {width:min(560px,calc(100vw - 24px));overflow-y:auto}
 #add-dialog label {font-size:14px}
@@ -2103,3 +2094,15 @@ body.galaxy-mode .galaxy-view .panel {backdrop-filter:none;background:linear-gra
 #orbit-advanced summary {cursor:pointer;color:#d0c1ff;font-size:14px;padding:4px 0 16px}
 #orbit-advanced summary:focus-visible {outline:2px solid var(--accent);outline-offset:4px}
 @media(max-width:420px){#add-dialog {padding:18px}#add-dialog .field-row {gap:8px}.orbit-shortcuts button {flex:1}}
+
+/* Accelerated evolution shares the existing scene and its fully lit materials. */
+body > .lab-time-controls > label:first-child {grid-column:1;grid-row:1}
+body > .lab-time-controls #game-evolve-submit {grid-column:2;grid-row:1}
+body > .lab-time-controls .time-replay-mode,
+body > .lab-time-controls #game-replay-options,
+body > .lab-time-controls #game-time-progress {grid-column:1 / -1}
+body > .lab-time-controls select {box-sizing:border-box;width:100%;min-height:32px;margin:4px 0 0;padding:5px 8px;font-size:12px}
+body > .lab-time-controls #game-replay-options:not([hidden]) {display:grid;grid-template-columns:1fr 1fr;gap:8px}
+body > .lab-time-controls #game-time-progress:not([hidden]) {display:grid;gap:6px;font-size:11px;color:#aec3d5}
+body > .lab-time-controls progress {width:100%;height:6px;accent-color:#a9dbca}
+body > .lab-time-controls #game-time-skip {width:auto;justify-self:end;padding:0 12px}

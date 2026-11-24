@@ -64,10 +64,14 @@ for(const name of ['Titan','Vênus']){
 }
 capture('Saturno-rasante',env.window.ORBITA_INITIAL.bodies.find(b=>b.name==='Saturno'),{pitch:Math.atan(Math.tan(26.73*Math.PI/180)*Math.cos(.35))+.02});
 for(const [name,material,yaw,pitch] of [['Terra','rock',.35,.75],['Terra','water',-2.6,.3],['Júpiter','gas',.35,.75],['Lua','vacuum',.35,.75]]){
- const body=env.window.ORBITA_INITIAL.bodies.find(b=>b.name===name),coordinate=R.pickSurface(body,.70,.1,{time:0,yaw,pitch});
+ const body=structuredClone(env.window.ORBITA_INITIAL.bodies.find(b=>b.name===name)),coordinate=R.pickSurface(body,.70,.1,{time:0,yaw,pitch});
  const normal=R.worldToSurface(body,env.window.OrbitaLab.surfaceNormal(body,coordinate.latitude,coordinate.longitude,0),0);
+ if(material==='rock'||material==='vacuum'){
+  body.environment={...body.environment,craters:[{normal:R.surfaceToWorld(body,normal,0),time:0,diameter_km:body.radius*.09,energy_j:1e25}]};
+ }
  assert.equal(renderer.impactMaterial(body,normal),material,'Actual surface classification for '+material);
- renderer.impactVisuals.set('gpu-impact',{born:1000,point:normal,power:1,scale:.045,duration:20000,gravity:9.81,event:{survivor:body.id,time:0,energy_j:1e25}});
+ const gravity=R.impactEnvelope(body,{}).gravity;
+ renderer.impactVisuals.set('gpu-impact',{born:1000,point:normal,power:1,scale:.045,duration:20000,gravity,event:{survivor:body.id,time:0,energy_j:1e25}});
  capture('impacto-'+material,body,{yaw,pitch,light:R.surfaceToWorld(body,normal,0),zoom:4,center:[.68,.08]});
  frames.push({name:'referencia-'+material,size:frameResolution,surface:bodyTexture(body),uniforms:recorded.map(u=>u.name==='uBlastPower'?{...u,value:0}:u)});
  for(const age of [.4,2,5,10,17]){
@@ -77,6 +81,43 @@ for(const [name,material,yaw,pitch] of [['Terra','rock',.35,.75],['Terra','water
   frames.at(-1).uniforms=frames.at(-1).uniforms.map(u=>u.name==='uWeatherTime'?{...u,value:0}:u);
  }
  renderer.impactVisuals.clear();
+}
+// Isolate atmospheric color from the flash, moving weather and ejecta.
+const airSim=new env.window.OrbitaLocalSimulation(),airBody=airSim.state.bodies.find(b=>b.name==='Terra');
+airSim.request('lab-action',{target:airBody.id,action:'meteor',diameter_km:100,density:3000,speed_kms:20});
+airSim.advance(.5);
+const airEvent=airSim.state.events.find(e=>e.survivor===airBody.id);
+const airEffect=R.impactEffect(airBody,airEvent,1000);
+assert(airEffect.airChange[0]>.5);
+renderer.impactVisuals.set(airEvent.id,airEffect);
+const airView=renderer.impactView(airBody,1000);
+for(const age of [-.1,0,2,6,13]){
+ const now=airEffect.born+550+age*(airEffect.duration-550)/19;
+ capture('impacto-atmosfera-'+age,airBody,{time:airEvent.time,yaw:airView.yaw,pitch:airView.pitch,now});
+ const frame=frames.at(-1);frame.size=256;
+ frame.uniforms=frame.uniforms.map(u=>['uBlastPower','uWeatherTime'].includes(u.name)?{...u,value:0}:u);
+}
+renderer.impactVisuals.clear();
+// Same lunar contact and camera, before and after cooling.
+const detailMoon=structuredClone(env.window.ORBITA_INITIAL.bodies.find(b=>b.name==='Lua'));
+const closeView={yaw:.35,pitch:.75,zoom:8,comparison:true,time:0};
+const contactNormal=R.viewMatrix(closeView.yaw,closeView.pitch).slice(6,9);
+detailMoon.environment.craters=[{normal:contactNormal,time:0,diameter_km:detailMoon.radius*.24,energy_j:1e25,game_years:0}];
+for(const [phase,years] of [['quente',0],['fria',1]]){
+ detailMoon.environment.civilization={...detailMoon.environment.civilization,years};
+ capture('impacto-cratera-'+phase,detailMoon,closeView);
+}
+// Track the same cooled lunar scar through zoom, rotation and the return to orbit.
+const craterPath=[[1,0],[2,0],[4,0],[4.002,.0002],[4,.65],[2,.65],[1,0]];
+const lunarScar=detailMoon.environment.craters;
+for(const [i,[zoom,turn]] of craterPath.entries()){
+ const yaw=closeView.yaw+turn,matrix=R.viewMatrix(yaw,closeView.pitch);
+ const center=[0,3].map(offset=>contactNormal.reduce((sum,v,k)=>sum+v*matrix[offset+k],0));
+ const view={...closeView,yaw,zoom,center};
+ capture('impacto-percurso-'+i,detailMoon,view);
+ detailMoon.environment.craters=[];
+ capture('referencia-percurso-'+i,detailMoon,view);
+ detailMoon.environment.craters=lunarScar;
 }
 // Permanent scars from consecutive real launches must affect the rendered pixels.
 const repeated=new env.window.OrbitaLocalSimulation();
@@ -155,7 +196,7 @@ scarMoon.environment.craters=fractureEarth.environment.craters;
 for(const [name,light] of [['fratura-mineral',[1,0,0]],['fratura-mineral-oposta',[-1,0,0]],['fratura-mineral-sem-sol',null]])capture(name,scarMoon,{comparison:true,light});
 const collisionScene=new env.window.OrbitaLocalSimulation(),impactEarth=collisionScene.state.bodies.find(b=>b.name==='Terra'),impactMoon=collisionScene.state.bodies.find(b=>b.name==='Lua');
 collisionScene.request('collision-launch',{source:impactMoon.id,target:impactEarth.id,speed:12,angle:25});collisionScene.advance(.05);
-const impactGlobe=JSON.parse(JSON.stringify(impactEarth));delete impactGlobe.impact_disk;
+const impactGlobe=JSON.parse(JSON.stringify(impactEarth));delete impactGlobe.impact_disk;delete impactGlobe.impact_streams;
 capture('fratura-lua-terra',impactGlobe,{comparison:true,time:collisionScene.state.time,yaw:-25*Math.PI/360,pitch:.5});
 const fragment={id:'fragment-preview',name:'Fragmento de acreção',kind:'moon',radius:700,mass:1e-10,color:'#c7b8a1'};
 capture('fragmento-quente',fragment,{comparison:true,fragmentHeat:1,light:null});
@@ -167,6 +208,21 @@ for(const [name,now] of [['contato-0',1000],['contato-1',2500],['contato-2',7000
 // Isolate geometry above, then exercise the emitted volume, its lifetime and lighting.
 for(const [name,extra] of [['vapor-ativo',{}],['vapor-referencia',{giantVapor:false}],['vapor-invertido',{light:[-.52,-.72,-.46]}],['vapor-sem-estrela',{light:null}],['vapor-extinto',{now:25000}],['vapor-extinto-base',{now:25000,giantVapor:false}]])
  capture(name,impactGlobe,{time:collisionScene.state.time,now:6500,yaw:.72,pitch:.28,...extra});
+// The removed moon remains visible only where its surface is in front of
+// Earth. Isolate that surface from the existing vapor and the host's strain.
+const collision=collisionScene.state.events[0],normal=collision.normal;
+renderer.observeImpacts({bodies:[impactEarth,impactMoon],events:[]},true);
+renderer.observeImpacts(collisionScene.state,false,false,[impactEarth,impactMoon]);
+const sideYaw=Math.atan2(-normal[1],normal[0]);
+const rearView={yaw:sideYaw-Math.PI/2,pitch:-Math.asin(normal[2])};
+for(const [name,ms,view] of [['borda',0,{}],['comprimida',950,{}],['oculta',500,rearView],['incorporada',4300,{}]]){
+ capture('contato-mundo-'+name,impactGlobe,{time:collision.time,now:1000+ms,yaw:sideYaw,pitch:0,giantVapor:false,...view});
+ const frame=frames.at(-1);
+ // Earth uses unit 0; the native harness can supply lunar albedo on unit 1.
+ frame.size=512;frame.surface='Lua';
+ frame.uniforms=frame.uniforms.map(u=>u.name==='uImpactorMap'?{...u,value:1}:u);
+ frames.push({...frame,name:frame.name+'-base',uniforms:frame.uniforms.map(u=>u.name==='uImpactorShape'?{...u,value:[0,0,0,0]}:u)});
+}
 // Hold shape and weather fixed to isolate moving melt on an intact surface.
 const flowMoon=JSON.parse(JSON.stringify(scarMoon)),flowNormal=R.viewMatrix(.35,.75).slice(6,9);
 flowMoon.environment.craters=[{time:0,diameter_km:0,energy_j:1e30,normal:flowNormal,fracture_radius:.65}];
@@ -178,6 +234,46 @@ for(const [name,age] of [['1',1],['4',4],['repetido',4],['final',14],['base',14]
 }
 renderer.impactVisuals.clear();
 const contactOnly=process.env.ORBITA_CONTACT_ONLY==='1';
+// A real grazing launch heats paired tracks on the two surviving surfaces.
+const grazingScene=new env.window.OrbitaLocalSimulation();
+const pair=['Terra','Lua'].map(name=>grazingScene.state.bodies.find(b=>b.name===name));
+grazingScene.request('collision-launch',{source:pair[1].id,target:pair[0].id,speed:30,angle:37});
+grazingScene.advance(.02);
+const graze=grazingScene.state.events.at(-1);
+assert.equal(graze.second_survivor,pair[1].id);
+renderer.knownImpacts.clear();renderer.observeImpacts(grazingScene.state);
+for(const [i,body] of pair.entries()){
+ const normal=graze.normal.map(v=>i?-v:v),yaw=Math.atan2(normal[0],normal[1]),pitch=Math.asin(normal[2]);
+ const view={yaw,pitch,rotationTime:graze.time,now:1700};
+ const effect=renderer.activeImpacts(body.id,1700).at(-1);
+ assert(effect?.grazing);assert.equal(!!effect.airChange,false);
+ assert(R.surfaceToWorld(body,effect.point,graze.time).every((v,k)=>Math.abs(v-normal[k])<1e-9));
+ for(const [side,orientation] of [['frente',view],['verso',{...view,yaw:yaw+Math.PI,pitch:-pitch}]]){
+  const name='contato-rasante-'+body.name+'-'+side;
+  capture(name,body,orientation);frames.at(-1).size=384;
+  frames.push({...frames.at(-1),name:name+'-base',uniforms:recorded.map(u=>u.name==='uGrazing'?{...u,value:0}:u)});
+ }
+ assert.equal(renderer.activeImpacts(body.id,7000).length,0);
+}
+renderer.impactVisuals.clear();
+const tideOnly=process.env.ORBITA_TIDE_ONLY==='1';
+// Compare actual radial launches at the same separation and camera orientation.
+for(const [label,speed] of [['rapida',80],['lenta',1]]){
+ const sim=new env.window.OrbitaLocalSimulation();
+ const earth=sim.state.bodies.find(b=>b.name==='Terra'),moon=sim.state.bodies.find(b=>b.name==='Lua');
+ sim.launchCollision({target:earth.id,source:moon.id,angle:0,speed});sim.state.bodies=[earth,moon];
+ const distance=1.02*(earth.radius+moon.radius);
+ while(Math.hypot(...moon.position.map((v,k)=>v-earth.position[k]))*149597870.7>distance)sim.advance(1/86400);
+ assert.equal(sim.state.events.length,0);
+ for(const [world,other,sign] of [[earth,moon,1],[moon,earth,-1]]){
+  const tide=R.tidalResponse(world,other,[sign*distance,0,0]);
+  const view={comparison:true,light:null,yaw:.35,pitch:.30,tide:{...tide,shedding:0}};
+  capture('mare-'+world.name+'-'+label,world,view);frames.at(-1).size=512;
+  if(label==='lenta'){
+   capture('mare-'+world.name+'-fria',world,{...view,tide:{...view.tide,heat:0}});frames.at(-1).size=512;
+  }
+ }
+}
 // Same physical remnant and fixed projection: isolate heating, crust and radius.
 const magmaGlobe=JSON.parse(JSON.stringify(impactGlobe));
 renderer.observeImpacts(collisionScene.state,true);renderer.knownImpacts.clear();renderer.observeImpacts(collisionScene.state);
@@ -203,7 +299,7 @@ if(process.argv[2]==='prepare'){
  // Optional smaller framebuffer for software GLES on constrained machines.
  const sizeLimit=Number(process.env.ORBITA_GPU_SIZE);
  if(sizeLimit>=256)for(const frame of frames)frame.size=Math.min(frame.size,sizeLimit);
- fs.writeFileSync(path.join(directory,'input.json'),JSON.stringify({vertex:R.vertexShader,fragment:R.fragmentShader,earth:earthTexture,surfaces:surfaceImages,frames:magmaOnly?frames.filter(f=>/^magma-/.test(f.name)):contactOnly?frames.filter(f=>/^(contato-|vapor-)/.test(f.name)):fragmentOnly?frames.filter(f=>/^fragmento-/.test(f.name)):fractureOnly?frames.filter(f=>/^fratura-/.test(f.name)):j1407Only?frames.filter(f=>/^J1407b/.test(f.name)||['Saturno','Saturno-Sol-oposto','Urano','Urano-Sol-oposto'].includes(f.name)):impactOnly?frames.filter(f=>/^(impacto-|referencia-|pluma-)/.test(f.name)):frames}));
+ fs.writeFileSync(path.join(directory,'input.json'),JSON.stringify({vertex:R.vertexShader,fragment:R.fragmentShader,earth:earthTexture,surfaces:surfaceImages,frames:tideOnly?frames.filter(f=>f.name.startsWith('mare-')):magmaOnly?frames.filter(f=>/^magma-/.test(f.name)):contactOnly?frames.filter(f=>/^(contato-|vapor-)/.test(f.name)):fragmentOnly?frames.filter(f=>/^fragmento-/.test(f.name)):fractureOnly?frames.filter(f=>/^fratura-/.test(f.name)):j1407Only?frames.filter(f=>/^J1407b/.test(f.name)||['Saturno','Saturno-Sol-oposto','Urano','Urano-Sol-oposto'].includes(f.name)):impactOnly?frames.filter(f=>/^(impacto-|referencia-|pluma-)/.test(f.name)):frames}));
 }else{
  assert.equal(process.argv[2],'check','Use bash tests/gpu-render.sh [output-directory].');
  const output=JSON.parse(fs.readFileSync(path.join(directory,'output.json'),'utf8'));
@@ -214,6 +310,28 @@ if(process.argv[2]==='prepare'){
   const pixels=Buffer.from(frame.pixels,'base64');let visible=0;for(let i=3;i<pixels.length;i+=4)if(pixels[i]>100)visible++;
   assert(visible>frame.size**2*.03,frame.name+' empty render');images.set(frame.name,{pixels,size:frame.size});
   fs.writeFileSync(path.join(destination,frame.name+'.png'),pngImage(frame.size,frame.size,pixels));
+ }
+ if(tideOnly||images.has('mare-Lua-fria')){
+  for(const world of ['Terra','Lua']){
+   const cold=images.get('mare-'+world+'-fria').pixels;
+   const changed=label=>{
+    const pixels=images.get('mare-'+world+'-'+label).pixels;
+    let incandescent=0,unchanged=0,surface=0;
+    for(let i=0;i<pixels.length;i+=4){
+     assert.equal(pixels[i+3],cold[i+3],'Tidal heat preserves the silhouette');
+     if(pixels[i+3]<250)continue;
+     surface++;
+     if(pixels[i]-cold[i]>25&&pixels[i]>pixels[i+1]+30)incandescent++;
+     if(Math.abs(pixels[i]-cold[i])<4)unchanged++;
+    }
+    assert(unchanged>surface*.45,'Local volcanism preserves the surrounding terrain');
+    return incandescent;
+   };
+   const fast=changed('rapida'),slow=changed('lenta');
+   assert(slow>fast+150,world+' must show more lava after a slower approach');
+   console.log('Tidal lava pixels',world,{fast,slow});
+  }
+  if(tideOnly)process.exit(0);
  }
  if(magmaOnly){
   const hotPixels=image=>{let n=0;for(let i=0;i<image.pixels.length;i+=4)if(image.pixels[i+3]>240&&image.pixels[i]>180&&image.pixels[i]-image.pixels[i+1]>40)n++;return n;};
@@ -232,7 +350,28 @@ if(process.argv[2]==='prepare'){
   }
   console.log('Magma GPU OK: gradual spread, cooling crust, unchanged silhouette and fully illuminated material.',heating);process.exit(0);
  }
+ if(images.has('contato-rasante-Terra-frente')){
+  for(const name of ['Terra','Lua']){
+   const prefix='contato-rasante-'+name+'-';
+   const {pixels,size}=images.get(prefix+'frente'),base=images.get(prefix+'frente-base').pixels;
+   let changed=0;
+   for(let i=0;i<pixels.length;i+=4)if(pixels[i]-base[i]>12)changed++;
+   assert(changed>20&&changed<size*size*.08,name+' needs a localized contact track');
+   assert(images.get(prefix+'verso').pixels.equals(images.get(prefix+'verso-base').pixels),'The track must stay on the struck hemisphere');
+  }
+  console.log('Grazing contact GPU OK: two localized tracks, rear-side occlusion and expiry.');
+ }
  if(contactOnly){
+  const outsideMoon=name=>{
+   const moon=images.get('contato-mundo-'+name).pixels,base=images.get('contato-mundo-'+name+'-base').pixels;
+   let outside=0;
+   for(let i=3;i<moon.length;i+=4)if(moon[i]>220&&base[i]<15)outside++;
+   return outside;
+  };
+  const firstContact=outsideMoon('borda'),compressed=outsideMoon('comprimida');
+  assert(firstContact>250&&compressed>40&&compressed<firstContact,'The visible lunar limb must compress into the survivor');
+  for(const phase of ['oculta','incorporada'])assert(images.get('contato-mundo-'+phase).pixels.equals(images.get('contato-mundo-'+phase+'-base').pixels),'Buried and far-side material must stay occluded');
+  console.log('Merging worlds GPU OK: textured limb, compression, depth occlusion and complete incorporation.',firstContact,compressed);
   const counts=['contato-0','contato-1','contato-2'].map(name=>{
    const image=images.get(name);let n=0;for(let i=3;i<image.pixels.length;i+=4)if(image.pixels[i]>240)n++;return n;
   });
@@ -292,6 +431,47 @@ if(process.argv[2]==='prepare'){
   assert.equal(bands,30,'Thirty separate annuli must be resolved in actual pixels');
   assert.notDeepEqual(face.pixels,images.get('J1407b-inclinado').pixels);
   console.log('J1407b GLSL OK: 30 resolved rings, tilted geometry, no shadows with reversed/absent star; Saturn and Uranus unchanged by illumination.');process.exit(0);
+ }
+ if(images.has('impacto-cratera-quente')){
+  const contrasts=craterPath.map(([zoom],i)=>{
+   const {size,pixels}=images.get('impacto-percurso-'+i),base=images.get('referencia-percurso-'+i).pixels;
+   // The camera follows the projected contact. Sample inside the crater floor.
+   const radius=Math.floor(size*.012*zoom);
+   let contrast=0,count=0;
+   for(let y=-radius;y<=radius;y++)for(let x=-radius;x<=radius;x++){
+    const k=4*((size/2+y)*size+size/2+x);
+    contrast+=Math.abs(pixels[k]-base[k]);count++;
+   }
+   return contrast/count;
+  });
+  assert(contrasts.every(value=>value>10),'Crater must stay visible at its projected position throughout the camera path');
+  const close=images.get('impacto-percurso-2'),adjacent=images.get('impacto-percurso-3');
+  let unstable=0,samples=0;
+  for(let y=close.size/4;y<close.size*3/4;y++)for(let x=close.size/4;x<close.size*3/4;x++){
+   const k=4*(y*close.size+x);if(Math.abs(close.pixels[k]-adjacent.pixels[k])>10)unstable++;
+   samples++;
+  }
+  assert(unstable<samples*.01,'Subpixel camera motion must preserve resolved crater details');
+  assert(images.get('impacto-percurso-0').pixels.equals(images.get('impacto-percurso-6').pixels),'Returning to orbit must reproduce the original scar');
+  const hot=images.get('impacto-cratera-quente'),cold=images.get('impacto-cratera-fria');
+  let cooled=0;
+  for(let i=0;i<hot.pixels.length;i+=4)if(hot.pixels[i]-cold.pixels[i]>30)cooled++;
+  assert(cooled>hot.size**2*.01,'Lunar melt must visibly cool in the saved contact patch');
+ }
+ if(images.has('impacto-atmosfera-0')){
+  const baseline=images.get('impacto-atmosfera--0.1').pixels;
+  assert(baseline.equals(images.get('impacto-atmosfera-0').pixels),'Air must retain its pre-contact color through contact');
+  for(const [label,minAlpha,maxAlpha] of [['surface',240,255],['halo',2,180]]){
+   const areas=[2,6,13].map(age=>{
+    const image=images.get('impacto-atmosfera-'+age);let changed=0;
+    for(let i=0;i<baseline.length;i+=4){
+     const alpha=baseline[i+3];
+     if(alpha>=minAlpha&&alpha<=maxAlpha&&Math.abs(image.pixels[i]-baseline[i])>3)changed++;
+    }
+    return changed;
+   });
+   assert(areas[0]>0&&areas[0]<areas[1]&&areas[1]<areas[2],label+' atmospheric spread: '+areas);
+  }
  }
  if(impactOnly){
   for(const material of ['rock','water','gas','vacuum']){

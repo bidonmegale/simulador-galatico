@@ -34,7 +34,26 @@
   // Here the approach is already sampled and zero on the slider means contact.
   const lead=window.OrbitaPlanetRenderer.IMPACT_LEAD*1000;
   if(!planetary)effect.born=-lead;
-  return {before,after,source,event,effect,path};
+  return {before,after,source,event,effect,path,stepSeconds:interval*86400};
+ }
+ // Reconstruct exposure along the sampled incoming trajectory. Scrubbing and
+ // replaying the same instant must give the same surface on both canvases.
+ function approachFrame(shot,index){
+  const {before,source,path,stepSeconds}=shot,tides=window.OrbitaCollisions;
+  const i=Math.floor(index),q=path[i].map((v,k)=>v+((path[i+1]||path[i])[k]-v)*(index-i));
+  const offset=q.map(v=>v*before.radius);
+  function response(body,other,delta){
+   const tide=window.OrbitaPlanetRenderer.tidalResponse(body,other,delta);
+   if(!tide)return null;
+   let heat=0;
+   for(let j=path.length-1;j>index;j--){
+    const next=j-1<index?q:path[j-1],fraction=Math.min(1,j-index);
+    const d=(Math.hypot(...path[j])+Math.hypot(...next))*.5*before.radius;
+    heat=tides.heatAfterTide(heat,tides.tideStress(body,other,d),stepSeconds*fraction);
+   }
+   return {...tide,heat};
+  }
+  return {q,targetTide:response(before,source,offset),sourceTide:response(source,before,offset.map(v=>-v))};
  }
  function create(renderer){
   const $=id=>document.getElementById(id),dialog=$('impact-study');
@@ -68,11 +87,10 @@
     if(planetary)renderer.drawGenesis(g,body,[],x,y,r,{...options,contactSeconds:seconds,projectile:shot.source,contactNormal:shot.event.normal});
     else{renderer.draw(g,body,x,y,r,options);renderer.drawImpactOverlay(g,body,x,y,r,options);}
    }else{
-    const index=-seconds/approachSeconds*(shot.path.length-1),i=Math.floor(index);
-    const q=shot.path[i].map((v,k)=>v+((shot.path[i+1]||shot.path[i])[k]-v)*(index-i));
-    renderer.draw(g,body,x,y,r,options);
+    const {q,targetTide,sourceTide}=approachFrame(shot,-seconds/approachSeconds*(shot.path.length-1));
+    renderer.draw(g,body,x,y,r,{...options,tide:targetTide});
     renderer.draw(g,shot.source,x+(q[0]-center[0])*r*zoom,y-(q[2]-center[1])*r*zoom,
-     Math.max(2.3,r*zoom*shot.source.radius/body.radius),{...options,center:[0,0],zoom:1});
+     Math.max(2.3,r*zoom*shot.source.radius/body.radius),{...options,tide:sourceTide,center:[0,0],zoom:1});
    }
   }
   function render(now){
@@ -94,5 +112,5 @@
   dialog.addEventListener('close',()=>{playing=false;});
   return {open(){dialog.showModal();select();},render};
  }
- window.OrbitaImpactComparison={encounter,create};
+ window.OrbitaImpactComparison={encounter,approachFrame,create};
 })();

@@ -30,7 +30,7 @@ console.log('Debris dust OK: cached mineral texture, finite density, determinist
 
 // Repeated collisions retain old rings; a moon uses its batch, never its duplicate name.
 const draws=[];renderer.draw=(g,b,x,y,r,options)=>{draws.push({b,options});return true;};renderer.drawImpactOverlay=()=>{};
-const context=new Proxy({}, {get:()=>()=>{},set:()=>true});
+const context=new Proxy({}, {get:(_,key)=>key==='createRadialGradient'?()=>({addColorStop(){}}):()=>{},set:()=>true});
 const packet={...disk[8],batch:'new'};
 const oldMoon={id:'old-8',name:'Lua de impacto 1',parent:'host',radius:10,impact_origin:{batch:'old',group:1},position:[.001,0,0]};
 const newMoon={...oldMoon,id:'new-8',radius:100,impact_origin:{batch:'new',group:1}};
@@ -39,3 +39,16 @@ assert(draws.some(d=>d.b.id==='new-8'&&d.options.time===.7),'Final moon uses cur
 assert(draws.find(d=>d.b.id==='host').b.impact_disk.some(p=>p.batch==='visual'),'Previous inner rings remain visible');
 assert.equal(draws.find(d=>d.b.id==='new-8').options.fragmentHeat,.16,'Formation has no abrupt white flash at completion');
 console.log('Moon presentation OK: repeated-impact identity, persistent previous rings, slow rotation and continuous completion heat.');
+
+const contacts=[1,2].map(id=>({id:String(id),time:id,radius:.08,position:[2,0,0]}));
+const merged={id:'planet',lunar_contacts:contacts},snapshot={bodies:[merged]};
+renderer.observeImpacts(snapshot,true,false);
+assert.equal(renderer.lunarFlashes.size,2);
+const starts=[...renderer.lunarFlashes.values()].map(f=>f.start);
+assert(starts[1]>starts[0]);
+let sparks=0;
+const flashContext=new Proxy({}, {get:(_,key)=>key==='createRadialGradient'?()=>({addColorStop(){}}):key==='stroke'?()=>sparks++:()=>{},set:()=>true});
+for(const front of [false,true])renderer.drawDebris(flashContext,merged,0,0,50,{now:starts[0]+50},front);
+assert.equal(sparks,16,'First contact remains visible after the disk disappears');
+renderer.observeImpacts(snapshot);assert.deepEqual([...renderer.lunarFlashes.values()].map(f=>f.start),starts);
+renderer.observeImpacts(snapshot,true);assert.equal(renderer.lunarFlashes.size,0);

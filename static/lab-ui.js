@@ -1,9 +1,11 @@
 /* Planetary laboratory UI; state-changing experiments use the existing API. */
-window.createOrbitaLabUI=function({getState,api,renderer,light,toast,calendar,selected}){
+window.createOrbitaLabUI=function({getState,api,renderer,light,drawSphere,toast,calendar,selected}){
  const $=id=>document.getElementById(id),M=window.OrbitaLab;
  let target=null,undo=[],busy=false,timeJumpBusy=false,lastFormTarget=null,previewYaw=.7,previewPitch=.35,previewRoll=0,previewZoom=1,previewKey='',meteorReturnSpeed=null,picking=false,pickWasPlaying=false,aim={latitude:0,longitude:0},previewView=null,lastPreviewNow=0,cinemaSuppressed=false,cinemaProjectile=null,chartKey='',gameChartKey='',factorsKey='',tipsKey='',reportKey='';
 
  const scene=$('lab-dialog');scene.hidden=true;
+ const sphereFlights=[];
+ let launchSequence=0;
  let dismissed=null,proximityOpened=false;
  scene.classList.toggle('lab-overlay',true);
  Object.defineProperty(scene,'open',{get:()=>!scene.hidden});
@@ -14,6 +16,7 @@ window.createOrbitaLabUI=function({getState,api,renderer,light,toast,calendar,se
   document.body.classList.toggle('lab-active',true);
  };
  scene.close=()=>{
+  sphereFlights.length=0;
   const hadFocus=scene.contains?.(document.activeElement);
   scene.hidden=true;dismissed=target;document.body.classList.toggle('lab-active',false);
   if(!busy&&!timeJumpBusy)$('game-evolve-submit').disabled=false;
@@ -29,24 +32,30 @@ window.createOrbitaLabUI=function({getState,api,renderer,light,toast,calendar,se
  sidebar.innerHTML='<span class="eyebrow">BANCADA EXPERIMENTAL</span><h3>Transforme. Observe. Compare.</h3><p class="field-hint">Prepare uma intervenção, aplique e avance o tempo para testar sua hipótese.</p>';
  scene.append(sidebar);
  const nav=document.createElement('nav');nav.className='lab-tabs';nav.setAttribute('aria-label','Áreas do laboratório');sidebar.append(nav);
- const workspace=document.createElement('div');workspace.className='lab-workspace';sidebar.append(workspace);
- const chooser=document.createElement('select');chooser.id='lab-area';chooser.setAttribute('aria-label','Explorar planeta');chooser.innerHTML='<option value="">Explorar…</option><option value="life">Vida</option><option value="space">Civilização</option><option value="experiments">Experimentos</option><option value="results">Resultados</option>';nav.append(chooser);chooser.onchange=()=>selectPage(chooser.value);
  const panels={};
- for(const [key,label] of [['experiments','Experimentos'],['results','Resultados'],['life','Vida'],['space','Civilização']]){
-  const button=document.createElement('button');button.type='button';button.textContent=label;button.id='lab-tab-'+key;button.setAttribute('aria-controls','lab-page-'+key);nav.append(button);
-  const panel=document.createElement('div');panel.id='lab-page-'+key;workspace.append(panel);panels[key]=panel;
-  button.onclick=()=>selectPage(key);
+ for(const [key,label,icon] of [['life','Vida','🌱'],['space','Civilização','🏛️'],['experiments','Experimentos','🧪'],['results','Resultados','📊']]){
+  const button=document.createElement('button');button.type='button';button.textContent=icon+' '+label;button.setAttribute('aria-label',label);button.id='lab-tab-'+key;button.setAttribute('aria-controls','lab-page-'+key);nav.append(button);
+  const panel=document.createElement('div');panel.id='lab-page-'+key;panel.className='lab-workspace';nav.append(panel);panels[key]=panel;
+  button.onclick=()=>selectPage(scene.dataset.area===key ? '' : key);
  }
- function selectPage(key){chooser.value=key;workspace.hidden=!key;scene.dataset.area=key;for(const [name,panel] of Object.entries(panels)){panel.hidden=name!==key;$('lab-tab-'+name).setAttribute('aria-pressed',String(name===key));}}
+ function selectPage(key){scene.dataset.area=key;for(const [name,panel] of Object.entries(panels)){panel.hidden=name!==key;$('lab-tab-'+name).setAttribute('aria-expanded',String(name===key));}}
  const protocols=document.createElement('div');protocols.className='lab-protocols';
- protocols.innerHTML='<span class="eyebrow">PONTO DE PARTIDA</span><label>Protocolos de investigação<select id="lab-protocol"><option value="">Escolha uma hipótese…</option><option value="ice">Glaciação · aumentar a reflexão</option><option value="greenhouse">Aquecimento · reter calor</option><option value="ocean">Oceano · depositar uma camada de 10 m</option><option value="microbes">Vida · testar sobrevivência microbiana</option><option value="colony">Colônia · preparar habitats fechados</option><option value="pulse">Choque térmico · recuperação do clima</option><option value="probe">Gigante · sondar a camada de 10 bar</option></select></label><p id="lab-protocol-hint" class="field-hint" role="status">O protocolo preenche os controles. Você decide quando aplicar.</p>';
+ protocols.innerHTML='<span class="eyebrow">PONTO DE PARTIDA</span><label>Protocolos de investigação<select id="lab-protocol"><option value="">Escolha uma hipótese…</option><option value="greenhouse">Aquecimento · reter calor</option><option value="ocean">Água · observar mudanças de fase</option><option value="colony">Colônia · preparar habitats fechados</option><option value="probe">Gigante · sondar a camada de 10 bar</option></select></label><p id="lab-protocol-hint" class="field-hint" role="status">O protocolo preenche os controles. Você decide quando aplicar.</p>';
  panels.experiments.append(protocols,$('lab-experiments'));
  const collisionControl=document.createElement('label');collisionControl.className='lab-collision-control';collisionControl.innerHTML='<input id="collisions" type="checkbox" checked> Ativar colisões entre corpos';panels.experiments.prepend(collisionControl);
 
+ const tides=window.OrbitaPlanetRenderer.tideSettings;
+ for(const [id,key,scale] of [['tide-rigidity','rigidity',1],['tide-stretch','maxStretch',100],['tide-start','startRadii',1]]){
+  const input=$(id);
+  input.onchange=()=>{
+   if(input.value!==''&&input.validity.valid)tides[key]=input.valueAsNumber/scale;
+   input.value=String(tides[key]*scale);
+  };
+ }
  let collisionKey='';
  function updateCollision(){
   const b=body(),valid=b?.kind==='planet'&&b.mass>0;
-  const sources=valid?getState().bodies.filter(x=>x.id!==b.id&&['planet','moon','asteroid'].includes(x.kind)&&x.mass>0&&x.mass<=b.mass&&!x.debris):[];
+  const sources=valid?getState().bodies.filter(x=>x.id!==b.id&&['planet','moon','asteroid'].includes(x.kind)&&x.mass>0&&x.mass<=b.mass&&!x.debris&&!x.stream):[];
   const key=JSON.stringify([b?.id,sources.map(x=>[x.id,x.name])]);
   if(key!==collisionKey){
    collisionKey=key;const select=$('collision-source'),previous=select.value;select.replaceChildren();
@@ -54,6 +63,17 @@ window.createOrbitaLabUI=function({getState,api,renderer,light,toast,calendar,se
    if(sources.some(x=>x.id===previous))select.value=previous;
    $('collision-feedback').textContent=valid?(sources.length?'':'Nenhum corpo com massa compatível disponível.'):'Selecione um planeta para este experimento.';
   }
+  const disk=b?.impact_disk?.filter(p=>p.lunar),packet=disk?.at(-1);
+  const moon=sources.findLast(x=>x.parent===b.id&&x.impact_origin?.birth_a);
+  let phase='';
+  if(packet){
+   const age=getState().time-packet.born;
+   phase=age<packet.period?'1 · Espiral de ejeção':age<packet.settle*.5?'2 · Disco de rocha e vapor':age<packet.settle*2?'3 · Achatamento e chuva de magma':'4 · Acreção além do limite de Roche';
+  }else if(moon){
+   const hot=moon.environment?.temperature_k>2100;
+   phase=(hot?'5 · Lua incandescente':'6 · Resfriamento e afastamento')+' · '+Math.round(moon.kepler.a*149597870.7).toLocaleString('pt-BR')+' km do centro';
+  }
+  $('lunar-phase').textContent=phase;
   $('collision-target').textContent=b?.name||'—';
   $('collision-launch').disabled=busy||!valid||!sources.length;
  }
@@ -67,11 +87,37 @@ window.createOrbitaLabUI=function({getState,api,renderer,light,toast,calendar,se
   finally{busy=false;updateCollision();}
  };
 
- const thermal=document.createElement('details');thermal.id='lab-thermal-action';thermal.className='lab-action';
- thermal.innerHTML='<summary>↗ Pulsos térmicos</summary><form id="lab-thermal-form"><label>Variação de temperatura (K)<input id="lab-thermal-delta" type="number" min="-500" max="500" step="any" value="30" required></label><p class="field-hint">Aqueça ou resfrie instantaneamente a média do mundo. O equilíbrio não muda: avance o tempo e observe o retorno. Modelo educativo, sem mecanismo de engenharia.</p><button id="lab-thermal-submit" class="primary wide">Aplicar pulso térmico</button></form>';
- const seed=document.createElement('details');seed.id='lab-seed-action';seed.className='lab-action';
- seed.innerHTML='<summary>✳ Semear vida microbiana</summary><form id="lab-seed-form"><label>Inóculo (pontos percentuais)<input id="lab-seed-amount" type="number" min="0.1" max="100" step="any" value="10" required></label><p class="field-hint">Adiciona vida microbiana ao índice fictício do jogo. Um ambiente hostil pode eliminá-la; não cria oxigênio, colonos ou vida complexa. Avance os anos para testar a sobrevivência.</p><button id="lab-seed-submit" class="primary wide">Introduzir microrganismos</button></form>';
- $('lab-experiments').append(thermal,seed);
+ const sphereHints={
+  water:'A água chega a 20 °C. Temperatura e pressão determinam quanto permanece líquido, congela ou vira vapor.',
+  co2:'O CO₂ aumenta a pressão e reforça o efeito estufa. Avance o tempo para acompanhar o aquecimento.',
+  oxygen:'O O₂ aumenta a pressão e enriquece o ar em oxigênio. Confira a resposta dos colonos na aba Vida.',
+  nitrogen:'O N₂ aumenta a pressão seca. A porcentagem de O₂ cai por diluição, mas sua pressão parcial permanece igual na entrega.'
+ };
+ function spherePreview(){
+  const b=body();if(!b?.environment||b.environment.model==='giant')return;
+  const water=$('lab-sphere-material').value==='water',mass=Number($('lab-sphere-mass').value),env=b.environment;
+  $('sphere-dose-small').textContent=water?'Camada de 1 cm':'+0,01 bar';
+  $('sphere-dose-large').textContent=water?'Camada de 1 m':'+0,1 bar';
+  const output=$('sphere-dose-preview');
+  if(!Number.isFinite(mass)||mass<1||mass>1e30){output.textContent='Informe uma massa de 1 a 10³⁰ kg.';return;}
+  const fmt=v=>v.toLocaleString('pt-BR',{maximumSignificantDigits:4,notation:(v>=1e8||v>0&&v<.001)?'scientific':'standard'});
+  const delta=water?0:mass*M.gasBarPerKg(b),pressure=env.dry_pressure_bar+delta;
+  const layer=mass/(1000*4*Math.PI*(b.radius*1000)**2);
+  output.textContent=water?`Entrega de ${fmt(mass/1e12)} km³ de água. Distribuída por toda a superfície de ${b.name}, equivale a uma camada de ${fmt(layer)} m antes das mudanças de fase.`:`Pressão seca em ${b.name}: ${fmt(env.dry_pressure_bar)} → ${fmt(pressure)} bar (acréscimo de ${fmt(delta)} bar).`;
+  if(mass+(water?env.added_water_liters:0)>env.base_mass_kg*.01||!water&&pressure>200)output.textContent+=' Essa dose excede o limite do modelo.';
+ }
+ function sphereHint(){$('lab-sphere-hint').textContent=sphereHints[$('lab-sphere-material').value];spherePreview();}
+ function setSphereDose(large){
+  const b=body();if(!b?.environment)return;
+  const water=$('lab-sphere-material').value==='water';
+  const mass=water?(large?1:.01)*1000*4*Math.PI*(b.radius*1000)**2:(large?.1:.01)/M.gasBarPerKg(b);
+  $('lab-sphere-mass').value=Number(mass.toPrecision(10));spherePreview();
+ }
+ $('sphere-dose-small').onclick=()=>setSphereDose(false);
+ $('sphere-dose-large').onclick=()=>setSphereDose(true);
+ $('lab-sphere-mass').oninput=spherePreview;
+ $('lab-sphere-action').addEventListener('toggle',spherePreview);
+ $('lab-sphere-material').onchange=sphereHint;
  const dashboard=scene.querySelector('.lab-dashboard');
  const metrics=scene.querySelector('.lab-metrics');metrics.classList.add?.('lab-telemetry');stage.append(metrics,$('lab-status'));
  while(dashboard.firstChild)panels.results.append(dashboard.firstChild);
@@ -116,32 +162,27 @@ window.createOrbitaLabUI=function({getState,api,renderer,light,toast,calendar,se
  $('lab-protocol').onchange=()=>{
   const b=body();if(!b?.environment)return;const giant=b.environment.model==='giant',choice=$('lab-protocol').value;
   if(!choice)return;
-  if((giant&&['ice','greenhouse','ocean','microbes'].includes(choice))||(!giant&&choice==='probe')){$('lab-protocol-hint').textContent=giant?'Este protocolo requer uma superfície sólida.':'A sondagem requer um gigante gasoso ou de gelo.';return;}
+  if((giant&&['greenhouse','ocean'].includes(choice))||(!giant&&choice==='probe')){$('lab-protocol-hint').textContent=giant?'Este protocolo requer uma superfície sólida.':'A sondagem requer um gigante gasoso ou de gelo.';return;}
   let action,hint;
   const set=(id,value)=>$(id).value=value;
-  if(choice==='ice'||choice==='greenhouse'){action='lab-rocky-atmos-action';set('lab-pressure-input',choice==='ice'?1:3);set('lab-greenhouse',choice==='ice'?10:150);set('lab-albedo',choice==='ice'?.75:.2);hint='Compare a temperatura de destino com a atual; aplique e avance 30 dias para acompanhar a resposta.';}
-  if(choice==='ocean'){action='lab-water-action';set('lab-water-amount',4*Math.PI*(b.radius*1000)**2*10*1000/1e18);set('lab-water-unit','1e18');set('lab-water-temperature',20);hint='Volume equivalente a 10 m sobre toda a superfície. A água pode congelar ou vaporizar, conforme as condições.';}
-  if(choice==='microbes'){action='lab-seed-action';set('lab-seed-amount',10);hint='Introduza 10 pontos de vida microbiana e avance 100 anos. Confira a sobrevivência na área Vida.';}
-  if(choice==='pulse'){action='lab-thermal-action';set('lab-thermal-delta',30);hint='Aplique +30 K, observe a mudança das fases e avance o tempo para investigar a recuperação.';}
+  if(choice==='greenhouse'||choice==='ocean'){action='lab-sphere-action';set('lab-sphere-material',choice==='ocean'?'water':'co2');sphereHint();hint=sphereHints[$('lab-sphere-material').value];}
   if(choice==='colony'){action=null;const lifeAction=$('game-settings-form').closest?.('details');if(lifeAction)lifeAction.open=true;set('game-habitats',100);set('game-oxygen',giant?0:21);hint='Aplique o suporte à vida, depois envie colonos. Habitats não garantem recursos ilimitados.';}
   if(choice==='probe'){action='lab-giant-action';set('lab-probe-pressure',10);hint='Consulte 10 bar e compare a temperatura e a densidade com a referência de 1 bar.';}
   if(action)$(action).open=true;$('lab-protocol-hint').textContent=hint;
  };
- $('lab-thermal-form').onsubmit=e=>{e.preventDefault();return experiment({action:'thermal_pulse',delta_k:Number($('lab-thermal-delta').value)},'pulso térmico');};
- $('lab-seed-form').onsubmit=e=>{e.preventDefault();return experiment({action:'seed_life',amount:Number($('lab-seed-amount').value)/100},'semear microrganismos');};
  const n=(v,d=2)=>new Intl.NumberFormat('pt-BR',{maximumFractionDigits:d}).format(v);
  const big=v=>Math.abs(v)>=1e6?v.toExponential(3).replace('.',','):n(v,3);
  const temperature=v=>v>2000?'Fora do modelo':`${n(v-273.15,2)} °C`;
  function body(){return getState()?.bodies.find(b=>b.id===target);}
- function controls(enabled){$('lab-pick-target').disabled=!enabled||busy;$('lab-play').disabled=picking||busy;for(const id of ['lab-thermal-submit','lab-seed-submit','lab-water-submit','lab-meteor-submit','lab-atmos-submit','lab-giant-submit','game-settings-submit','game-colony-submit','game-evolve-submit','lab-step'])$(id).disabled=!enabled||busy;$('lab-undo').disabled=!undo.length||busy;if(picking)$('lab-step').disabled=true;}
+ function controls(enabled){$('lab-pick-target').disabled=!enabled||busy;$('lab-play').disabled=picking||busy;for(const id of ['lab-mirror-submit','lab-sphere-submit','lab-meteor-submit','lab-giant-submit','game-settings-submit','game-colony-submit','game-evolve-submit','lab-step'])$(id).disabled=!enabled||busy;$('lab-undo').disabled=!undo.length||busy;if(picking)$('lab-step').disabled=true;}
  function defaults(b){
   if(!b.environment||lastFormTarget===b.id)return;lastFormTarget=b.id;
   const c=M.gameEnsure(b);$('game-strategy').value=c.strategy;$('game-oxygen').value=c.oxygen_percent;$('game-habitats').value=c.habitats*100;
-  $('lab-water-amount').value=1;$('lab-water-unit').value='1e18';$('lab-water-temperature').value=20;
+  $('lab-mirror-gain').value=b.environment.mirror_gain_percent??0;
+  $('lab-sphere-material').value='water';$('lab-sphere-mass').value=1e18;sphereHint();
   const initial=window.OrbitaPlanetRenderer.pickSurface(b,0,0,{time:getState().time,rotationTime:renderer.rotationTime(b,getState().time),yaw:previewYaw,roll:previewRoll,pitch:previewPitch});if(initial)setAim(initial.latitude,initial.longitude);
   $('lab-projectile-type').value='meteor';$('lab-water-fraction').value=0;$('lab-rock-fraction').value=100;$('lab-metal-fraction').value=0;$('lab-diameter').value=10;$('lab-density').value=3000;$('lab-speed').value=20;
   if(b.environment?.model==='giant'){const e=b.environment;$('lab-probe-pressure').value=e.probe_pressure_bar;$('lab-internal-flux').value=e.internal_flux_w_m2;$('lab-optical-depth').value=e.optical_depth;$('lab-giant-albedo').value=e.albedo;}
-  if(b.environment){$('lab-pressure-input').value=b.environment.dry_pressure_bar;$('lab-greenhouse').value=b.environment.greenhouse_k;$('lab-albedo').value=b.environment.albedo;}
  }
  async function open(id,fromProximity=false){
   if(scene.open&&target===id)return;
@@ -166,6 +207,10 @@ window.createOrbitaLabUI=function({getState,api,renderer,light,toast,calendar,se
    if(picking&&pickWasPlaying)snapshot.paused=false;
    if(data.action==='meteor'&&meteorReturnSpeed===null)meteorReturnSpeed=snapshot.speed;
    const result=await api('lab-action',{target,...data});
+   if(data.action==='sphere'){
+    $('game-oxygen').value=body().environment.civilization.oxygen_percent;
+    if(!renderer.reducedMotion)sphereFlights.push({target,start:null,material:data.material,mass:data.mass_kg,lane:launchSequence++%5});
+   }
    if(data.action==='meteor'){
     // Direct globe navigation dismisses one shot; the checkbox controls future shots.
     globeControls.reset();cinemaSuppressed=false;
@@ -186,7 +231,7 @@ window.createOrbitaLabUI=function({getState,api,renderer,light,toast,calendar,se
  function pickMode(enabled,resume=true){
   if(enabled===picking)return;
   picking=enabled;previewKey='';
-  $('lab-pick-target').textContent=enabled?'✓ Concluir seleção':'◎ Escolher no globo';$('lab-pick-target').setAttribute('aria-pressed',String(enabled));
+  $('lab-pick-target').textContent=enabled?'✓ Concluir seleção':'◎ Escolher no globo';$('lab-pick-target').setAttribute('aria-expanded',String(enabled));
   $('universe').style.cursor=enabled?'crosshair':'';
   $('lab-globe-hint').textContent=enabled?'CLIQUE NA SUPERFÍCIE PARA MARCAR · ARRASTE PARA GIRAR':'Arraste para girar · roda ou pinça para aproximar';
   $('lab-target-status').textContent=enabled?'Tempo pausado para mirar. Clique no planeta; arraste para escolher o outro lado.':'Mira definida. Você pode ajustar as coordenadas ou escolher outro ponto.';
@@ -228,7 +273,7 @@ window.createOrbitaLabUI=function({getState,api,renderer,light,toast,calendar,se
   const factorsSignature=JSON.stringify([b.id,...Object.values(m.factors).map(v=>Math.round(v*100))]);
   if(factorsSignature!==factorsKey){factorsKey=factorsSignature;
   $('game-factors').replaceChildren();
-  for(const [key,label] of [['temperature','Temperatura'],['pressure','Pressão'],['water','Água líquida'],['oxygen','Oxigênio'],['gravity','Gravidade']]){const row=document.createElement('span');const score=m.factors[key];row.className=score>=.75?'factor-good':score>=.4?'factor-warning':'factor-danger';row.textContent=`${label}: ${n(score*100,0)}% · ${score>=.75?'favorável':score>=.4?'limitante':'crítico'}`;$('game-factors').append(row);}
+  for(const [key,label] of [['temperature','Temperatura'],['pressure','Adequação da pressão'],['water','Água líquida'],['oxygen','Adequação do oxigênio'],['gravity','Gravidade']]){const row=document.createElement('span');const score=m.factors[key];row.className=score>=.75?'factor-good':score>=.4?'factor-warning':'factor-danger';row.textContent=`${label}: ${n(score*100,0)}% · ${score>=.75?'favorável':score>=.4?'limitante':'crítico'}`;$('game-factors').append(row);}
   }
   const tipsSignature=JSON.stringify([b.id,m.tips]);
   if(tipsSignature!==tipsKey){tipsKey=tipsSignature;
@@ -318,10 +363,12 @@ window.createOrbitaLabUI=function({getState,api,renderer,light,toast,calendar,se
   const overviewKey=JSON.stringify([b.name,evolutionRows,m.status]);
   if(overview.dataset.snapshot!==overviewKey){overview.dataset.snapshot=overviewKey;overview.replaceChildren();const eyebrow=document.createElement('span');eyebrow.className='eyebrow';eyebrow.textContent='EVOLUÇÃO DO PLANETA';const title=document.createElement('h3');title.textContent=b.name;const list=document.createElement('dl');for(const [label,value] of evolutionRows){const term=document.createElement('dt'),detail=document.createElement('dd');term.textContent=label;detail.textContent=value;list.append(term,detail);}const status=document.createElement('p');status.className='field-hint';status.textContent=m.status;const hint=document.createElement('p');hint.className='field-hint';hint.textContent=giant?'Temperaturas de referência a 1 bar.':'A temperatura de destino indica a tendência do clima nas condições atuais. Avance o tempo para acompanhar a evolução.';const compositionNote=document.createElement('p');compositionNote.className='field-hint';compositionNote.textContent='Composição de referência: não muda com os experimentos. O modelo acompanha pressão, temperatura e oxigênio do jogo, sem simular a química dos gases.';overview.append(eyebrow,title,list,status,hint,compositionNote);}
 
-  $('lab-seed-action').hidden=giant;
+  $('lab-sphere-action').hidden=giant;$('lab-mirror-action').hidden=giant;
+  if(!giant&&$('lab-sphere-action').open)spherePreview();
+  if(!giant&&$('lab-mirror-action').open)mirrorPreview();
   const entries=b.environment.experiments,signature=JSON.stringify(entries.map(e=>[e.id,e.type]));
   if(signature!==notebookKey){notebookKey=signature;$('lab-notebook-entries').replaceChildren();if(!entries.length)$('lab-notebook-entries').textContent='Nenhuma intervenção ainda. Prepare seu primeiro experimento.';for(const entry of [...entries].reverse()){const row=document.createElement('article'),title=document.createElement('strong'),description=document.createElement('p');title.textContent=`Ano ${n(entry.time/M.YEAR_DAYS,2)} · ${entry.type==='thermal_pulse'?'Pulso térmico':entry.type==='seed_life'?'Semeadura':entry.type==='impact'?'Impacto':'Intervenção'}`;description.textContent=entry.description;row.append(title,description);$('lab-notebook-entries').append(row);}}
-  $('lab-water-action').hidden=giant;$('lab-rocky-atmos-action').hidden=giant;$('lab-giant-action').hidden=!giant;
+  $('lab-giant-action').hidden=!giant;
   $('lab-context').textContent=giant?'Atmosfera H₂/He: colônias dependem de habitats flutuantes. Gráfico térmico e equilíbrio referem-se a 1 bar.':'Modifique o ambiente e acompanhe a resposta da biosfera e da população no modo jogo.';
   for(const [id,rocky,gas] of [['temperature','Temperatura agora','Temperatura a 1 bar'],['equilibrium','Temperatura de destino','Temperatura de destino a 1 bar'],['pressure','Pressão do ar','Pressão da camada consultada'],['water','Água na superfície','Densidade na camada'],['phase','Estado da água','Composição da atmosfera'],['layer','Profundidade da água adicionada','Variação da pressão com a altura']])$(`lab-${id}-label`).textContent=giant?gas:rocky;
   const help=giant?{
@@ -356,6 +403,7 @@ window.createOrbitaLabUI=function({getState,api,renderer,light,toast,calendar,se
    $('lab-model-detail').textContent+=` · calor interno: ${n(m.internal_flux_w_m2,3)} W/m² · retenção óptica a 1 bar: ${n(b.environment.optical_depth,3)}`;
   }
   const latest=b.environment.experiments.at(-1),c=b.environment.civilization;
+  $('lab-sphere-result').textContent=latest?.type==='sphere'?latest.description:'';
   $('lab-compare').hidden=!latest;
   if($('lab-compare').open)updateComparison(b,m,latest);
   const reportSignature=JSON.stringify([b.id,latest?.id,Math.round(m.temperature_k*100),Math.round(m.pressure_bar*10000),Math.floor(c.years*2),Math.round(c.ecological_stress*100),Math.round(c.infrastructure_damage*100),Math.round((b.environment.impact_dust||0)*100),Math.floor(c.population)]);
@@ -376,7 +424,7 @@ window.createOrbitaLabUI=function({getState,api,renderer,light,toast,calendar,se
   for(const [id,planet] of [['lab-before-canvas',{...b,...snapshot}],['lab-current-canvas',b]]){
    const canvas=$(id),g=canvas.getContext('2d'),p=window.OrbitaPlanetRenderer.profile(planet),rings=[4,7].includes(p.type),radius=p.ringCount?Math.min(canvas.width,canvas.height)/(2*p.extent+.5):Math.min(canvas.width/(rings?5.8:2.5),canvas.height*.40);
    g.fillStyle='#080e1b';g.fillRect(0,0,canvas.width,canvas.height);
-   if(!renderer.draw(g,planet,canvas.width/2,canvas.height/2,radius,{time:state.time,now,yaw:previewYaw,roll:previewRoll,pitch:previewPitch,light:light(b),comparison:true})){
+   if(!renderer.draw(g,planet,canvas.width/2,canvas.height/2,radius,{approachBodies:planet===b?state.bodies:undefined,time:state.time,now,yaw:previewYaw,roll:previewRoll,pitch:previewPitch,light:light(b),comparison:true})){
     g.fillStyle='#e0e9f3';g.font='12px system-ui';g.fillText('WebGL indisponível · ative a aceleração gráfica',12,canvas.height/2);
    }
   }
@@ -384,7 +432,15 @@ window.createOrbitaLabUI=function({getState,api,renderer,light,toast,calendar,se
  $('lab-compare').addEventListener('toggle',()=>{previewKey='';const b=body();if(b){updateComparison(b,M.analyse(b,getState()),b.environment?.experiments.at(-1));}});
  function render(now=performance.now()){
   if(!$('lab-dialog').open||!target)return;
-  const current=body();if(current)renderComparison(current,getState(),now);
+  const current=body();
+  for(let i=sphereFlights.length-1;i>=0;i--){
+   const flight=sphereFlights[i];
+   flight.start??=now;
+   const progress=Math.max(0,(now-flight.start)/900);
+   if(!current||current.id!==flight.target||progress>=1)sphereFlights.splice(i,1);
+   else drawSphere(current,flight.material,progress,flight.mass,flight.lane);
+  }
+  if(current)renderComparison(current,getState(),now);
  }
  $('lab-meteor-action').addEventListener('toggle',()=>{previewKey='';});
  $('lab-cinema').checked=!renderer.reducedMotion;
@@ -397,25 +453,43 @@ window.createOrbitaLabUI=function({getState,api,renderer,light,toast,calendar,se
  });
  $('game-settings-form').onsubmit=e=>{e.preventDefault();return experiment({action:'game_settings',strategy:$('game-strategy').value,oxygen_percent:Number($('game-oxygen').value),habitats:Number($('game-habitats').value)/100},'ajustar suporte à vida');};
  $('game-colony-form').onsubmit=e=>{e.preventDefault();return experiment({action:'game_colonize',population:Number($('game-colonists').value),technology:Number($('game-colony-tech').value)},'enviar colônia');};
+ $('game-time-mode').onchange=()=>{
+  const replay=$('game-time-mode').value==='replay';
+  $('game-replay-options').hidden=!replay;$('game-replay-duration').required=replay;
+  $('game-replay-duration').disabled=!replay;$('game-replay-unit').disabled=!replay;
+ };
+ $('game-replay-unit').onchange=()=>{const minutes=$('game-replay-unit').value==='60';$('game-replay-duration').max=minutes?'60':'3600';$('game-replay-duration').min=minutes?String(1/60):'1';};
  $('game-evolve-form').onsubmit=async e=>{
   e.preventDefault();
   const years=Number($('game-years').value);
-  if(scene.open)return experiment({action:'game_evolve',years},'evoluir civilização');
+  const replaySeconds=$('game-time-mode').value==='replay'?Number($('game-replay-duration').value)*Number($('game-replay-unit').value):0;
+  if(!Number.isFinite(years)||years<1||years>1000000){toast('Escolha de 1 a 1.000.000 de anos.');return;}
+  if($('game-time-mode').value==='replay'&&(!Number.isFinite(replaySeconds)||replaySeconds<1||replaySeconds>3600)){toast('A reprodução deve durar de 1 segundo a 60 minutos.');return;}
   if(timeJumpBusy||busy)return;
+  if(scene.open)return experiment({action:'game_evolve',years,replaySeconds},'evoluir civilização');
   timeJumpBusy=true;$('game-evolve-submit').disabled=true;$('game-evolve-submit').textContent='Avançando…';
-  try{await api('time-jump',{years});toast(`Todo o sistema avançou ${n(years,0)} anos. Data e outros mundos atualizados.`);}
+  try{await api('time-jump',{years,replaySeconds});toast(`Todo o sistema avançou ${n(years,0)} anos. Data e outros mundos atualizados.`);}
   catch(error){toast(error.message);}
   finally{timeJumpBusy=false;$('game-evolve-submit').disabled=false;$('game-evolve-submit').textContent='Avançar';}
  };
  $('lab-giant-form').onsubmit=e=>{e.preventDefault();return experiment({action:'giant_atmosphere',probe_pressure_bar:Number($('lab-probe-pressure').value),internal_flux_w_m2:Number($('lab-internal-flux').value),optical_depth:Number($('lab-optical-depth').value),albedo:Number($('lab-giant-albedo').value)},'ajustar atmosfera gigante');};
- $('lab-water-form').onsubmit=e=>{e.preventDefault();return experiment({action:'water',liters:Number($('lab-water-amount').value)*Number($('lab-water-unit').value),water_temperature_c:Number($('lab-water-temperature').value)},'adicionar água');};
+ function mirrorPreview(){
+  const b=body(),input=$('lab-mirror-gain'),gain=Number(input.value);
+  if(!b?.environment||b.environment.model==='giant')return;
+  const valid=input.value!==''&&Number.isFinite(gain)&&gain>=0&&gain<=400;
+  const projected=valid?M.analyse({...b,environment:{...b.environment,mirror_gain_percent:gain}},getState()):null;
+  $('lab-mirror-preview').textContent=projected?`Temperatura de destino prevista: ${temperature(projected.equilibrium_k)} · pressão seca: ${n(b.environment.dry_pressure_bar,4)} bar`:'Escolha de 0 a 400%.';
+ }
+ $('lab-mirror-gain').oninput=mirrorPreview;
+ $('lab-mirror-action').addEventListener('toggle',mirrorPreview);
+ $('lab-mirror-form').onsubmit=e=>{e.preventDefault();return experiment({action:'orbital_mirrors',gain_percent:Number($('lab-mirror-gain').value)},'ajustar espelhos orbitais');};
+ $('lab-sphere-form').onsubmit=e=>{e.preventDefault();return experiment({action:'sphere',material:$('lab-sphere-material').value,mass_kg:Number($('lab-sphere-mass').value)},'lançar esfera');};
  $('lab-projectile-type').onchange=()=>{const type=$('lab-projectile-type').value,values=type==='comet'?[70,25,5,600]:type==='metal'?[0,10,90,7800]:[0,100,0,3000];['lab-water-fraction','lab-rock-fraction','lab-metal-fraction','lab-density'].forEach((id,i)=>$(id).value=values[i]);};
  $('lab-meteor-form').onsubmit=e=>{e.preventDefault();return experiment({action:'meteor',projectile_type:$('lab-projectile-type').value,composition:{water:Number($('lab-water-fraction').value),rock:Number($('lab-rock-fraction').value),metal:Number($('lab-metal-fraction').value)},latitude_deg:Number($('lab-target-lat').value),longitude_deg:Number($('lab-target-lon').value),diameter_km:Number($('lab-diameter').value),density:Number($('lab-density').value),speed_kms:Number($('lab-speed').value)},'lançar meteoro');};
- $('lab-atmos-form').onsubmit=e=>{e.preventDefault();return experiment({action:'atmosphere',pressure_bar:Number($('lab-pressure-input').value),greenhouse_k:Number($('lab-greenhouse').value),albedo:Number($('lab-albedo').value)},'ajustar atmosfera');};
  $('lab-play').onclick=()=>api('control',{paused:!getState().paused}).catch(error=>toast(error.message));
  $('lab-step').onclick=async()=>{if(busy)return;busy=true;controls(false);try{const start=getState().time;await api('lab-step',{days:30});toast(`Evolução calculada: ${n(getState().time-start,2)} dias.`);}catch(error){$('lab-error').textContent=error.message;}finally{busy=false;update();}};
  $('lab-undo').onclick=async()=>{
-  if(busy||!undo.length)return;const entry=undo.pop();busy=true;
+  if(busy||!undo.length)return;sphereFlights.length=0;const entry=undo.pop();busy=true;
   try{pickMode(false,false);await api('load',entry.snapshot,{keepLabUndo:true,playback:{paused:entry.snapshot.paused,speed:entry.snapshot.speed}});target=entry.target;lastFormTarget=null;previewKey='';toast('Cenário e tempo restaurados ao instante anterior ao experimento.');}
   catch(error){undo.push(entry);$('lab-error').textContent=error.message;}finally{busy=false;update();}
  };

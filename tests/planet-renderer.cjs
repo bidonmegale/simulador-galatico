@@ -11,7 +11,7 @@ const gl=new Proxy({}, {get:(target,key)=>{
 const contextEvents={};
 const canvas={width:0,height:0,getContext:()=>gl,addEventListener(name,handler){contextEvents[name]??=handler;}};
 const env={window:{devicePixelRatio:1,ORBITA_PLANET_ASSETS:{earth:'data:image/png;base64,example'}},document:{createElement:()=>canvas},WebGLRenderingContext:function(){},Image:class{set src(value){this.onload();}}};
-vm.createContext(env);vm.runInContext(fs.readFileSync('static/planet-renderer.js','utf8'),env);
+vm.createContext(env);for(const file of ['collisions','planet-renderer'])vm.runInContext(fs.readFileSync('static/'+file+'.js','utf8'),env);
 const R=env.window.OrbitaPlanetRenderer,renderer=new R();assert(renderer.available);assert(renderer.earthReady);
 let images=0;const target={drawImage(...args){images++;assert(args.slice(1).every(Number.isFinite));}};
 for(const name of ['Terra','Lua','Júpiter','Saturno','Marte','Vênus','Urano','Netuno','Sol']){
@@ -230,3 +230,20 @@ renderer.impactVisuals.set('gentle-motion',giantShape);renderer.reducedMotion=tr
 shapeAt({now:2000});assert(calls.some(c=>c[1]==='uGiantImpact'&&c[2]===2),'Reduced motion disables advection without replaying the meteor plume');
 renderer.reducedMotion=false;
 console.log('Fluid recovery OK: energy sensitivity, gravity timing, single rebound and reduced-motion material state.');
+
+// Live orbital draws resolve a separate world-space tide for each participant.
+{
+ const host={id:'host',name:'Terra',color:'#4477aa',kind:'planet',mass:3e-6,radius:6371,position:[0,0,0],velocity:[0,0,0]};
+ const moon={id:'incoming',name:'Lua',color:'#aaaaaa',kind:'moon',mass:3.7e-8,radius:1737,position:[10000/149597870.7,0,0],velocity:[-.001,0,0]};
+ const canvas2d=new Proxy({}, {get:()=>()=>{},set:()=>true});
+ const tide=body=>{
+  calls.length=0;
+  renderer.draw(canvas2d,body,0,0,100,{approachBodies:[host,moon]});
+  return calls.find(c=>c[1]==='uTide')[2];
+ };
+ const large=tide(host),small=tide(moon);
+ assert.equal(large[0],1);assert.equal(small[0],-1);
+ assert(small[3]>large[3]&&large[3]>0);
+ moon.velocity[0]*=-1;
+ assert.equal(tide(host)[3],0);assert.equal(tide(moon)[3],0);
+}

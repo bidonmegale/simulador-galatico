@@ -2,6 +2,21 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('nod
 const env={window:{},document:{createElement:()=>({width:0,height:0})}};
 vm.createContext(env);vm.runInContext(fs.readFileSync('static/planet-renderer.js','utf8'),env);
 const R=env.window.OrbitaPlanetRenderer,renderer=new R();
+vm.runInContext(fs.readFileSync('static/collisions.js','utf8'),env);
+// Equal-sized worlds expose any jump from the original target to the barycenter.
+{
+ const source={mass:1,radius:4000},host={mass:2,radius:4000*Math.cbrt(2)};
+ const effect={projectile:source,born:100,event:{speed_kms:12,pre_contact:{target:{mass_solar:1,radius_km:4000}}}};
+ const start=R.mergingFrame(effect,host,100);
+ assert.equal(start.radius,4000);assert.equal(start.offset,4000);
+ assert.equal(start.shape[0]*start.radius-start.offset,4000);
+ const middle=R.mergingFrame(effect,host,1800);
+ assert(middle.offset<start.offset&&middle.radius>start.radius);
+ assert(middle.shape[2]<middle.shape[3]);
+ assert.equal(middle.shape[1],0);
+ assert(R.mergingFrame({...effect,obliquity:.7},host,1800).shape[1]>0);
+ assert.equal(R.mergingFrame(effect,host,4200),null);
+}
 const earth={id:'earth',name:'Terra',kind:'planet',mass:3e-6,radius:6371},gas={...earth,name:'Júpiter',environment:{model:'giant'}};
 renderer.earthPixels={width:2,height:1,data:new Uint8Array([120,150,50,255,10,45,110,255])};
 assert.equal(renderer.impactMaterial(earth,[0,-1,0]),'rock');
@@ -57,10 +72,13 @@ for(const normal of [[0,1,0],[0,0,1],[0,0,-1]])for(const gravity of [1.62,9.81,2
   for(let i=0;i<96;i++){
    const p=R.ejectaCurtain(blast,age,i/96*Math.PI*2);
    assert(p.every(Number.isFinite));assert(Math.hypot(...p)>=1-1e-12);
+   const foot=R.ejectaCurtain(blast,age,i/96*Math.PI*2,0);
+   assert(Math.abs(Math.hypot(...foot)-1)<1e-12,'The base of the sheet stays on the surface');
   }
  }
  assert.equal(R.ejectaCurtain(blast,0,0),null);assert.equal(R.ejectaCurtain(blast,4,0),null);
 }
+assert(Math.hypot(...R.ejectaCurtain(moon,1,.3))>Math.hypot(...R.ejectaCurtain(effect,1,.3)),'The lip rises higher in lower gravity');
 console.log('Impact choreography OK: continuous ballistic landings, gravity, polar crowns, closed seams and finite lifetimes.');
 
 // Exercise every Canvas phase and adaptive tier, not just the approach frame.
@@ -82,3 +100,33 @@ renderer.reducedMotion=true;commands.length=0;
 renderer.drawImpactOverlay(graphics,earth,0,0,300,{now:6000});
 assert.equal(commands.length,0,'Reduced motion omits particle trails, crowns and landings');
 console.log('Canvas choreography OK: all phases, adaptive tiers, finite geometry, deterministic scrubbing and reduced motion.');
+
+// On an oblique pass the plasma trails relative velocity, even when the meteor
+// projects onto the center of the globe. A head-on pass has no sideways tail.
+const airTarget={...earth,position:[0,0,0],velocity:[0,0,0],environment:{temperature_k:288,dry_pressure_bar:1}};
+const au=149597870.7;
+const incoming={id:'entry',parent:earth.id,kind:'asteroid',radius:1,position:[0,(earth.radius+6)/au,0],velocity:[-12,-10,0].map(v=>v*86400/au)};
+const gradients=[];
+const pen=new Proxy(graphics,{get:(g,k)=>k==='createLinearGradient'?(...args)=>{gradients.push(args);return {addColorStop(){}};}:g[k]});
+renderer.reducedMotion=false;
+renderer.drawIncoming(pen,airTarget,[incoming],0,0,200,{now:400});
+assert.equal(gradients.length,1);assert(gradients[0][2]>gradients[0][0]);assert(Math.abs(gradients[0][3]-gradients[0][1])<1e-9);
+gradients.length=0;
+renderer.drawIncoming(pen,airTarget,[{...incoming,velocity:[0,-.01,0]}],0,0,200,{now:400});
+assert.equal(gradients.length,0);
+commands.length=0;
+renderer.drawIncoming(pen,airTarget,[{...incoming,position:incoming.position.map(v=>-v)}],0,0,200,{now:400});
+assert.equal(commands.length,0);
+renderer.observeImpacts({bodies:[airTarget,incoming],events:[]},true);
+renderer.observeImpacts({bodies:[airTarget],events:[{...effect.event,id:'landfall',removed:incoming.id}]});
+assert.equal(R.impactAge(renderer.activeImpacts(earth.id,0)[0],0),0,'A tracked meteor must not replay its approach after contact');
+assert.equal(renderer.impactMaterial(airTarget,[1,0,0],{pre_contact:{material:'rock'}}),'rock','Use the material at contact even if the site later floods');
+assert.equal(renderer.impactMaterial(earth,[0,-1,0],{pre_contact:{material:'water'}}),'water');
+console.log('Live entry OK: velocity-aligned wake, end-on flight, occlusion, continuity at contact and pre-impact material.');
+
+renderer.impactVisuals.clear();
+const behindLimb=R.worldToSurface(earth,[Math.sqrt(.96),-.2,0],0);
+renderer.impactVisuals.set('limb',{...effect,point:behindLimb});
+commands.length=0;
+renderer.drawImpactOverlay(graphics,earth,0,0,300,{now:effect.born+1550});
+assert(commands.some(([op,x,y])=>op==='arc'&&Math.hypot(x,y)>300),'Lofted debris can clear the horizon while its contact point remains hidden');

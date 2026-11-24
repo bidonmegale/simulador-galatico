@@ -1,16 +1,31 @@
-/* Schematic globe, actual drawDebris particle geometry; no lighting/shadows. */
+/* Project three snapshots of the same physical encounter in its orbital plane. */
 const fs=require('node:fs'),vm=require('node:vm');
-const env={window:{}};vm.createContext(env);vm.runInContext(fs.readFileSync('static/planet-renderer.js','utf8'),env);
-const R=env.window.OrbitaPlanetRenderer,parts=[];
-const ctx={moveTo(x,y){this.path=`M ${x} ${y}`;},lineTo(x,y){this.path+=` L ${x} ${y}`;},closePath(){this.path+=' Z';},save(){},restore(){},beginPath(){this.path=null;},arc(x,y,r){this.point=[x,y,r];},fill(){if(this.path){parts.push(`<path d="${this.path}" fill="${this.fillStyle}"/>`);return;}const [x,y,r]=this.point;parts.push(`<circle cx="${x.toFixed(2)}" cy="${y.toFixed(2)}" r="${r.toFixed(2)}" fill="${this.fillStyle}" opacity="${this.globalAlpha}"/>`);}};
-const disk=[];for(let i=0;i<24;i++)disk.push({born:0,settle:5,condense:30*365.25*(Math.floor(i/8)||1),group:Math.floor(i/8),a:[2.1,3.8,5.6][Math.floor(i/8)],period:2,mean:2*Math.PI*(i%8)/8,u:[1,0,0],v:[0,1,0]});
-parts.push('<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="400" viewBox="0 0 1080 400"><rect width="1080" height="400" fill="#080e19"/><g font-family="sans-serif" fill="#eef4ff"><text x="24" y="32" font-size="23">Colisão gigante · nuvem, disco e acreção</text><text x="24" y="58" font-size="13">Esquema ilustrativo · partículas do renderizador · mundos integralmente iluminados, sem sombras</text>');
-for(let i=0;i<3;i++){
- const x=180+i*360,y=220,body={impact_disk:i===2?disk.filter(d=>d.group===0):disk},options={time:[.025,15*365.25,70*365.25][i],yaw:.35,pitch:.55};
- R.prototype.drawDebris.call({},ctx,body,x,y,25,options,false);
- parts.push(`<circle cx="${x}" cy="${y}" r="25" fill="#568fd5"/><path d="M ${x-18} ${y-14} l 15 -6 7 9 -10 14 -12 -4 Z" fill="#83b981"/><circle cx="${x+16}" cy="${y-3}" r="6" fill="#efb68b"/>`);
- R.prototype.drawDebris.call({},ctx,body,x,y,25,options,true);
- if(i===2)parts.push(`<circle cx="${x+80}" cy="${y-50}" r="8" fill="#d7c5b1"/><circle cx="${x-120}" cy="${y+40}" r="7" fill="#d7c5b1"/>`);
- parts.push(`<text x="${x-140}" y="360" font-size="16">${['01 · Nuvem quente de detritos','02 · Núcleos em crescimento · 15 anos','03 · Anel persistente e novas luas'][i]}</text>`);
+const env={window:{},performance:{now:()=>0}};
+vm.createContext(env);
+for(const file of ['initial-state','lab-profiles','lab','collisions','local-engine']){
+  vm.runInContext(fs.readFileSync('static/'+file+'.js','utf8'),env);
 }
-parts.push('</g></svg>');fs.writeFileSync('previews/colisao-acrecao.svg',parts.join(''));
+const sim=new env.window.OrbitaLocalSimulation();
+const earth=sim.state.bodies.find(b=>b.name==='Terra'),moon=sim.state.bodies.find(b=>b.name==='Lua');
+sim.request('collision-launch',{source:moon.id,target:earth.id,speed:12,angle:25});
+while(!sim.state.collision_count)sim.advance(.005);
+const {u,v}=earth.impact_disk[0];
+const svg=['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 320"><rect width="1080" height="320" fill="#080e19"/><g fill="#eef4ff" font-family="sans-serif"><text x="24" y="34" font-size="22">Colisão Lua–Terra · 12 km/s · lançamento a 25°</text><text x="24" y="60">Vista do plano orbital · linha tracejada indica o limite de Roche para silicatos</text>'];
+function panel(cx,title){
+  const scale=27,cy=171;
+  const roche=2.44*Math.cbrt(3*earth.mass*1.98847e30/(4*Math.PI*3300))/1000;
+  svg.push(`<circle cx="${cx}" cy="${cy}" r="${scale*roche/earth.radius}" fill="none" stroke="#617689" stroke-dasharray="3 4"/><circle cx="${cx}" cy="${cy}" r="${scale}" fill="#dc9765"/>`);
+  for(const b of sim.state.bodies.filter(b=>b.parent===earth.id&&(b.debris||b.impact_origin))){
+    const relative=b.position.map((x,k)=>(x-earth.position[k])*149597870.7/earth.radius*scale);
+    const project=axis=>relative.reduce((sum,x,k)=>sum+x*axis[k],0);
+    svg.push(`<circle cx="${cx+project(u)}" cy="${cy-project(v)}" r="${Math.max(1.8,b.radius/earth.radius*scale)}" fill="${b.impact_origin?'#d2c8bc':'#ffc38a'}"/>`);
+  }
+  svg.push(`<text x="${cx}" y="288" text-anchor="middle">${title}</text>`);
+}
+panel(175,'Material lançado no contato');
+sim.jumpOrbits(1);
+panel(535,'Disco após um dia');
+sim.advanceYears(1);
+panel(895,'Sistema após um ano');
+svg.push('</g></svg>');
+fs.writeFileSync('previews/colisao-acrecao.svg',svg.join('\n'));

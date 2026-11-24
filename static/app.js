@@ -3,13 +3,9 @@ const $ = (id) => document.getElementById(id);
 const canvas = $('universe');
 const ctx = canvas.getContext('2d');
 const planetRenderer = new window.OrbitaPlanetRenderer();
-let impactStudy;
-$('open-impact-study').onclick=()=>{
-  impactStudy??=window.OrbitaImpactComparison.create(planetRenderer);
-  impactStudy.open();
-};
 const galaxyRenderer=new window.OrbitaGalaxyRenderer();
 let viewMode='galaxy',galaxyBusy=false,lastStateAt=0,initialGalaxyView=true;
+let timePlayback=null,lastPlaybackUI=0;
 const visitedSystems=new Map();
 let switchingSystem=false,galaxyTimeOffset=0;
 const galaxyDays=()=> (state?.time||0)+galaxyTimeOffset;
@@ -45,8 +41,8 @@ let systemRoot = null;
 let orbitComparison=null,comparisonTarget=null,comparisonTracks=new Map();
 let showOrbits = true, showLabels = true, realScale = false;
 const camera = {center:[0,0,0], focal:1, sx:0, sy:0};
-const labUI=window.createOrbitaLabUI({getState:()=>state,api,renderer:planetRenderer,light:bodyLight,toast,calendar:()=>simulationCalendar(state?.time||0),selected:()=>selected});
-let impactEffects=[],seenImpacts=new Set(),historySignature='';
+const labUI=window.createOrbitaLabUI({getState:()=>state,api,renderer:planetRenderer,light:bodyLight,drawSphere,toast,calendar:()=>simulationCalendar(state?.time||0),selected:()=>selected});
+let seenImpacts=new Set(),historySignature='';
 const reducedEffects=window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches || false;
 let adaptiveTime=true,effectivePlaybackSpeed=null;
 const smoothRange=(low,high,value)=>{const t=Math.max(0,Math.min(1,(value-low)/(high-low)));return t*t*(3-2*t);};
@@ -68,6 +64,18 @@ function adaptiveSpeedLimit(snapshot){
     const period=Math.abs(window.OrbitaPlanetRenderer.profile(focus).period);
     // A detailed globe takes at least a minute per revolution.
     if(detail>0&&period>0)limit=Math.min(limit,period/(60*detail));
+  }
+  // Give a launched world several seconds to traverse one target radius.
+  // This caps the shared playback clock only while the pair is closing.
+  for(const source of snapshot.bodies){
+    if(!source.disruptive||!['planet','moon'].includes(source.kind))continue;
+    const host=snapshot.bodies.find(b=>b.id===source.parent);
+    if(!host||!(focus?.id===host.id||focus?.id===source.id))continue;
+    const offset=source.position.map((v,k)=>v-host.position[k]);
+    const velocity=source.velocity.map((v,k)=>v-host.velocity[k]);
+    if(offset.reduce((sum,v,k)=>sum+v*velocity[k],0)<0&&Math.hypot(...offset)*AU<window.OrbitaPlanetRenderer.tideSettings.startRadii*Math.max(host.radius,source.radius)){
+      limit=Math.min(limit,host.radius/(AU*Math.hypot(...velocity)*5));
+    }
   }
   for(const body of snapshot.bodies){
     if(root?body.parent!==root.id||body.kind!=='moon':body.parent||body.kind!=='planet')continue;
@@ -111,15 +119,72 @@ function toast(message) {
   clearTimeout(toast.timer); toast.timer = setTimeout(() => $('toast').hidden = true, 4200);
 }
 async function advanceTimeInWorker(data,path='lab-action'){
-  if(typeof Worker==='undefined'||!window.ORBITA_TIME_WORKER)return null;
-  let worker,url;
-  try{url=URL.createObjectURL(new Blob([window.ORBITA_TIME_WORKER],{type:'text/javascript'}));worker=new Worker(url);}catch{if(url)URL.revokeObjectURL(url);return null;}
-  const snapshot=localSimulation.request('state');
-  try{return await new Promise((resolve,reject)=>{
-    worker.onmessage=event=>{const result=event.data;if(result.progress){if(path==='time-jump')$('galaxy-step').textContent=`Avançando · ${number(result.progress.percent,0)}%`;else labUI.progress(result.progress);return;}if(result.error)reject(new Error(result.error));else resolve(result.state);};
-    worker.onerror=()=>reject(new Error('Não foi possível concluir o avanço do tempo. O cenário anterior foi preservado.'));
-    worker.postMessage({state:snapshot,data,path});
-  });}finally{worker.terminate();URL.revokeObjectURL(url);}
+  const seconds=data.replaySeconds??0;
+  if(!Number.isFinite(seconds)||seconds<0||seconds>3600||(seconds>0&&seconds<1))throw new Error('A reprodução deve durar de 1 segundo a 60 minutos.');
+  const replay=seconds>0,snapshot=localSimulation.request('state');
+  let worker,url,timer,release,skip=false;
+  let previousPercent=0;
+  const fields=['game-years','game-time-mode','game-replay-duration','game-replay-unit'];
+  const disabled=fields.map(id=>$(id).disabled);
+  fields.forEach(id=>$(id).disabled=true);
+  $('game-time-progress').hidden=false;$('game-time-bar').value=0;
+  $('game-time-status').textContent=replay?'Preparando evolução…':'Calculando avanço…';
+  $('game-time-skip').hidden=!replay;
+  $('game-time-skip').onclick=()=>{skip=true;timePlayback=null;planetRenderer.playbackRotation=null;clearTimeout(timer);release?.();$('game-time-skip').hidden=true;};
+  const progress=value=>{
+    $('game-time-bar').value=value.percent;
+    if(value.percent%10===0)$('game-time-status').textContent=`${number(value.percent,0)}% · ${number(data.years*value.percent/100,0)} de ${number(data.years,0)} anos`;
+    if(path==='time-jump')$('galaxy-step').textContent=`Avançando · ${number(value.percent,0)}%`;
+    else labUI.progress(value);
+  };
+  const showFrame=async (frame,ready=()=>{})=>{
+    if(skip){ready();progress(frame.progress);return;}
+    if(!timePlayback)timePlayback=new window.OrbitaTimePlayback(snapshot,data.years,seconds,window.OrbitaPlanetRenderer.profile,planetRenderer.reducedMotion);
+    const duration=seconds*10*(frame.progress.percent-previousPercent);
+    previousPercent=frame.progress.percent;
+    acceptState(timePlayback.begin(frame.state,performance.now(),duration),true,false);
+    planetRenderer.playbackRotation=timePlayback.rotation;
+    // Calculate the following snapshot while the current transition is drawn.
+    ready();
+    await new Promise(resolve=>{release=resolve;timer=setTimeout(resolve,duration);});
+    release=null;
+    if(!skip&&timePlayback){
+      timePlayback.sample(timePlayback.started+duration);
+      state=timePlayback.finish();
+    }
+    progress(frame.progress);
+  };
+  try{
+    if(typeof Worker!=='undefined'&&window.ORBITA_TIME_WORKER){
+      try{url=URL.createObjectURL(new Blob([window.ORBITA_TIME_WORKER],{type:'text/javascript'}));worker=new Worker(url);}catch{if(url)URL.revokeObjectURL(url);url=null;}
+    }
+    if(!worker){
+      // Use an isolated engine so failures preserve the original scenario here too.
+      const simulation=new window.OrbitaLocalSimulation();simulation.load(snapshot);simulation.state.paused=snapshot.paused;
+      simulation.onTimeProgress=progress;
+      return replay?await simulation.replayYears(path,data,showFrame):simulation.request(path,data);
+    }
+    return await new Promise((resolve,reject)=>{
+      let frames=Promise.resolve();
+      worker.onmessage=async event=>{
+        const result=event.data;
+        try{
+          if(result.frame){frames=frames.then(()=>showFrame(result.frame,()=>worker.postMessage({nextFrame:true})));frames.catch(reject);return;}
+          if(result.progress){progress(result.progress);return;}
+          if(result.error)reject(new Error(result.error));else {await frames;resolve(result.state);}
+        }catch(error){reject(error);}
+      };
+      worker.onerror=()=>reject(new Error('Não foi possível concluir o avanço do tempo. O cenário anterior foi preservado.'));
+      worker.postMessage({state:snapshot,data,path,replay,tideSettings:window.OrbitaCollisions.tideSettings});
+    });
+  }catch(error){acceptState(snapshot,true);throw error;}
+  finally{
+    clearTimeout(timer);worker?.terminate();if(url)URL.revokeObjectURL(url);
+    timePlayback=null;planetRenderer.playbackRotation=null;
+    fields.forEach((id,i)=>$(id).disabled=disabled[i]);
+    $('game-time-progress').hidden=true;$('game-time-skip').onclick=null;
+    if(path==='time-jump')$('galaxy-step').textContent='Avançar tempo';
+  }
 }
 function api(path, data = {}, options = {}) {
   const result = queue.then(async () => {
@@ -130,7 +195,7 @@ function api(path, data = {}, options = {}) {
     if(payload){const paused=payload.paused;localSimulation.load(payload);localSimulation.state.paused=paused;localSimulation.state.engine=payload.engine;localSimulation.last=performance.now();}
     else payload=localSimulation.request(path,data);
     if(path==='load'&&options.playback)payload=localSimulation.request('control',options.playback);
-    acceptState(payload,jump||path==='reset'||path==='load');return payload;
+    acceptState(payload,jump||path==='reset'||path==='load',path==='reset'||path==='load');return payload;
   });
   queue = result.catch(() => {});
   return result;
@@ -146,23 +211,21 @@ async function poll() {
   catch { setConnection(false); }
   setTimeout(poll, online ? 55 : 1800);
 }
-function acceptState(next, suppressImpacts=false) {
+function acceptState(next, suppressImpacts=false, suppressContacts=suppressImpacts) {
   const newImpacts=(next.events||[]).filter(e=>!seenImpacts.has(e.id));
-  if(suppressImpacts){impactEffects=[];seenImpacts.clear();historySignature='';}
+  if(suppressImpacts){seenImpacts.clear();historySignature='';}
   if(state && !suppressImpacts){
     for(const event of newImpacts){
       if(selected===event.removed)selected=event.survivor;
       if(systemRoot===event.removed){const survivor=next.bodies.find(b=>b.id===event.survivor);systemRoot=survivor?.kind==='planet'?survivor.id:null;if(!systemRoot){following=false;targetDistance=42;}}
-      impactEffects.push({event,born:performance.now()});
     }
-    impactEffects=impactEffects.slice(-12);
-    if(newImpacts.length){const e=newImpacts.at(-1);toast(`${e.names[1]} colidiu com ${e.names[0]} · ${number(e.speed_kms,1)} km/s`);}
+    if(newImpacts.length){const e=newImpacts.at(-1);toast(`${e.names[1]} colidiu com ${e.names[0]} · ${number(e.speed_kms,1)} km/s${e.second_survivor?" · ambos sobreviveram":""}`);}
   }
   for(const e of next.events||[])seenImpacts.add(e.id);
   if(seenImpacts.size>200)seenImpacts=new Set((next.events||[]).map(e=>e.id));
   const changed = !state || next.revision !== state.revision || next.bodies.map(b=>b.id).join() !== state.bodies.map(b=>b.id).join();
   if (state && next.time < state.time) { trails.clear(); lastTrail = -Infinity; }
-  planetRenderer.observeImpacts(next,suppressImpacts||!state);
+  planetRenderer.observeImpacts(next,suppressImpacts||!state,suppressContacts||!state,state?.bodies);
   state = next;lastStateAt=performance.now();
   if (changed) {
     if (!state.bodies.some(b => b.id === selected)) { selected = null; following = false; }
@@ -244,7 +307,11 @@ function sceneOrigin(snapshot=state){
 }
 function viewBodies() {
   if (!state) return [];
-  return systemRoot ? state.bodies.filter(b=>b.id===systemRoot || b.parent===systemRoot) : state.bodies.filter(b=>!b.parent);
+  if(!systemRoot)return state.bodies.filter(b=>!b.parent);
+  const root=state.bodies.find(b=>b.id===systemRoot);
+  const departing=new Set((state.events||[]).filter(e=>e.survivor===systemRoot&&e.second_survivor).map(e=>e.second_survivor));
+  return state.bodies.filter(b=>b.id===systemRoot||b.parent===systemRoot||
+    (root&&departing.has(b.id)&&Math.hypot(...b.position.map((x,k)=>x-root.position[k]))<2*distance));
 }
 function updateSystemNavigation() {
   const root = state?.bodies.find(b=>b.id===systemRoot);
@@ -264,7 +331,7 @@ function updateSystemNavigation() {
   }
 }
 function systemDistance(root, all=false) {
-  const distances=state.bodies.filter(b=>b.parent===root.id && (all || !b.catalog || b.kepler.a*AU<root.radius*100)).map(b=>Math.hypot(...b.position.map((v,k)=>v-root.position[k])));
+  const distances=state.bodies.filter(b=>b.parent===root.id && (all || !b.catalog || b.kepler?.a*AU<root.radius*100)).map(b=>Math.hypot(...b.position.map((v,k)=>v-root.position[k])));
   return Math.max(.0004,root.radius/AU*90,...distances.map(r=>r*4.2))*(width<760?1.2:1);
 }
 function navigationSpeed(speed){
@@ -341,6 +408,18 @@ function project(point) {
   if (depth <= distance*.005) return null;
   const scale=camera.focal/depth;
   return {x:camera.sx+rx*scale, y:camera.sy-up*scale, scale, depth};
+}
+function drawSphere(body,material,progress,mass,lane){
+  const screen=project(bodyDisplayPosition(body));
+  if(!screen)return;
+  const radius=bodyVisualRadius(body,screen),remaining=1-progress;
+  const x=screen.x-radius*.32-remaining*Math.min(width*.45,380);
+  const y=screen.y-radius*.22-remaining*Math.min(height*.33,240)*(1-lane*.35);
+  ctx.save();
+  ctx.fillStyle={water:'#67caff',co2:'#ffc17c',oxygen:'#99f5ea',nitrogen:'#c6adff'}[material];
+  ctx.globalAlpha=Math.min(1,remaining*8);
+  ctx.beginPath();ctx.arc(x,y,(2+.055*Math.log10(mass)**2)*(1+.3*remaining),0,Math.PI*2);ctx.fill();
+  ctx.restore();
 }
 function line(points, color, lineWidth=1) {
   ctx.beginPath(); let started=false;
@@ -419,10 +498,28 @@ function renderSurface(now=performance.now()){
   if(body.kind==='star'){
     const halo=g.createRadialGradient(cx,cy,radius*.7,cx,cy,radius*1.7);halo.addColorStop(0,'#ffb75355');halo.addColorStop(1,'#ffb75300');g.fillStyle=halo;g.fillRect(0,0,w,h);
   }
-  if(!planetRenderer.draw(g,body,cx,cy,radius,{now,cinematic:true,time:state.time,yaw:surfaceYaw,pitch:surfacePitch,roll:surfaceRoll,zoom:surfaceZoom,interactive:surfaceControls.dragging||surfaceControls.moving,light:bodyLight(body)})){
-    g.fillStyle='#e0e9f3';g.font='16px system-ui';g.fillText('WebGL indisponível. Ative a aceleração gráfica do navegador.',24,h/2);
+  if(!planetRenderer.draw(g,body,cx,cy,radius,{approachBodies:state.bodies,now,cinematic:true,time:state.time,yaw:surfaceYaw,pitch:surfacePitch,roll:surfaceRoll,zoom:surfaceZoom,interactive:surfaceControls.dragging||surfaceControls.moving,light:bodyLight(body)})){
+    if(body.lunar_contacts?.length||body.impact_origin?.birth_a||body.impact_disk?.some(p=>p.lunar)){
+      const view={time:state.time,yaw:surfaceYaw,pitch:surfacePitch,roll:surfaceRoll,zoom:surfaceZoom};
+      planetRenderer.drawDebris(g,body,cx,cy,radius,view,false);
+      g.fillStyle=body.color;g.beginPath();g.arc(cx,cy,radius*surfaceZoom,0,2*Math.PI);g.fill();
+      planetRenderer.drawDebris(g,body,cx,cy,radius,view,true);
+    }else{g.fillStyle='#e0e9f3';g.font='16px system-ui';g.fillText('WebGL indisponível. Ative a aceleração gráfica do navegador.',24,h/2);}
   }
-  planetRenderer.drawImpactOverlay(g,body,cx,cy,radius,{now,cinematic:true,time:state.time,yaw:surfaceYaw,pitch:surfacePitch,roll:surfaceRoll,zoom:surfaceZoom});
+  const moon=state.bodies.find(b=>b.parent===body.id&&b.impact_origin?.birth_a&&b.kepler);
+  if(moon){
+    // Angular radius at the sublunar point, displayed on a fixed sky scale.
+    const distance=moon.kepler.a*AU-body.radius;
+    const apparent=Math.asin(Math.min(1,moon.radius/Math.max(1,distance)));
+    const skyRadius=Math.max(.5,h*apparent),mx=w*.16,my=h*.19;
+    if(!planetRenderer.draw(g,moon,mx,my,skyRadius,{comparison:true,time:state.time})){
+      g.beginPath();g.arc(mx,my,skyRadius,0,2*Math.PI);g.fillStyle=moon.color;g.fill();
+    }
+    g.fillStyle='#e0e9f3';g.font='14px system-ui';g.fillText('Lua no céu · '+number(apparent*360/Math.PI,2)+'°',w*.04,my+skyRadius+20);
+  }
+  const impactView={now,time:state.time,yaw:surfaceYaw,pitch:surfacePitch,roll:surfaceRoll,zoom:surfaceZoom};
+  planetRenderer.drawImpactOverlay(g,body,cx,cy,radius,impactView);
+  if(planetRenderer.available)planetRenderer.drawIncoming(g,body,state.bodies,cx,cy,radius,impactView);
 }
 $('surface-view').onclick=async()=>{
   const body=state?.bodies.find(b=>b.id===selected);if(!body)return;
@@ -476,13 +573,22 @@ function bodyVisualRadius(b,s){
   return r;
 }
 function bodyDisplayPosition(b){
+  if(planetRenderer.impactVisuals.size&&!planetRenderer.reducedMotion){
+    const now=performance.now(),effect=planetRenderer.activeImpacts(b.id,now).at(-1);
+    const frame=window.OrbitaPlanetRenderer.mergingFrame(effect,b,now);
+    if(frame)return b.position.map((v,k)=>v-frame.offset*effect.event.normal[k]/AU);
+  }
   const parent=b.kind==='asteroid'&&b.parent?state.bodies.find(p=>p.id===b.parent):null;
   if(!parent||planetRenderer.rotationTime(parent,state.time)===state.time)return b.position;
   const R=window.OrbitaPlanetRenderer,relative=b.position.map((v,k)=>v-parent.position[k]);
   return R.surfaceToWorld(parent,R.worldToSurface(parent,relative,state.time),planetRenderer.rotationTime(parent,state.time)).map((v,k)=>v+parent.position[k]);
 }
-function drawBody(b,s,sunScreen){
-  if(b.debris)return; // Persistent packets are drawn together around their parent.
+function drawBody(b,s,sunScreen,now){
+  if(b.debris)return;
+  if(b.stream){
+    const host=state.bodies.find(p=>p.id===b.parent);
+    if(host&&Math.hypot(...b.position.map((x,k)=>x-host.position[k]))*AU<=40*host.radius)return;
+  }
   const r=bodyVisualRadius(b,s),exotic=['neutron_star','black_hole','pulsar','magnetar'].includes(b.kind);
   if (s.x < -r*8 || s.x>width+r*8 || s.y<-r*8 || s.y>height+r*8) return;
   if (b.kind==='comet' && sunScreen) {
@@ -514,19 +620,27 @@ function drawBody(b,s,sunScreen){
     ctx.fillStyle=b.kind==='black_hole'?'#020309':'#e9f8ff';ctx.beginPath();ctx.arc(0,0,r,0,Math.PI*2);ctx.fill();ctx.restore();
   }
   const useDetail=b.kind!=='moon'||!b.radius_unknown||b.id===selected;
-  if(!exotic&&planetRenderer.available){
+  const incoming=b.kind==='asteroid'&&b.parent&&state.bodies.find(other=>other.id===b.parent);
+  if(!exotic&&!incoming&&planetRenderer.available){
    // Unresolved catalogue moons remain small map markers, not substitute globes.
    if(!useDetail||r<2){ctx.fillStyle=b.color;ctx.beginPath();ctx.arc(s.x,s.y,r,0,Math.PI*2);ctx.fill();}
-   else planetRenderer.draw(ctx,b,s.x,s.y,r,{time:state.time,yaw,pitch,roll,light:bodyLight(b),spaceProjects:b.id==='sun'?state.bodies.reduce((sum,world)=>{const p=world.environment?.civilization?.space?.projects;for(const id of ['collectors','dyson'])sum[id]=Math.min(1,(sum[id]||0)+(p?.[id]||0));return sum;},window.OrbitaInterstellar.visualProjects(state,state.system_id||'sun')):undefined});
+   else planetRenderer.draw(ctx,b,s.x,s.y,r,{now,approachBodies:state.bodies,time:state.time,yaw,pitch,roll,light:bodyLight(b),spaceProjects:b.id==='sun'?state.bodies.reduce((sum,world)=>{const p=world.environment?.civilization?.space?.projects;for(const id of ['collectors','dyson'])sum[id]=Math.min(1,(sum[id]||0)+(p?.[id]||0));return sum;},window.OrbitaInterstellar.visualProjects(state,state.system_id||'sun')):undefined});
   }
-  if(b.kind==='asteroid'&&b.parent){
-    const parent=state.bodies.find(other=>other.id===b.parent),destination=parent&&project(bodyDisplayPosition(parent));
+  if(!planetRenderer.available&&(b.impact_disk?.length||b.lunar_contacts?.length)){
+    const view={time:state.time,yaw,pitch,roll};
+    planetRenderer.drawDebris(ctx,b,s.x,s.y,r,view,false);
+    ctx.fillStyle=b.color;ctx.beginPath();ctx.arc(s.x,s.y,r,0,2*Math.PI);ctx.fill();
+    planetRenderer.drawDebris(ctx,b,s.x,s.y,r,view,true);
+  }
+  if(planetRenderer.impactVisuals.size)planetRenderer.drawImpactOverlay(ctx,b,s.x,s.y,r,{now,time:state.time,yaw,pitch,roll});
+  if(incoming){
+    const parent=incoming,destination=project(bodyDisplayPosition(parent));
     if(destination){
       const gap=Math.hypot(s.x-destination.x,s.y-destination.y),planetRadius=bodyVisualRadius(parent,destination);
       if(s.depth<destination.depth||gap>planetRadius){
         const velocity=b.velocity.map((v,k)=>v-parent.velocity[k]);
-        const previous=project(b.position.map((v,k)=>v-velocity[k]*.0001));
-        window.OrbitaPlanetRenderer.drawMeteorHead(ctx,s.x,s.y,previous?s.x-previous.x:destination.x-s.x,previous?s.y-previous.y:destination.y-s.y,Math.max(1.4,Math.min(6,r*.7)),performance.now(),planetRenderer.reducedMotion);
+        const previous=project(bodyDisplayPosition({...b,position:b.position.map((v,k)=>v-velocity[k]*.0001)}));
+        window.OrbitaPlanetRenderer.drawMeteorHead(ctx,s.x,s.y,previous?s.x-previous.x:destination.x-s.x,previous?s.y-previous.y:destination.y-s.y,r,now,planetRenderer.reducedMotion,window.OrbitaPlanetRenderer.incomingStrength(parent,b));
       }
     }
   }
@@ -607,15 +721,12 @@ function updateImpactHistory(){
   for(const e of events){
     const row=document.createElement('article'),title=document.createElement('strong'),details=document.createElement('p');row.className='impact-row';
     title.textContent=`${e.names[1]} → ${e.names[0]}`;
-    const date=simulationCalendar(e.time);details.textContent=`${date.date} · ${date.clock} · ${number(e.speed_kms,1)} km/s · ${e.ejected_mass_solar?`${number(e.ejected_mass_solar/3.0034896e-6,4)} massas terrestres ejetadas`:"fusão"}`;
+    const date=simulationCalendar(e.time);details.textContent=`${date.date} · ${date.clock} · ${number(e.speed_kms,1)} km/s · ${e.second_survivor?'contato rasante · os dois corpos sobreviveram':e.ejected_mass_solar?`${number(e.ejected_mass_solar/3.0034896e-6,4)} massas terrestres ejetadas`:"fusão"}`;
+    if(e.ejecta_budget&&e.ejected_mass_solar){
+      const share=key=>number(100*e.ejecta_budget[key].mass/e.ejected_mass_solar,1)+'%';
+      details.textContent+=` · retorno ${share('fallback')} · órbita ${share('orbit')} · escape ${share('escape')}`;
+    }
     row.append(title,details);$('impact-history').append(row);
-  }
-}
-function drawImpacts(now){
-  impactEffects=impactEffects.filter(effect=>now-effect.born<window.OrbitaPlanetRenderer.IMPACT_DURATION);
-  const ids=new Set(impactEffects.map(effect=>effect.event.survivor));
-  for(const id of ids){const body=state.bodies.find(b=>b.id===id);if(!body)continue;
-    const screen=project(body.position);if(screen)planetRenderer.drawImpactOverlay(ctx,body,screen.x,screen.y,bodyVisualRadius(body,screen),{now,time:state.time,yaw,pitch,roll});
   }
 }
 function updateGraphicsStatus(){
@@ -623,8 +734,17 @@ function updateGraphicsStatus(){
   $('webgl-required').hidden=!graphicsUnavailable;
 }
 function render(now=performance.now()) {
+  if(timePlayback){
+    state=timePlayback.sample(performance.now());
+    if(now-lastPlaybackUI>=200){
+      lastPlaybackUI=now;
+      const date=simulationCalendar(state.time);
+      $('sim-date').textContent=date.date;$('sim-clock').textContent=date.clock;
+      $('sim-time').textContent=`Dia ${number(state.time,1)} da simulação`;
+      labUI.update();updateGalaxyTime();
+    }
+  }
   updateGraphicsStatus();
-  if($('impact-study').open&&impactStudy){impactStudy.render(now);requestAnimationFrame(render);return;}
   if(viewMode==='galaxy'){
     labUI.navigation(null,false,true);
     hits=[];const displayDays=galaxyDays()+(state&&!state.paused&&!galaxyBusy?Math.max(0,Math.min(.12,(now-lastStateAt)/1000))*state.speed:0);
@@ -678,8 +798,7 @@ function render(now=performance.now()) {
     const solarBody=state.bodies.find(b=>b.id==='sun');
     const sunScreen=solarBody?project(solarBody.position):null;
     const visible=viewBodies().map(b=>({b,s:project(bodyDisplayPosition(b))})).filter(x=>x.s).sort((a,b)=>b.s.depth-a.s.depth);
-    for(const {b,s} of visible)drawBody(b,s,sunScreen);
-    drawImpacts(now);
+    for(const {b,s} of visible)drawBody(b,s,sunScreen,now);
     renderSurface();
     labUI.render(now);
   }
@@ -1194,7 +1313,7 @@ $('add-form').onsubmit=async e=>{
   catch(err){$('form-error').textContent=err.message;}finally{button.disabled=false;}
 };
 window.addEventListener('keydown',e=>{
-  if($('civilization-dialog').open||$('impact-study').open)return;
+  if($('civilization-dialog').open)return;
   if(viewMode==='galaxy'){if(['INPUT','SELECT','TEXTAREA','BUTTON'].includes(document.activeElement.tagName))return;if(e.code==='Space'){e.preventDefault();$('galaxy-pause').click();}if(e.key.toLowerCase()==='h')galaxyRenderer.overview();if(e.key==='+'||e.key==='=')galaxyRenderer.zoom(.8);if(e.key==='-')galaxyRenderer.zoom(1.25);return;}
   if(e.key==='Escape'&&$('lab-dialog').open){$('lab-dialog').close();return;}
   if(document.querySelector('dialog[open]') || ['INPUT','SELECT','TEXTAREA','BUTTON'].includes(document.activeElement.tagName))return;

@@ -8,7 +8,7 @@ assert(!moon.catalog);assert(moon.disruptive);
 for(let i=0;i<10&&!sim.state.collision_count;i++)sim.advance(.05);
 assert.equal(sim.state.collision_count,1);assert(!sim.state.bodies.some(b=>b.id===moon.id));
 assert.equal(sim.state.bodies.filter(b=>b.debris).length,24);
-assert(earth.mass<earthMass,'Impact must excavate some of the target');
+assert(earthMass+moon.mass-sim.state.events.at(-1).ejected_mass_solar<earthMass,'Initial excavation includes target material before fallback');
 assert(Math.abs(total()-before)<1e-14,'Mass must survive ejection');
 assert(earth.impact_disk.length===24);
 assert(earth.environment.craters.at(-1).fracture_radius>.3);
@@ -17,42 +17,89 @@ const saved=sim.request('state');sim.request('load',saved);assert.equal(sim.stat
 assert(sim.state.bodies.find(b=>b.id===earth.id).environment.craters.at(-1).fracture_radius>.3);
 const bad=JSON.parse(JSON.stringify(saved));bad.bodies.find(b=>b.debris).debris.settle=0;assert.throws(()=>sim.request('load',bad));
 sim.advanceYears(100);
-assert.equal(sim.state.bodies.filter(b=>b.debris).length,8);
-assert.equal(sim.state.bodies.filter(b=>b.name.startsWith('Lua de impacto')).length,2);
+const contacts=sim.state.bodies.find(b=>b.id===earth.id).lunar_contacts;
+assert.equal(contacts.length,7,'Eight outer condensates produce seven secondary impacts');
+assert(contacts.every(c=>c.radius>0&&Math.hypot(...c.position)>1));
+
+assert.equal(sim.state.bodies.filter(b=>b.debris).length,0);
+assert.equal(sim.state.bodies.filter(b=>b.name.startsWith('Lua de impacto')).length,1);
+for(const moon of sim.state.bodies.filter(b=>b.impact_origin)){
+ assert(moon.impact_origin.birth_a*149597870.7>18000&&moon.impact_origin.birth_a*149597870.7<22000);
+ assert(moon.kepler.a>moon.impact_origin.birth_a,'Tides expand the orbit');
+ const e=moon.environment;
+ assert.equal(e.history[0].temperature_k,2200);
+ assert.equal(e.history[0].time,moon.impact_origin.formed);
+ assert(e.temperature_k<2200);
+ assert(e.impact_thermal.cooling_days>=365.25);
+}
 assert(Math.abs(total()-before)<1e-14,'Mass must survive accretion');
 assert(sim.state.bodies.every(b=>[...b.position,...b.velocity,b.mass,b.radius].every(Number.isFinite)));
-sim.request('load',sim.request('state'));assert.equal(sim.state.bodies.filter(b=>b.debris).length,8);
+sim.request('load',sim.request('state'));assert.equal(sim.state.bodies.filter(b=>b.debris).length,0);
 assert.throws(()=>sim.request('collision-launch',{source:earth.id,target:earth.id}));
 // Test instantaneous ejection momentum independent of later Kepler approximation.
 const C=env.window.OrbitaCollisions,host={id:'h',name:'Host',kind:'planet',mass:3e-6,radius:6371,color:'#aabbcc',position:[0,0,0],velocity:[.001,0,0]},projectile={id:'p',name:'Moon',kind:'moon',mass:3.7e-8,radius:1737,color:'#aabbcc',position:[.00004,0,0],velocity:[-.006,0,0],disruptive:true};
 const state={bodies:[host,projectile],time:0,collision_count:0},momentum=host.mass*host.velocity[0]+projectile.mass*projectile.velocity[0];
 C.fuse(state,new Map(state.bodies.map(b=>[b.id,[...b.position]])),.01);
+assert(!state.bodies.some(b=>b.debris),'Head-on impact lacks a bound orbital band');
+assert(state.bodies.some(b=>b.stream?.fate==='fallback'));
 for(let k=0;k<3;k++)assert(Math.abs(state.bodies.reduce((n,b)=>n+b.mass*b.velocity[k],0)-(k===0?momentum:0))<1e-22);
-console.log('Debris OK: lunar launch, excavation, mass/momentum at ejection, persistent ring, two moons, save/load, validation and long jumps.');
+console.log('Debris OK: lunar launch, excavation, mass/momentum at ejection, disk cleanup, one moon, save/load, validation and long jumps.');
 
-// Repeated impacts can produce identically named moons; each retains its own
-// batch through condensation and save/load, including after an earlier moon
-// is itself used as the next projectile.
+// Resolving many short steps or one long step must select the same encounters.
+{
+ const run=step=>{
+  const system=new env.window.OrbitaLocalSimulation();
+  system.request('load',saved);
+  for(let days=0;days<36525;days+=step){
+   system.state.time+=step;system.updateCatalog();
+   const result=system.state.bodies.find(b=>b.impact_origin?.birth_a);
+   if(result)return result;
+  }
+  assert.fail('Expected a lunar remnant');
+ };
+ const daily=run(1),jump=run(36525);
+ assert.equal(daily.mass,jump.mass);
+ assert(Math.abs(daily.impact_origin.formed-jump.impact_origin.formed)<1e-6);
+ assert(Math.abs(daily.impact_origin.birth_a-jump.impact_origin.birth_a)<1e-12);
+}
+// Conjunction alone is insufficient when the pair cannot bind.
+{
+ const system=new env.window.OrbitaLocalSimulation();system.request('load',saved);
+ const host=system.state.bodies.find(b=>b.id===earth.id);
+ const pair=system.state.bodies.filter(b=>b.debris?.group===1).slice(0,2);
+ const state={time:365250,bodies:[host,...pair],revision:0};
+ for(const packet of pair)packet.mass=1e-30;
+ env.window.OrbitaCollisions.evolve(state);
+ assert.equal(state.bodies.filter(b=>b.debris).length,2);
+ assert(!state.bodies.some(b=>b.impact_origin));
+ // The same packets crossing the Roche boundary return to the planet.
+ const originalMass=host.mass;
+ for(const packet of pair){packet.mass=1e-10;packet.kepler.a=2.7*host.radius/149597870.7;}
+ env.window.OrbitaCollisions.evolve(state);
+ assert.equal(state.bodies.length,1);
+ assert(Math.abs(host.mass-originalMass-2e-10)<1e-20);
+}
+// A formed moon can become the projectile of a second impact.
 {
  const repeated=new env.window.OrbitaLocalSimulation();repeated.request('load',sim.request('state'));
  const target=repeated.state.bodies.find(b=>b.name==='Terra'),launched=repeated.state.bodies.find(b=>b.name==='Lua de impacto 1');
- const older=repeated.state.bodies.find(b=>b.name==='Lua de impacto 2'),oldBatch=older.impact_origin.batch;
+ const oldBatch=launched.impact_origin.batch;
  const sum=()=>repeated.state.bodies.reduce((n,b)=>n+b.mass,0),mass=sum();
- assert.equal(launched.impact_origin.group,1);assert.equal(older.impact_origin.group,2);
+ assert.equal(launched.impact_origin.group,1);
  repeated.request('collision-launch',{source:launched.id,target:target.id,speed:12,angle:25});
  for(let i=0;i<20&&repeated.state.collision_count<2;i++)repeated.advance(.05);
  assert.equal(repeated.state.collision_count,2);
- const newerBatch=target.impact_disk.find(p=>p.group===2).batch;assert.notEqual(newerBatch,oldBatch);
+ const newerBatch=target.impact_disk.find(p=>p.group===1).batch;assert.notEqual(newerBatch,oldBatch);
  repeated.advanceYears(100);repeated.request('load',repeated.request('state'));
- const twins=repeated.state.bodies.filter(b=>b.parent===target.id&&b.name==='Lua de impacto 2');
- assert.equal(twins.length,2);assert.equal(new Set(twins.map(b=>b.impact_origin.batch)).size,2);
- assert(twins.some(b=>b.id===older.id&&b.impact_origin.batch===oldBatch));
+ const twins=repeated.state.bodies.filter(b=>b.parent===target.id&&b.name==='Lua de impacto 1');
+ assert.equal(twins.length,1);
+
  assert(twins.some(b=>b.impact_origin.batch===newerBatch));
  assert(Math.abs(sum()-mass)<1e-14,'Repeated impacts preserve mass');
  const current=repeated.request('state'),invalid=JSON.parse(JSON.stringify(current));
  invalid.bodies.find(b=>b.impact_origin).impact_origin.group=9;assert.throws(()=>repeated.request('load',invalid));
  const legacy=JSON.parse(JSON.stringify(current));for(const b of legacy.bodies)delete b.impact_origin;
- repeated.request('load',legacy);assert.equal(repeated.state.bodies.filter(b=>b.name==='Lua de impacto 2').length,2,'Legacy saves without origin remain readable');
+ repeated.request('load',legacy);assert.equal(repeated.state.bodies.filter(b=>b.name==='Lua de impacto 1').length,1,'Legacy saves without origin remain readable');
  console.log('Repeated impact identity OK: distinct batches, stable IDs, mass, serialization, validation and legacy saves.');
 }
 
@@ -61,7 +108,7 @@ const draw=env.window.OrbitaPlanetRenderer.prototype.drawDebris,points=[];
 const context={moveTo(...v){assert(v.every(Number.isFinite));},lineTo(...v){assert(v.every(Number.isFinite));},closePath(){},save(){},restore(){},beginPath(){},fill(){},arc(...args){assert(args.every(Number.isFinite));points.push(args);}};
 const parent=sim.state.bodies.find(b=>b.id===earth.id);
 for(const front of [false,true])draw.call({},context,parent,200,200,40,{time:sim.state.time,yaw:.4,pitch:.7},front);
-assert.equal(points.length,8*env.window.OrbitaPlanetRenderer.DEBRIS_GRAINS,'Every persistent ring particle must appear in exactly one depth pass');
+assert.equal(points.length,0*env.window.OrbitaPlanetRenderer.DEBRIS_GRAINS,'Every persistent ring particle must appear in exactly one depth pass');
 console.log('Debris rendering OK: finite geometry and complementary front/back passes.');
 
 const family=new env.window.OrbitaLocalSimulation(),jupiter=family.state.bodies.find(b=>b.name==='Júpiter'),terrestrial=family.state.bodies.find(b=>b.name==='Terra');
@@ -142,3 +189,64 @@ for(let i=0;i<72;i++){
  assert.equal(end.remaining,0);
 }
 console.log('Debris plume OK: diverse sizes, 3D thickness, deterministic motion and dust removal at accretion.');
+
+// Follow an isolated impact in an inertial frame, including a save in mid-flight.
+{
+ const sim=new env.window.OrbitaLocalSimulation();
+ const host=sim.state.bodies.find(b=>b.name==='Terra'),moon=sim.state.bodies.find(b=>b.name==='Lua');
+ sim.state.bodies=[host,moon];
+ host.position=[0,0,0];host.velocity=[.001,-.002,.0003];
+ delete moon.catalog;delete moon.kepler;
+ moon.position=[(host.radius+moon.radius)/149597870.7,0,0];
+ moon.velocity=host.velocity.map((v,k)=>v+[-.006,.003,.0007][k]);moon.disruptive=true;
+ const momentum=bodies=>[0,1,2].map(k=>bodies.reduce((sum,b)=>sum+b.mass*b.velocity[k],0));
+ const before=momentum(sim.state.bodies),mass=host.mass+moon.mass;
+ const close=(a,b,tol=1e-20)=>assert(Math.abs(a-b)<tol,`${a} differs from ${b}`);
+ sim.advance(1e-9);
+ const event=sim.state.events[0],budget=event.ejecta_budget;
+ const group=fate=>sim.state.bodies.filter(b=>fate==='orbit'?b.debris:b.stream?.fate===fate);
+ for(const fate of ['fallback','orbit','escape']){
+   const band=budget[fate],packets=group(fate);
+   assert(band.mass>0);close(band.mass,packets.reduce((n,b)=>n+b.mass,0));
+   momentum(packets).forEach((p,k)=>close(p,band.momentum[k],1e-16));
+   // At contact the group and remnant vectors reconstruct the input momentum.
+   before.forEach((p,k)=>close(p,event.velocity[k]*(mass-event.ejected_mass_solar)+
+     Object.values(budget).reduce((n,g)=>n+g.momentum[k],0)));
+ }
+ close(Object.values(budget).reduce((n,b)=>n+b.mass,0),event.ejected_mass_solar);
+ const returning=group('fallback')[0],escaping=group('escape')[0],disk=group('orbit')[0];
+ const trajectory=(f,t)=>env.window.OrbitaLocalSimulation.driftConic(f.start,f.launch,f.mu,t);
+ const f=returning.stream,duration=f.duration,r=Math.hypot(...f.start);
+ assert(Math.hypot(...trajectory(f,duration/2).position)>r);
+ close(Math.hypot(...trajectory(f,duration).position),r,1e-14);
+ const visibleSamples=t=>{
+   const points=[],ctx={...context,arc(...coords){assert(coords.every(Number.isFinite));points.push(ctx.fillStyle);}};
+   const body={radius:host.radius,impact_streams:[f,escaping.stream]};
+   for(const front of [false,true])draw.call({},ctx,body,100,100,40,{time:f.born+t},front);
+   return points;
+ };
+ const airborne=visibleSamples(duration/2),landed=visibleSamples(duration*1.05);
+ assert.equal(new Set(airborne).size,2);
+ assert.equal(new Set(landed).size,1);
+ assert.equal(landed.length,airborne.length/2);
+ const initialHost=host.mass;
+ sim.advance(duration/2);
+ const snapshot=sim.request('state');sim.request('load',snapshot);
+ assert.deepEqual(sim.state.events[0].ejecta_budget,budget);
+ const target=sim.state.bodies.find(b=>b.id===host.id);
+ const checkBalance=()=>{
+   close(sim.state.bodies.reduce((n,b)=>n+b.mass,0),mass);
+   momentum(sim.state.bodies).forEach((p,k)=>close(p,before[k]));
+ };
+ checkBalance();
+ sim.advance(duration*.6);
+ assert(!sim.state.bodies.some(b=>b.id===returning.id));close(target.mass,initialHost+budget.fallback.mass);
+ const distance=id=>Math.hypot(...sim.state.bodies.find(b=>b.id===id).position.map((x,k)=>x-target.position[k]));
+ const escaped=distance(escaping.id);
+ sim.jumpOrbits(12);checkBalance();
+ assert(distance(escaping.id)>escaped*2);
+ assert(!sim.state.bodies.some(b=>b.id===disk.id),'Inner disk rains onto the host');
+ sim.advanceYears(100);checkBalance();
+ assert.equal(sim.state.bodies.filter(b=>b.impact_origin).length,1);
+ console.log('Three ejecta trajectories OK: launch budget, surface return, bound orbit, escape, save/load and momentum through accretion.');
+}

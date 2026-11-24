@@ -82,9 +82,10 @@
   const e=body.environment;if(!e)return {supported:true,pending:true};
   if(e.model==='giant')return analyseGiant(body,state);
   const area=4*Math.PI*(body.radius*1000)**2,g=G*body.mass*MSUN/(body.radius*1000)**2,T=e.temperature_k;
-  const irradiance=flux(body,state),teq=(2.725**4+irradiance*(1-e.albedo)/(4*SIGMA))**.25;
+  const irradiance=flux(body,state)*(1+(e.mirror_gain_percent??0)/100),teq=(2.725**4+irradiance*(1-e.albedo)/(4*SIGMA))**.25;
   // Water vapor amplifies an already hot atmosphere; cold, dry worlds gain little.
-  const pressureFactor=1-Math.exp(-e.dry_pressure_bar/.1),steamFeedback=1+.18*clamp((T-310)/100,0,1)*Math.min(1,e.water_liters/(area*10000)),target=teq*(1+e.greenhouse_k/255*pressureFactor)*steamFeedback*(1-.18*(e.impact_dust||0));
+  const greenhouse=Math.min(2000,e.greenhouse_k+30*Math.log1p(e.added_co2_bar??0));
+  const pressureFactor=1-Math.exp(-e.dry_pressure_bar/.1),steamFeedback=1+.18*clamp((T-310)/100,0,1)*Math.min(1,e.water_liters/(area*10000)),target=teq*(1+greenhouse/255*pressureFactor)*steamFeedback*(1-.18*(e.impact_dust||0));
   let saturation=611.657*Math.exp(clamp(((T<273.16?2.834e6:2.5e6)/461.5)*(1/273.16-1/T),-100,100));
   const vapor=T>=647.096?e.water_liters:Math.min(e.water_liters,saturation*area/Math.max(g,1e-9));
   const condensed=Math.max(0,e.water_liters-vapor),ice=T<273.16?condensed:0,liquid=T>=273.16&&T<647.096?condensed:0;
@@ -105,17 +106,34 @@
   if(last&&Object.keys(sample).every(key=>last[key]===sample[key]))return;
   e.history.push(sample);e.history=e.history.slice(-180);
  }
+ function formImpactMoon(body,state){
+  // The surviving packet is now a new body with the combined mass.
+  delete body.environment;
+  const birth={...state,time:body.impact_origin.formed},e=ensure(body,birth);
+  const capacity=body.mass*MSUN*.5*1200,area=4*Math.PI*(body.radius*1000)**2;
+  e.temperature_k=2200;if(body.impact_origin?.birth_a)body.color='#fff1ae';
+  e.impact_thermal={capacity_j_k:capacity,cooling_days:clamp(capacity*2500/(area*30000)/86400,YEAR_DAYS,YEAR_DAYS*1e7),resurfaced:1};
+  e.history=[];
+  record(body,birth,true);
+ }
  function relaxTemperature(body,state,days){
   const e=body.environment,settle=Math.exp(-days/(365.25*(1+19*(e.civilization?.ecological_stress||0))));e.impact_dust=(e.impact_dust||0)*settle;
   const m=analyse(body,state),fraction=Math.exp(-days/m.tau_days);
   e.temperature_k=clamp(e.impact_thermal?rockTemperature(rockEnthalpy(m.equilibrium_k)+(rockEnthalpy(m.temperature_k)-rockEnthalpy(m.equilibrium_k))*fraction):m.equilibrium_k+(m.temperature_k-m.equilibrium_k)*fraction,2.725,1e7);
-
+  if(body.impact_origin?.birth_a){
+   const stops=[[300,[171,170,168]],[850,[29,27,26]],[1250,[161,32,13]],[1750,[255,122,29]],[2200,[255,241,174]]];
+   const i=stops.findIndex(([t])=>e.temperature_k<=t);
+   const hi=stops[i<0?4:i],lo=stops[Math.max(0,(i<0?4:i)-1)];
+   const t=clamp((e.temperature_k-lo[0])/(hi[0]-lo[0]||1),0,1);
+   body.color='#'+hi[1].map((v,k)=>Math.round(lo[1][k]+(v-lo[1][k])*t).toString(16).padStart(2,'0')).join('');
+  }
  }
  function visualSnapshot(body){const e=body.environment;return {radius:body.radius,mass:body.mass,environment:clone({...e,history:[],experiments:[],civilization:{...e.civilization,history:[]}})};}
  function advance(state,days){for(const body of state.bodies){if(!supported(body))continue;
   ensure(body,{...state,time:Math.max(0,state.time-days)});
   gameEnsure(body).years=Math.max(0,state.time-days)/YEAR_DAYS;
-  relaxTemperature(body,state,days);gameAdvance(body,state,days/YEAR_DAYS);record(body,state);
+  const coolingDays=Math.min(days,Math.max(0,state.time-(body.impact_origin?.formed??0)));
+  relaxTemperature(body,state,body.impact_origin?.formed!=null?coolingDays:days);gameAdvance(body,state,days/YEAR_DAYS);record(body,state);
  }}
  function before(body,state,visual=false){
   const m=analyse(body,state),c=gameEnsure(body),game=gameMetrics(body,state);
@@ -152,6 +170,10 @@
   }
   return distance;
  }
+ function gasBarPerKg(body){
+  const radius=body.radius*1000;
+  return (G*body.environment.base_mass_kg/radius**2)/(4*Math.PI*radius**2*1e5);
+ }
  function apply(state,data,advanceYears){
   const body=state.bodies.find(b=>b.id===data.target);if(!body)throw new Error('Corpo não encontrado.');
   const e=ensure(body,state);if(!e)throw new Error('Este corpo está fora do laboratório de superfície da V1.');
@@ -159,13 +181,16 @@
   if(data.action==='game_evolve'){
    const years=finite(data.years,'Anos do sistema',1,1000000);
    if(typeof advanceYears!=='function')throw new Error('O avanço global requer o motor orbital.');
-   advanceYears(years);
-   const current=state.bodies.find(b=>b.id===data.target);
-   if(current&&supported(current))log(current,state,'game_evolve','Todo o sistema avançou '+years+' anos: calendário, órbitas aproximadas, clima e civilizações. Um ano equivale a 365,25 dias.',prior);
-   return current;
+   const finish=()=>{
+    const current=state.bodies.find(b=>b.id===data.target);
+    if(current&&supported(current))log(current,state,'game_evolve','Todo o sistema avançou '+years+' anos: calendário, órbitas aproximadas, clima e civilizações. Um ano equivale a 365,25 dias.',prior);
+    return current;
+   };
+   const result=advanceYears(years);
+   return result&&typeof result.then==='function'?result.then(finish):finish();
   }
   if(['game_settings','game_colonize','space_project'].includes(data.action)){const description=gameAction(body,state,data);log(body,state,data.action,description,prior);return body;}
-  if(e.model==='giant'&&['water','atmosphere'].includes(data.action))throw new Error('Use os controles de atmosfera gigante; não há superfície para depositar água.');
+  if(e.model==='giant'&&['water','atmosphere','sphere'].includes(data.action))throw new Error('Use os controles de atmosfera gigante; não há superfície para depositar água.');
   if(data.action==='thermal_pulse'){
    const delta=finite(data.delta_k,'Variação térmica',-500,500),next=e.temperature_k+delta;
    if(next<2.725||next>2000)throw new Error('O pulso deve manter a temperatura entre 2,725 e 2000 K.');
@@ -181,16 +206,35 @@
    const internal=finite(data.internal_flux_w_m2,'Fluxo interno',0,1000),optical=finite(data.optical_depth,'Profundidade óptica',0,100),pressure=finite(data.probe_pressure_bar,'Pressão da camada',1,100),albedo=finite(data.albedo,'Albedo',0,.95);
    Object.assign(e,{internal_flux_w_m2:internal,optical_depth:optical,probe_pressure_bar:pressure,albedo});
    log(body,state,'giant_atmosphere','Atmosfera gigante ajustada. A pressão seleciona a camada; o equilíbrio térmico evolui com o tempo.',prior);
-  }else if(data.action==='water'){
-   const amount=finite(data.liters,'Água em litros',1,1e30),temperature=finite(data.water_temperature_c??20,'Temperatura da água em °C',.01,99)+273.15;
+  }else if(data.action==='orbital_mirrors'){
+   if(e.model==='giant')throw new Error('Os espelhos requerem uma superfície rochosa ou gelada.');
+   const gain=finite(data.gain_percent,'Luz adicional',0,400);
+   promote(body,state);e.mirror_gain_percent=gain;
+   const next=analyse(body,state);
+   log(body,state,'orbital_mirrors',`Espelhos orbitais: +${gain}% de luz estelar. Temperatura de destino: ${(next.equilibrium_k-273.15).toFixed(1)} °C. Pressão seca: ${e.dry_pressure_bar.toPrecision(3)} bar.`,prior);
+  }else if(data.action==='sphere'&&data.material!=='water'){
+   const names={oxygen:'O₂',nitrogen:'N₂',co2:'CO₂'};
+   if(!Object.hasOwn(names,data.material))throw new Error('Material de esfera desconhecido.');
+   const mass=finite(data.mass_kg,'Massa da esfera',1,1e30);
+   const delta=mass*gasBarPerKg(body),pressure=e.dry_pressure_bar+delta;
+   if(pressure>200)throw new Error(`Lançamento recusado. A pressão seca chegaria a ${pressure.toPrecision(4)} bar. O limite é 200 bar; a atmosfera já tem ${e.dry_pressure_bar.toPrecision(4)} bar.`);
+   if(mass>e.base_mass_kg*.01)throw new Error(`Lançamento recusado. Neste mundo, use uma esfera de até ${(e.base_mass_kg*.01).toPrecision(3)} kg (1% da massa inicial).`);
+   const oldPressure=e.dry_pressure_bar;
+   const c=gameEnsure(body),oxygen=(c.oxygen_percent*e.dry_pressure_bar+(data.material==='oxygen'?100*delta:0))/pressure;
+   promote(body,state);body.mass+=mass/MSUN;e.dry_pressure_bar=pressure;c.oxygen_percent=clamp(oxygen,0,100);
+   if(data.material==='co2')e.added_co2_bar=(e.added_co2_bar??0)+delta;
+   const next=analyse(body,state);
+   log(body,state,'sphere',`Esfera de ${names[data.material]} entregue. Pressão seca: ${oldPressure.toPrecision(4)} → ${pressure.toPrecision(4)} bar (+${delta.toPrecision(3)}). O₂ no ar: ${oxygen.toPrecision(3)}%; pressão parcial de O₂: ${(oxygen*pressure/100).toPrecision(3)} bar. Temperatura de destino: ${metrics.equilibrium_k.toFixed(1)} → ${next.equilibrium_k.toFixed(1)} K.`,prior);
+  }else if(data.action==='water'||data.action==='sphere'){
+   const amount=finite(data.action==='sphere'?data.mass_kg:data.liters,'Água em litros',1,1e30),temperature=finite(data.water_temperature_c??20,'Temperatura da água em °C',.01,99)+273.15;
    if(e.added_water_liters+amount>e.base_mass_kg*.01)throw new Error('A água adicionada excederia 1% da massa inicial do corpo. Essa transformação está fora do modelo de superfície.');
    promote(body,state);const heat=amount*4184;
    e.temperature_k+=(temperature-e.temperature_k)*heat/(metrics.capacity_j_k+heat);e.water_liters+=amount;e.added_water_liters+=amount;
    body.mass+=amount/MSUN;body.radius=Math.cbrt(body.radius**3+3*amount/(4*Math.PI*1e12));
-   log(body,state,'water',`Água depositada suavemente: ${amount.toExponential(3)} litros.`,prior);
+   log(body,state,data.action==='sphere'?'sphere':'water',`Água depositada suavemente: ${amount.toExponential(3)} litros. Estado predominante: ${analyse(body,state).phase}.`,prior);
   }else if(data.action==='atmosphere'){
    const pressure=finite(data.pressure_bar,'Pressão seca em bar',0,200),greenhouse=finite(data.greenhouse_k,'Aquecimento atmosférico de referência',0,2000),albedo=finite(data.albedo,'Albedo',0,.95);
-   promote(body,state);Object.assign(e,{dry_pressure_bar:pressure,greenhouse_k:greenhouse,albedo});
+   promote(body,state);Object.assign(e,{dry_pressure_bar:pressure,greenhouse_k:greenhouse,added_co2_bar:0,albedo});
    log(body,state,'atmosphere','Parâmetros de atmosfera e reflexão alterados; o novo equilíbrio é atingido gradualmente.',prior);
   }else if(data.action==='meteor'){
    const composition=projectileComposition(data.composition),comet=data.projectile_type==='comet';
@@ -269,6 +313,8 @@
    const t=raw.impact_thermal;if(!t||typeof t!=='object'||raw.model==='giant')throw new Error('Reservatório de magma inválido.');
    e.impact_thermal={capacity_j_k:finite(t.capacity_j_k,'Capacidade da rocha',1,1e40),cooling_days:finite(t.cooling_days,'Resfriamento da rocha',365.25,365.25*1e7),resurfaced:finite(t.resurfaced,'Crosta refundida',0,1)};
   }
+  if(raw.added_co2_bar!=null)e.added_co2_bar=finite(raw.added_co2_bar,'CO₂ adicionado em bar',0,200);
+  if(raw.mirror_gain_percent!=null)e.mirror_gain_percent=finite(raw.mirror_gain_percent,'Luz adicional',0,400);
   if(raw.civilization!=null)e.civilization=gameValidate(raw.civilization);
   if(raw.model!=null&&raw.model!=='giant')throw new Error('Modelo ambiental inválido.');
   if(raw.model==='giant'){
@@ -288,7 +334,7 @@
    return value;
   };
   e.history=raw.history.map(x=>({time:finite(x.time,'Tempo',0,1e10),...(x.game_years!=null?{game_years:finite(x.game_years,'Anos de jogo',0,1e15)}:{}),...sample(x)}));
-  e.experiments=raw.experiments.map(x=>{if(!['water','atmosphere','giant_atmosphere','meteor','impact','game_evolve','game_settings','game_colonize','thermal_pulse','seed_life','space_project'].includes(x.type))throw new Error('Experimento salvo inválido.');const result={id:String(x.id||'').slice(0,100),type:x.type,time:finite(x.time,'Tempo',0,1e10),description:String(x.description||'').slice(0,500),before:sample(x.before),...(x.after!=null?{after:sample(x.after)}:{})};for(const key of ['energy_j','crater_km'])if(x[key]!=null)result[key]=finite(x[key],key,0,1e50);if(x.thermal_energy_j!=null)result.thermal_energy_j=finite(x.thermal_energy_j,'Energia térmica',-1e50,1e50);if(x.projectile)result.projectile=String(x.projectile).slice(0,100);return result;});
+  e.experiments=raw.experiments.map(x=>{if(!['orbital_mirrors','sphere','water','atmosphere','giant_atmosphere','meteor','impact','game_evolve','game_settings','game_colonize','thermal_pulse','seed_life','space_project'].includes(x.type))throw new Error('Experimento salvo inválido.');const result={id:String(x.id||'').slice(0,100),type:x.type,time:finite(x.time,'Tempo',0,1e10),description:String(x.description||'').slice(0,500),before:sample(x.before),...(x.after!=null?{after:sample(x.after)}:{})};for(const key of ['energy_j','crater_km'])if(x[key]!=null)result[key]=finite(x[key],key,0,1e50);if(x.thermal_energy_j!=null)result.thermal_energy_j=finite(x.thermal_energy_j,'Energia térmica',-1e50,1e50);if(x.projectile)result.projectile=String(x.projectile).slice(0,100);return result;});
   e.craters=raw.craters.map(x=>{if(!Array.isArray(x.normal)||x.normal.length!==3)throw new Error('Normal da cratera inválida.');if(x.downrange!=null&&(!Array.isArray(x.downrange)||x.downrange.length!==3||x.downrange.some(v=>!Number.isFinite(v))||Math.hypot(...x.downrange)>1.000001))throw new Error('Direção da cratera inválida.');return {...(x.downrange?{downrange:[...x.downrange]}:{}),time:finite(x.time,'Tempo',0,1e10),...(x.game_years!=null?{game_years:finite(x.game_years,'Anos de jogo',0,1e15)}:{}),diameter_km:finite(x.diameter_km,'Cratera',0,1e9),...(x.fracture_radius!=null?{fracture_radius:finite(x.fracture_radius,'Fratura',.01,.95)}:{}),energy_j:finite(x.energy_j,'Energia',0,1e50),normal:x.normal.map(v=>finite(v,'Normal',-1,1))};});
   return e;
  }
@@ -441,7 +487,7 @@
   return c;
  }
 
- window.OrbitaLab={SPACE_PROJECTS,spaceStatus,spacePower,projectileComposition,YEAR_DAYS,gameExplanation,visualSnapshot,rotationProfile,surfaceNormal,radialFlightDays,gameEnsure,gameMetrics,gameAdvance,giant,supported,ensure,analyse,advance,apply,impact,validate};
+ window.OrbitaLab={gasBarPerKg,formImpactMoon,SPACE_PROJECTS,spaceStatus,spacePower,projectileComposition,YEAR_DAYS,gameExplanation,visualSnapshot,rotationProfile,surfaceNormal,radialFlightDays,gameEnsure,gameMetrics,gameAdvance,giant,supported,ensure,analyse,advance,apply,impact,validate};
 })();
 
 // Shared expedition clock, orbital settlements and a ledger of visited systems.

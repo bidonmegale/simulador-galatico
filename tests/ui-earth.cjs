@@ -13,25 +13,9 @@ function element(id=''){
 const document={body:element('document-body'),getElementById:element,createElement:()=>element(),querySelectorAll:()=>[],querySelector:()=>null,activeElement:{tagName:'BODY'}};
 const sandbox={Event,document,window:{location:{protocol:'file:'},innerWidth:1440,innerHeight:900,devicePixelRatio:1,addEventListener(){}},Intl,Map,Set,Math,performance:{now:()=>clockNow},console,requestAnimationFrame:f=>frames.push(f),setTimeout:()=>1,clearTimeout(){},confirm:()=>true,fetch:()=>{throw new Error('Network access is forbidden in the standalone.');}};
 vm.createContext(sandbox);
-for (const name of ['initial-state.js','comet-presets.js','lab-profiles.js','lab.js','collisions.js','local-engine.js','comparison-worker.js','comparison.js','planet-assets.js','planet-renderer.js','lab-ui.js','time-worker-source.js','star-catalog.js','galaxy-renderer.js','genesis.js','impact-comparison.js','app.js']) vm.runInContext(fs.readFileSync('static/'+name,'utf8'),sandbox);
+for (const name of ['initial-state.js','comet-presets.js','lab-profiles.js','lab.js','collisions.js','local-engine.js','comparison-worker.js','comparison.js','planet-assets.js','planet-renderer.js','lab-ui.js','time-worker-source.js','star-catalog.js','galaxy-renderer.js','genesis.js','time-playback.js','app.js']) vm.runInContext(fs.readFileSync('static/'+name,'utf8'),sandbox);
 module.exports=(async()=>{
  await new Promise(setImmediate);
- // Header entry, both synchronized canvases, scrubbing, replay and exit.
- const originalScene=vm.runInContext('JSON.stringify(localSimulation.state)',sandbox);
- for(const name of ['study-front','study-grazing'])Object.assign(element(name),{clientWidth:360,clientHeight:240});
- vm.runInContext('planetRenderer.available=true;globalThis.studyDraws=[];globalThis.realDraw=planetRenderer.draw;planetRenderer.draw=(g,b,x,y,r,opts)=>{studyDraws.push([b.id,opts.now,r]);return true;}',sandbox);
- element('open-impact-study').onclick();
- for(const pair of ['meteor','planet']){
-  element('study-pair').value=pair;element('study-pair').onchange();
-  element('study-time').value='1.4';element('study-time').oninput();
-  vm.runInContext('studyDraws.length=0;impactStudy.render(2000)',sandbox);
-  const hosts=vm.runInContext('studyDraws.filter(d=>d[0].startsWith("comparison-"))',sandbox);
-  assert.equal(hosts.length,2);assert.equal(hosts[0][1],1400);assert.equal(hosts[0][2],hosts[1][2]);
-  element('study-restart').onclick();vm.runInContext('impactStudy.render(3000)',sandbox);
-  assert.equal(Number(element('study-time').value),-3);
- }
- element('impact-study').close();vm.runInContext('planetRenderer.draw=realDraw;planetRenderer.available=false',sandbox);
- assert.equal(vm.runInContext('JSON.stringify(localSimulation.state)',sandbox),originalScene);
  // The explicit requirement notice follows context loss and recovery.
  vm.runInContext('updateGraphicsStatus()',sandbox);assert.equal(element('webgl-required').hidden,false);
  vm.runInContext('planetRenderer.available=true;updateGraphicsStatus()',sandbox);assert.equal(element('webgl-required').hidden,true);
@@ -244,7 +228,7 @@ module.exports=(async()=>{
  assert.equal(vm.runInContext('state.speed',sandbox),.1);
  vm.runInContext('localSimulation.advance(.5);acceptState(localSimulation.request("state"))',sandbox);
  assert.equal(element('impact-count').textContent,'1');
- assert(vm.runInContext('impactEffects.length>0',sandbox));
+ assert(vm.runInContext('planetRenderer.activeImpacts(state.events.at(-1).survivor).length>0',sandbox));
  frames.shift()(1100);
  assert(!fs.readFileSync('static/index.html','utf8').includes('id="impact-history-toggle"'));
  assert(fs.readFileSync('static/index.html','utf8').includes('id="lab-collision-action"'));
@@ -255,7 +239,7 @@ module.exports=(async()=>{
  sandbox.impactSaved=impactSaved;
  await vm.runInContext('api("load",impactSaved)',sandbox);
  assert.equal(element('impact-count').textContent,'1');
- assert.equal(vm.runInContext('impactEffects.length',sandbox),0);
+ assert.equal(vm.runInContext('planetRenderer.impactVisuals.size',sandbox),0);
  console.log('Impact UI OK: launch, real collision, particles render, counter, history, toggle and load without replay.');
  await vm.runInContext('api("reset")',sandbox);
  const jupiterId=vm.runInContext('state.bodies.find(b=>b.name==="Júpiter").id',sandbox);
@@ -396,7 +380,7 @@ module.exports=(async()=>{
  assert.equal(vm.runInContext('state.paused',sandbox),true);
  console.log('Meteor target UI OK: orbital surface picking, off-globe rejection, editable coordinates, targeted launch, impact effects, pause restoration and undo without replay.');
  const originalMass=vm.runInContext('state.bodies.find(b=>b.name==="Terra").mass',sandbox);
- await element('lab-water-form').onsubmit({preventDefault(){}});
+ await element('lab-sphere-form').onsubmit({preventDefault(){}});
  assert.equal(element('lab-error').textContent,'');
  assert(vm.runInContext('state.bodies.find(b=>b.name==="Terra").mass',sandbox)>originalMass);
  assert.equal(vm.runInContext('state.bodies.find(b=>b.name==="Terra").environment.added_water_liters',sandbox),1e18);
@@ -478,8 +462,7 @@ module.exports=(async()=>{
   vm.runInContext('selectBody(state.bodies.find(b=>b.name===giantName).id)',sandbox);
   await vm.runInContext('labUI.open(selected)',sandbox);
   assert.equal(element('lab-experiments').hidden,false);
-  assert.equal(element('lab-water-action').hidden,true);
-  assert.equal(element('lab-rocky-atmos-action').hidden,true);
+  assert.equal(element('lab-sphere-action').hidden,true);
   assert.equal(element('lab-giant-action').hidden,false);
   assert.equal(element('lab-temperature-label').textContent,'Temperatura a 1 bar');
   assert(element('lab-water-detail').textContent.includes('H₂'));
@@ -497,7 +480,7 @@ module.exports=(async()=>{
  sandbox.rockyName='Marte';
  vm.runInContext('selectBody(state.bodies.find(b=>b.name===rockyName).id)',sandbox);
  await vm.runInContext('labUI.open(selected)',sandbox);
- assert.equal(element('lab-water-action').hidden,false);
+ assert.equal(element('lab-sphere-action').hidden,false);
  assert.equal(element('lab-giant-action').hidden,true);
  assert.equal(element('lab-temperature-label').textContent,'Temperatura agora');
  element('lab-dialog').close();
@@ -582,7 +565,7 @@ module.exports=(async()=>{
   assert.equal(vm.runInContext('state.paused',sandbox),true);assert.equal(vm.runInContext('state.speed',sandbox),7.25);
   element('lab-dialog').close();await new Promise(setImmediate);checkPlayback();
   await vm.runInContext('labUI.open(selected)',sandbox);
-  await element('lab-water-form').onsubmit({preventDefault(){}});checkPlayback();
+  await element('lab-sphere-form').onsubmit({preventDefault(){}});checkPlayback();
   await element('lab-undo').onclick();checkPlayback();
   element('lab-pick-target').onclick();await new Promise(setImmediate);
   element('lab-diameter').value=1;element('lab-density').value=3000;element('lab-speed').value=20;
@@ -685,21 +668,19 @@ module.exports=(async()=>{
  console.log('Adaptive time OK: Earth/Jupiter close-ups, lunar motion limits, zoom anticipation, gradual recovery, shared calendar/physics, pause, manual override, exact steps, modal bypass, moon follow and Canvas parity.');
 
  await evaluate("labUI.open(state.bodies.find(b=>b.name==='Marte').id)");
- element('lab-protocol').value='pulse';element('lab-protocol').onchange();
- assert.equal(element('lab-thermal-delta').value,30);assert.equal(element('lab-thermal-action').open,true);
- const researchBefore=evaluate("state.bodies.find(b=>b.name==='Marte').environment.temperature_k");
- await element('lab-thermal-form').onsubmit({preventDefault(){}});
- assert.equal(evaluate("state.bodies.find(b=>b.name==='Marte').environment.temperature_k"),researchBefore+30);
- await element('lab-undo').onclick();assert.equal(evaluate("state.bodies.find(b=>b.name==='Marte').environment.temperature_k"),researchBefore);
- element('lab-protocol').value='microbes';element('lab-protocol').onchange();
- const microBefore=evaluate("state.bodies.find(b=>b.name==='Marte').environment.civilization.microbial_life");
- await element('lab-seed-form').onsubmit({preventDefault(){}});
- assert.equal(evaluate("state.bodies.find(b=>b.name==='Marte').environment.civilization.microbial_life"),Math.min(1,microBefore+.1));
- await element('lab-undo').onclick();assert.equal(evaluate("state.bodies.find(b=>b.name==='Marte').environment.civilization.microbial_life"),microBefore);
+ element('lab-protocol').value='greenhouse';element('lab-protocol').onchange();
+ assert.equal(element('lab-sphere-material').value,'co2');assert.equal(element('lab-sphere-action').open,true);
+ const dryPressure=()=>evaluate("state.bodies.find(b=>b.name==='Marte').environment.dry_pressure_bar");
+ element('sphere-dose-small').onclick();
+ assert(element('sphere-dose-preview').textContent.includes('acréscimo de 0,01 bar'));
+ const pressureBefore=dryPressure();
+ await element('lab-sphere-form').onsubmit({preventDefault(){}});
+ assert(Math.abs(dryPressure()-pressureBefore-.01)<1e-8);assert(element('lab-sphere-result').textContent.includes('CO₂'));
+ await element('lab-undo').onclick();assert.equal(dryPressure(),pressureBefore);
  const findResearchNode=(node,id)=>node.id===id?node:node.children.map(child=>findResearchNode(child,id)).find(Boolean);
  findResearchNode(element('lab-dialog'),'lab-tab-results').onclick();assert.equal(findResearchNode(element('lab-dialog'),'lab-page-results').hidden,false);
  findResearchNode(element('lab-dialog'),'lab-tab-life').onclick();assert.equal(findResearchNode(element('lab-dialog'),'lab-page-results').hidden,true);element('lab-dialog').close();
- console.log('Research UI OK: protocols, thermal and microbial interventions, tabs and complete undo.');
+ console.log('Research UI OK: protocols, terraforming spheres, tabs and complete undo.');
 
 })().catch(e=>{console.error(e);process.exitCode=1;});
 
@@ -795,6 +776,7 @@ module.exports=Promise.resolve(module.exports).then(async()=>{
  console.log('Main scene drag OK: surface follows mouse/touch in all directions across poles, full turns and rolled orientations.');
  vm.runInContext('pointers.clear();drag=null;({yaw,pitch,roll,viewMode}=rotationBackup);',sandbox);
 
+
 }).catch(error=>{console.error(error);process.exitCode=1;});
 
 module.exports=Promise.resolve(module.exports).then(async()=>{
@@ -883,7 +865,49 @@ module.exports=Promise.resolve(module.exports).then(async()=>{
  assert(evaluate("state.bodies.some(b=>b.name==='Lua'&&b.disruptive&&!b.catalog)"));
  await element('collision-evolve').onclick();
  assert(evaluate('state.collision_count')>0);
+ assert.equal(evaluate("planetRenderer.impactVisuals.get(state.events.at(-1).id).projectile.name"),'Lua');
  assert(element('collision-feedback').textContent.includes('dias avançados'));
+ await evaluate("api('reset')");
+ await evaluate("openPlanetarySystem('sun')");
+ evaluate("labUI.open(state.bodies.find(b=>b.name==='Terra').id)");
+ element('collision-source').value=evaluate("state.bodies.find(b=>b.name==='Lua').id");
+ element('collision-speed').value='30';element('collision-angle').value='37';
+ await element('collision-launch').onclick();
+ await evaluate("api('lab-step',{days:.02})");
+ assert(evaluate("state.events.at(-1).second_survivor===state.bodies.find(b=>b.name==='Lua').id"));
+ assert.equal(evaluate("planetRenderer.impactVisuals.get(state.events.at(-1).id).projectile"),undefined);
+ assert(element('impact-history').children[0].children[1].textContent.includes('os dois corpos sobreviveram'));
  console.log('Giant collision UI OK: source/target choices, Moon launch, solar view, slow playback and evolution feedback.');
+
+ // Exercise the actual time form and isolated-engine fallback with a virtual clock.
+ sandbox.Worker=undefined;
+ await evaluate("api('reset')");await evaluate("api('control',{paused:true,speed:2})");
+ await evaluate("labUI.open(state.bodies.find(b=>b.name==='Terra').id)");
+ element('game-time-mode').value='replay';element('game-time-mode').onchange();
+ assert.equal(element('game-replay-options').hidden,false);
+ element('game-replay-duration').value='2';element('game-replay-unit').value='60';
+ element('game-years').value='1000';
+ const originalTimeout=sandbox.setTimeout;let scheduled=0;
+ sandbox.setTimeout=(fn,delay)=>{scheduled+=delay;clockNow+=delay;queueMicrotask(fn);return 1;};
+ const timeBeforeReplay=evaluate('state.time');
+ await element('game-evolve-form').onsubmit({preventDefault(){}});
+ assert.equal(evaluate('state.time'),timeBeforeReplay+1000*365.25);
+ assert.equal(evaluate('state.paused'),true);assert.equal(evaluate('state.speed'),2);
+ assert(scheduled>=120000,'Minute duration must be converted to seconds.');
+ assert.equal(element('game-time-bar').value,100);assert.equal(element('game-time-progress').hidden,true);
+ assert.equal(!!element('game-time-mode').disabled,false);
+ await element('lab-undo').onclick();assert.equal(evaluate('state.time'),timeBeforeReplay);
+ let skipped=false;
+ sandbox.setTimeout=(fn,delay)=>{if(!skipped){skipped=true;queueMicrotask(()=>element('game-time-skip').onclick());}else queueMicrotask(fn);return 1;};
+ await element('game-evolve-form').onsubmit({preventDefault(){}});
+ assert(skipped);assert.equal(evaluate('state.time'),timeBeforeReplay+1000*365.25);
+ await element('lab-undo').onclick();
+ sandbox.setTimeout=originalTimeout;
+ element('game-time-mode').value='direct';element('game-time-mode').onchange();
+ assert.equal(element('game-replay-options').hidden,true);
+ element('game-years').value='1000';
+ await element('game-evolve-form').onsubmit({preventDefault(){}});
+ assert.equal(evaluate('state.time'),timeBeforeReplay+1000*365.25);
+ console.log('Time replay UI OK: minutes, fallback, progress, skip, preserved pause/speed, undo and direct option.');
 
 }).catch(error=>{console.error(error);process.exitCode=1;});
