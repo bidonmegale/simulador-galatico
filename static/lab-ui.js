@@ -93,6 +93,19 @@ window.createOrbitaLabUI=function({getState,api,renderer,light,drawSphere,toast,
   oxygen:'O O₂ aumenta a pressão e enriquece o ar em oxigênio. Confira a resposta dos colonos na aba Vida.',
   nitrogen:'O N₂ aumenta a pressão seca. A porcentagem de O₂ cai por diluição, mas sua pressão parcial permanece igual na entrega.'
  };
+ // Densidades de referência em kg/m³: água líquida e gases ideais a 20 °C e 1 bar.
+ const sphereDensity={water:1000,co2:1.806,oxygen:1.313,nitrogen:1.149};
+ let doseByLayer=false;
+ function syncSphereDose(){
+  const b=body();if(!b?.environment)return;
+  const material=$('lab-sphere-material').value;
+  const kgPerMeter=4*Math.PI*(b.radius*1000)**2*sphereDensity[material];
+  const layer=$('lab-sphere-layer'),mass=$('lab-sphere-mass');
+  const field=doseByLayer?mass:layer;
+  const value=doseByLayer?Number(layer.value)*kgPerMeter:Number(mass.value)/kgPerMeter;
+  field.value=Number.isFinite(value)&&value>0?Number(value.toPrecision(12)):'';
+  spherePreview();
+ }
  function spherePreview(){
   const b=body();if(!b?.environment||b.environment.model==='giant')return;
   const water=$('lab-sphere-material').value==='water',mass=Number($('lab-sphere-mass').value),env=b.environment;
@@ -106,16 +119,19 @@ window.createOrbitaLabUI=function({getState,api,renderer,light,drawSphere,toast,
   output.textContent=water?`Entrega de ${fmt(mass/1e12)} km³ de água. Distribuída por toda a superfície de ${b.name}, equivale a uma camada de ${fmt(layer)} m antes das mudanças de fase.`:`Pressão seca em ${b.name}: ${fmt(env.dry_pressure_bar)} → ${fmt(pressure)} bar (acréscimo de ${fmt(delta)} bar).`;
   if(mass+(water?env.added_water_liters:0)>env.base_mass_kg*.01||!water&&pressure>200)output.textContent+=' Essa dose excede o limite do modelo.';
  }
- function sphereHint(){$('lab-sphere-hint').textContent=sphereHints[$('lab-sphere-material').value];spherePreview();}
+ function sphereHint(){$('lab-sphere-hint').textContent=sphereHints[$('lab-sphere-material').value]+($('lab-sphere-material').value==='water'?'':' A espessura equivale ao volume do gás a 20 °C e 1 bar distribuído por toda a superfície.');syncSphereDose();}
  function setSphereDose(large){
   const b=body();if(!b?.environment)return;
   const water=$('lab-sphere-material').value==='water';
-  const mass=water?(large?1:.01)*1000*4*Math.PI*(b.radius*1000)**2:(large?.1:.01)/M.gasBarPerKg(b);
-  $('lab-sphere-mass').value=Number(mass.toPrecision(10));spherePreview();
+  doseByLayer=water;
+  if(water)$('lab-sphere-layer').value=large?1:.01;
+  else $('lab-sphere-mass').value=Number(((large?.1:.01)/M.gasBarPerKg(b)).toPrecision(10));
+  syncSphereDose();
  }
  $('sphere-dose-small').onclick=()=>setSphereDose(false);
  $('sphere-dose-large').onclick=()=>setSphereDose(true);
- $('lab-sphere-mass').oninput=spherePreview;
+ $('lab-sphere-mass').oninput=()=>{doseByLayer=false;syncSphereDose();};
+ $('lab-sphere-layer').oninput=()=>{doseByLayer=true;syncSphereDose();};
  $('lab-sphere-action').addEventListener('toggle',spherePreview);
  $('lab-sphere-material').onchange=sphereHint;
  const dashboard=scene.querySelector('.lab-dashboard');
@@ -179,7 +195,7 @@ window.createOrbitaLabUI=function({getState,api,renderer,light,drawSphere,toast,
   if(!b.environment||lastFormTarget===b.id)return;lastFormTarget=b.id;
   const c=M.gameEnsure(b);$('game-strategy').value=c.strategy;$('game-oxygen').value=c.oxygen_percent;$('game-habitats').value=c.habitats*100;
   $('lab-mirror-gain').value=b.environment.mirror_gain_percent??0;
-  $('lab-sphere-material').value='water';$('lab-sphere-mass').value=1e18;sphereHint();
+  doseByLayer=false;$('lab-sphere-material').value='water';$('lab-sphere-mass').value=1e18;sphereHint();
   const initial=window.OrbitaPlanetRenderer.pickSurface(b,0,0,{time:getState().time,rotationTime:renderer.rotationTime(b,getState().time),yaw:previewYaw,roll:previewRoll,pitch:previewPitch});if(initial)setAim(initial.latitude,initial.longitude);
   $('lab-projectile-type').value='meteor';$('lab-water-fraction').value=0;$('lab-rock-fraction').value=100;$('lab-metal-fraction').value=0;$('lab-diameter').value=10;$('lab-density').value=3000;$('lab-speed').value=20;
   if(b.environment?.model==='giant'){const e=b.environment;$('lab-probe-pressure').value=e.probe_pressure_bar;$('lab-internal-flux').value=e.internal_flux_w_m2;$('lab-optical-depth').value=e.optical_depth;$('lab-giant-albedo').value=e.albedo;}
@@ -425,7 +441,9 @@ window.createOrbitaLabUI=function({getState,api,renderer,light,drawSphere,toast,
    const canvas=$(id),g=canvas.getContext('2d'),p=window.OrbitaPlanetRenderer.profile(planet),rings=[4,7].includes(p.type),radius=p.ringCount?Math.min(canvas.width,canvas.height)/(2*p.extent+.5):Math.min(canvas.width/(rings?5.8:2.5),canvas.height*.40);
    g.fillStyle='#080e1b';g.fillRect(0,0,canvas.width,canvas.height);
    if(!renderer.draw(g,planet,canvas.width/2,canvas.height/2,radius,{approachBodies:planet===b?state.bodies:undefined,time:state.time,now,yaw:previewYaw,roll:previewRoll,pitch:previewPitch,light:light(b),comparison:true})){
-    g.fillStyle='#e0e9f3';g.font='12px system-ui';g.fillText('WebGL indisponível · ative a aceleração gráfica',12,canvas.height/2);
+    const x=canvas.width/2,y=canvas.height/2;
+    g.fillStyle=planet.color;g.beginPath();g.arc(x,y,radius,0,Math.PI*2);g.fill();
+    renderer.drawOrbitalMirrors(g,planet,x,y,radius,{yaw:previewYaw,pitch:previewPitch,roll:previewRoll,comparison:true});
    }
   }
  }
@@ -463,7 +481,7 @@ window.createOrbitaLabUI=function({getState,api,renderer,light,drawSphere,toast,
   e.preventDefault();
   const years=Number($('game-years').value);
   const replaySeconds=$('game-time-mode').value==='replay'?Number($('game-replay-duration').value)*Number($('game-replay-unit').value):0;
-  if(!Number.isFinite(years)||years<1||years>1000000){toast('Escolha de 1 a 1.000.000 de anos.');return;}
+  if(!Number.isFinite(years)||years<1||years>10000000){toast('Escolha de 1 a 10.000.000 de anos.');return;}
   if($('game-time-mode').value==='replay'&&(!Number.isFinite(replaySeconds)||replaySeconds<1||replaySeconds>3600)){toast('A reprodução deve durar de 1 segundo a 60 minutos.');return;}
   if(timeJumpBusy||busy)return;
   if(scene.open)return experiment({action:'game_evolve',years,replaySeconds},'evoluir civilização');

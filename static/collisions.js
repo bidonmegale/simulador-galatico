@@ -86,6 +86,7 @@
           // brings neighboring condensates into contact at distinct epochs.
           const diskPhase=phase+.65*obliquity*Math.sin(phase);
           const a=group?outerRadius:innerJ**2/mu,period=2*Math.PI*Math.sqrt(a**3/mu);
+          packet.rotation_period_days=period;
           packet.kepler={a,e:0,mean:diskPhase-2*Math.PI*time/period,period,u:[...u],v:[...v]};
           packet.debris={rain:1+(i%8)/8,lunar:true,batch,group,obliquity,born:time,settle:Math.max(2,period*12),condense:Math.max(30*365.25,period*80)*(group||1),
             launch:launch.map(x=>x/radius),launch_radius:radius};
@@ -174,7 +175,10 @@
         const angle=x.mean+2*Math.PI*at/x.period;
         const distance=(x.a*a.mass+y.a*b.mass)/m*AU/host.radius;
         const position=x.u.map((v,k)=>distance*(v*Math.cos(angle)+x.v[k]*Math.sin(angle)));
-        (host.lunar_contacts??=[]).push({id:b.id,time:at,position,radius:b.radius/host.radius});
+        const tangent=x.u.map((v,k)=>-v*Math.sin(angle)+x.v[k]*Math.cos(angle));
+        (host.lunar_contacts??=[]).push({id:b.id,survivor:a.id,time:at,position,tangent,
+          radius:b.radius/host.radius,survivor_radius:a.radius/host.radius,
+          approach_sign:Math.sign(1/y.period-1/x.period)});
         if(host.lunar_contacts.length>32)host.lunar_contacts.shift();
         // Mass-weighted tangential momenta at contact set the circularized orbit.
         const specificJ=(a.mass*2*Math.PI*x.a**2/x.period+b.mass*2*Math.PI*y.a**2/y.period)/m;
@@ -221,7 +225,14 @@
       fields.lunar_contacts=b.lunar_contacts.map(c=>{
         if(!c||typeof c.id!=='string'||c.id.length>100||!Number.isFinite(c.time)||!Number.isFinite(c.radius)||c.radius<=0||
           !Array.isArray(c.position)||c.position.length!==3||!c.position.every(Number.isFinite))throw new Error('Contato lunar inválido.');
-        return {id:c.id,time:c.time,position:[...c.position],radius:c.radius};
+        const contact={id:c.id,time:c.time,position:[...c.position],radius:c.radius};
+        if(c.survivor!=null){
+          if(typeof c.survivor!=='string'||!c.survivor.length||c.survivor.length>100||
+            !Number.isFinite(c.survivor_radius)||c.survivor_radius<=0||![1,-1].includes(c.approach_sign)||
+            !Array.isArray(c.tangent)||c.tangent.length!==3||!c.tangent.every(Number.isFinite))throw new Error('Participantes do contato inválidos.');
+          Object.assign(contact,{survivor:c.survivor,survivor_radius:c.survivor_radius,approach_sign:c.approach_sign,tangent:[...c.tangent]});
+        }
+        return contact;
       });
     }
     if(b.tidal_heating!=null){

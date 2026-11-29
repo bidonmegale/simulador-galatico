@@ -17,6 +17,19 @@ function recorder(){
  g.restore=function(){const entry=stack.pop();parts.push('</g>'.repeat(1+entry.length-3));[this.fillStyle,this.strokeStyle,this.lineWidth]=entry;};return g;
 }
 function render(projects,options={},kind='planet',reducedMotion=false,x=0,y=0,r=100){const g=recorder();draw.call({reducedMotion,drawInfrastructure:draw},g,{kind},x,y,r,{spaceProjects:projects,time:0,now:0,...options});return g.result();}
+function mirrorPanels(gain, radius){
+ const g=recorder();
+ let panels=0;
+ g.fillRect=()=>{panels++;};
+ ctx.window.OrbitaPlanetRenderer.prototype.drawOrbitalMirrors(g,{environment:{mirror_gain_percent:gain}},0,0,radius,{comparison:true});
+ g.result();
+ return panels;
+}
+for(const radius of [1,100]){
+ assert.equal(mirrorPanels(0,radius),0);
+ assert(mirrorPanels(.01,radius)>0);
+ assert(mirrorPanels(400,radius)>mirrorPanels(.01,radius));
+}
 const projects={satellites:1,orbital:1};
 const first=render(projects),moving=render(projects,{now:5000});assert.notEqual(first,moving,'Animation must move even with unchanged simulation time.');
 assert.equal(render(projects,{now:0,comparison:true}),render(projects,{now:5000,comparison:true}));

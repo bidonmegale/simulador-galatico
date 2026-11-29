@@ -52,3 +52,40 @@ for(const front of [false,true])renderer.drawDebris(flashContext,merged,0,0,50,{
 assert.equal(sparks,16,'First contact remains visible after the disk disappears');
 renderer.observeImpacts(snapshot);assert.deepEqual([...renderer.lunarFlashes.values()].map(f=>f.start),starts);
 renderer.observeImpacts(snapshot,true);assert.equal(renderer.lunarFlashes.size,0);
+
+// Replay a batch delivered in separate updates while the first encounter is on screen.
+const pair={id:'p20',survivor:'p19',time:9.83,position:[0,2,0],tangent:[1,0,0],
+ radius:.05,survivor_radius:.05,approach_sign:1};
+const follow={...pair,id:'p21',time:9.84,survivor_radius:Math.cbrt(2)*.05};
+const accreting={id:'host',lunar_contacts:[pair]};
+renderer.observeImpacts({bodies:[accreting]});
+accreting.lunar_contacts.push(follow);renderer.observeImpacts({bodies:[accreting]});
+const encounters=[...renderer.lunarFlashes.values()];
+assert.equal(encounters[1].start-encounters[0].start,1800);
+function countRocks(progress,light){
+ const rocks=[],ctx={save(){},restore(){},beginPath(){},moveTo(x,y){this.first=[x,y];},lineTo(){},closePath(){},arc(){},
+  fill(){if(this.fillStyle==='#c5b49e')rocks.push(this.first);}};
+ for(const front of [false,true])renderer.drawDebris(ctx,accreting,0,0,100,{now:progress*1800,light},front);
+ return rocks;
+}
+assert.equal(countRocks(.1).length,2);
+assert.equal(countRocks(.8).length,1);
+assert.deepEqual(countRocks(.1,[1,0,0]),countRocks(.1,[-1,0,0]));
+renderer.observeImpacts({bodies:[accreting]},true);
+assert.equal(renderer.lunarFlashes.size,0,'Loading a save does not replay old encounters');
+
+const directed={point:[1,0,0],streamDirection:[.6,.8,0],scale:.12};
+const grainIndex=18;
+const landing=R.ejectaLanding(directed,grainIndex);
+const delaySeed=Math.sin((grainIndex+70)*127.1+311.7)*43758.5453;
+const launchDelay=.05+(delaySeed-Math.floor(delaySeed))*.35;
+const start=R.ejectaPosition(directed,launchDelay+1e-6,grainIndex).position;
+assert(Math.abs(start[1]/(start[0]-1)-.8/.6)<1e-4);
+assert(landing.position.every(Number.isFinite));
+assert.equal(R.ejectaPosition(directed,landing.age+1e-6,grainIndex),null);
+
+const datedImpact={id:'early',survivor:'planet',time:1,ejected_mass_solar:1e-8};
+renderer.impactVisuals.set(datedImpact.id,{event:datedImpact,born:0});
+renderer.knownImpacts.add(datedImpact.id);
+renderer.observeImpacts({time:31,bodies:[merged],events:[datedImpact]});
+assert.equal(renderer.activeImpacts('planet',0).length,0,'A calendar jump shows the current disk without replaying the contact');

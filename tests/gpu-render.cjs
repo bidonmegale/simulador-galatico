@@ -223,6 +223,31 @@ for(const [name,ms,view] of [['borda',0,{}],['comprimida',950,{}],['oculta',500,
  frame.uniforms=frame.uniforms.map(u=>u.name==='uImpactorMap'?{...u,value:1}:u);
  frames.push({...frame,name:frame.name+'-base',uniforms:frame.uniforms.map(u=>u.name==='uImpactorShape'?{...u,value:[0,0,0,0]}:u)});
 }
+// Use the launch and observation paths for Mars on both sides of a collision.
+for(const launched of [false,true]){
+ const sim=new env.window.OrbitaLocalSimulation(),planet=name=>sim.state.bodies.find(b=>b.name===name);
+ const mars=planet('Marte'),host=launched?planet('Terra'):mars,source=launched?mars:planet('Lua');
+ Object.assign(mars.environment,{temperature_k:288,dry_pressure_bar:1,water_liters:4*Math.PI*(mars.radius*1000)**2*3800*1000*.51});
+ Object.assign(env.window.OrbitaLab.gameEnsure(mars),{vegetation:1,animals:1,biosphere:1});
+ sim.request('collision-launch',{source:source.id,target:host.id,speed:12,angle:0});
+ const previous=structuredClone(sim.state.bodies);
+ sim.advance(.10);
+ const event=sim.state.events.at(-1);
+ assert.equal(event?.survivor,host.id);assert.equal(event.removed,source.id);
+ renderer.observeImpacts({events:[],bodies:previous},true);
+ renderer.observeImpacts(sim.state,false,false,previous);
+ const label='contato-marte-'+(launched?'lancado':'alvo');
+ capture(label,{...host,impact_disk:[],impact_streams:[]},{time:event.time,rotationTime:event.time,now:1000,yaw:Math.atan2(-event.normal[1],event.normal[0])+.32,pitch:.18});
+ const frame=frames.at(-1),uniform=launched?'uImpactorClimate':'uContactClimate';
+ // Isolate the Martian surface on unit 1. Earth uses unit 0.
+ frame.size=640;frame.surface='Marte';
+ frame.uniforms=frame.uniforms.map(u=>!launched&&u.name==='uImpactorShape'?{...u,value:[0,0,0,0]}:u.name==='uImpactorMap'?{...u,value:1}:u);
+ const climate=frame.uniforms.find(u=>u.name===uniform).value;
+ assert(climate[0]>.45&&climate[0]<.6&&climate[2]>.7,label+' must receive the terraformed surface: '+climate);
+ for(const [suffix,channel] of [['sem-mar',0],['sem-verde',2]]){
+  frames.push({...frame,name:label+'-'+suffix,uniforms:frame.uniforms.map(u=>u.name===uniform?{...u,value:u.value.map((v,i)=>i===channel?0:v)}:u)});
+ }
+}
 // Hold shape and weather fixed to isolate moving melt on an intact surface.
 const flowMoon=JSON.parse(JSON.stringify(scarMoon)),flowNormal=R.viewMatrix(.35,.75).slice(6,9);
 flowMoon.environment.craters=[{time:0,diameter_km:0,energy_j:1e30,normal:flowNormal,fracture_radius:.65}];
@@ -362,6 +387,15 @@ if(process.argv[2]==='prepare'){
   console.log('Grazing contact GPU OK: two localized tracks, rear-side occlusion and expiry.');
  }
  if(contactOnly){
+  for(const role of ['lancado','alvo']){
+   const name='contato-marte-'+role,wet=images.get(name).pixels;
+   for(const layer of ['sem-mar','sem-verde']){
+    const control=images.get(name+'-'+layer).pixels;
+    let changed=0;
+    for(let i=0;i<wet.length;i+=4)if(wet[i+3]>240&&Math.abs(wet[i]-control[i])+Math.abs(wet[i+2]-control[i+2])>10)changed++;
+    assert(changed>30,name+' must visibly retain '+layer+' control difference: '+changed);
+   }
+  }
   const outsideMoon=name=>{
    const moon=images.get('contato-mundo-'+name).pixels,base=images.get('contato-mundo-'+name+'-base').pixels;
    let outside=0;

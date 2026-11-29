@@ -17,7 +17,7 @@ const legacy=JSON.parse(JSON.stringify(saved));delete legacy.clock_version;legac
 const oldEarth=legacy.bodies.find(b=>b.name==='Terra'),oldPop=oldEarth.environment.civilization.population;oldEarth.environment.civilization.years=9000;
 E.request('load',legacy);assert.equal(E.state.clock_version,2);assert.equal(planet('Terra').environment.civilization.population,oldPop);
 for(const b of E.state.bodies)if(b.environment)assert.equal(b.environment.civilization.years,3);
-const unchanged=JSON.stringify(E.state);for(const years of [-1,0,1000001,Infinity]){assert.throws(()=>action(years));assert.equal(JSON.stringify(E.state),unchanged);}
+const unchanged=JSON.stringify(E.state);for(const years of [-1,0,10000001,Infinity]){assert.throws(()=>action(years));assert.equal(JSON.stringify(E.state),unchanged);}
 // The worker embeds the same implementation and returns progress and a complete scenario.
 const messages=[],worker={performance:{now:()=>0},postMessage:m=>messages.push(m)};worker.self=worker;
 vm.createContext(worker);vm.runInContext(env.window.ORBITA_TIME_WORKER,worker);

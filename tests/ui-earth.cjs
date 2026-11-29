@@ -677,6 +677,16 @@ module.exports=(async()=>{
  await element('lab-sphere-form').onsubmit({preventDefault(){}});
  assert(Math.abs(dryPressure()-pressureBefore-.01)<1e-8);assert(element('lab-sphere-result').textContent.includes('CO₂'));
  await element('lab-undo').onclick();assert.equal(dryPressure(),pressureBefore);
+ const material=element('lab-sphere-material'),layer=element('lab-sphere-layer'),sphereMass=element('lab-sphere-mass');
+ const surfaceArea=4*Math.PI*(evaluate("state.bodies.find(b=>b.name==='Marte').radius")*1000)**2;
+ for(const [kind,meters,density] of [['water',1000,1000],['oxygen',250,1.313]]){
+  material.value=kind;material.onchange();layer.value=meters;layer.oninput();
+  assert(Math.abs(sphereMass.value/(surfaceArea*meters*density)-1)<1e-10);
+  await element('lab-sphere-form').onsubmit({preventDefault(){}});
+  assert(element('lab-sphere-result').textContent);
+  if(kind==='oxygen')assert(dryPressure()>pressureBefore);
+  await element('lab-undo').onclick();
+ }
  const findResearchNode=(node,id)=>node.id===id?node:node.children.map(child=>findResearchNode(child,id)).find(Boolean);
  findResearchNode(element('lab-dialog'),'lab-tab-results').onclick();assert.equal(findResearchNode(element('lab-dialog'),'lab-page-results').hidden,false);
  findResearchNode(element('lab-dialog'),'lab-tab-life').onclick();assert.equal(findResearchNode(element('lab-dialog'),'lab-page-results').hidden,true);element('lab-dialog').close();
@@ -863,9 +873,12 @@ module.exports=Promise.resolve(module.exports).then(async()=>{
  assert.equal(evaluate('viewMode'),'solar');
  assert.equal(evaluate('state.speed'),.1);
  assert(evaluate("state.bodies.some(b=>b.name==='Lua'&&b.disruptive&&!b.catalog)"));
- await element('collision-evolve').onclick();
+ await evaluate("api('lab-step',{days:.01})");
  assert(evaluate('state.collision_count')>0);
  assert.equal(evaluate("planetRenderer.impactVisuals.get(state.events.at(-1).id).projectile.name"),'Lua');
+ await element('collision-evolve').onclick();
+ assert.equal(evaluate("planetRenderer.activeImpacts(state.events.at(-1).survivor).length"),0);
+ assert(evaluate("state.bodies.some(b=>b.debris)&&!state.bodies.some(b=>b.stream?.fate==='fallback')"));
  assert(element('collision-feedback').textContent.includes('dias avançados'));
  await evaluate("api('reset')");
  await evaluate("openPlanetarySystem('sun')");

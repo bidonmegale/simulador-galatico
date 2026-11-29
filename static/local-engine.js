@@ -193,7 +193,7 @@
     }
     async replayYears(path,data,onFrame){
       if(path!=='time-jump'&&!(path==='lab-action'&&data.action==='game_evolve'))throw new Error('Reprodução de tempo inválida.');
-      const years=numeric(data.years,'Anos do sistema',1,1000000),previousTime=this.state.time;
+      const years=numeric(data.years,'Anos do sistema',1,10000000),previousTime=this.state.time;
       const run=async()=>{
         for(const progress of this.advanceYearSteps(years)){
           const frame=clone(this.state);
@@ -244,7 +244,7 @@
         }
         if(b.debris){
           const d=b.debris,o=b.kepler,unit=d.launch_radius||parent.radius/AU;
-          const packet={...d,chunk_radius:b.radius/parent.radius,a:o.a/unit,period:o.period,mean:o.mean,u:o.u,v:o.v};
+          const packet={...d,body_id:b.id,rotation_period_days:b.rotation_period_days,chunk_radius:b.radius/parent.radius,a:o.a/unit,period:o.period,mean:o.mean,u:o.u,v:o.v};
           (parent.impact_disk??=[]).push(packet);
           if(d.launch){
             const local=window.OrbitaCollisions.diskMotion(packet,this.state.time);
@@ -417,7 +417,7 @@
         case 'interstellar-launch':window.OrbitaInterstellar.launch(this.state,data);this.edit();break;
         case 'lab-open':{const body=this.state.bodies.find(b=>b.id===data.target);if(!body)throw new Error('Corpo não encontrado.');window.OrbitaLab.ensure(body,this.state);break;}
         case 'lab-action':window.OrbitaLab.apply(this.state,data,years=>this.advanceYears(years,this.onTimeProgress));this.edit();break;
-        case 'time-jump':this.advanceYears(numeric(data.years,'Anos do sistema',1,1000000),this.onTimeProgress);this.edit();break;
+        case 'time-jump':this.advanceYears(numeric(data.years,'Anos do sistema',1,10000000),this.onTimeProgress);this.edit();break;
         case 'lab-step':this.advance(numeric(data.days,'Dias',.01,365));break;
         case 'collision-launch':this.launchCollision(data);break;
         case 'impact-demo':this.demoImpact(data.target);break;

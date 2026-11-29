@@ -179,7 +179,7 @@
   const e=ensure(body,state);if(!e)throw new Error('Este corpo está fora do laboratório de superfície da V1.');
   const prior=before(body,state,true),metrics=analyse(body,state);
   if(data.action==='game_evolve'){
-   const years=finite(data.years,'Anos do sistema',1,1000000);
+   const years=finite(data.years,'Anos do sistema',1,10000000);
    if(typeof advanceYears!=='function')throw new Error('O avanço global requer o motor orbital.');
    const finish=()=>{
     const current=state.bodies.find(b=>b.id===data.target);

@@ -62,6 +62,28 @@ console.log('Debris OK: lunar launch, excavation, mass/momentum at ejection, dis
  assert(Math.abs(daily.impact_origin.formed-jump.impact_origin.formed)<1e-6);
  assert(Math.abs(daily.impact_origin.birth_a-jump.impact_origin.birth_a)<1e-12);
 }
+// Compare the actual +30-day advance with daily steps from the same launch.
+{
+ const run=step=>{
+  const system=new env.window.OrbitaLocalSimulation();system.request('load',saved);
+  for(let days=0;days<30;days+=step)system.advance(step);
+  const log=system.state.bodies.find(b=>b.id===earth.id).lunar_contacts;
+  const masses=Object.fromEntries(system.state.bodies.filter(b=>b.debris||b.impact_origin).map(b=>[b.id,b.mass]));
+  system.request('load',system.request('state'));
+  assert.deepEqual(system.state.bodies.find(b=>b.id===earth.id).lunar_contacts,log);
+  return {log,masses};
+ };
+ const daily=run(1),jump=run(30);
+ assert.deepEqual(daily.masses,jump.masses);
+ assert(jump.log.length>=2);assert.equal(daily.log.length,jump.log.length);
+ for(const [i,c] of jump.log.entries()){
+  assert.equal(c.id,daily.log[i].id);assert.equal(c.survivor,daily.log[i].survivor);
+  assert(Math.abs(c.time-daily.log[i].time)<1e-6);
+ }
+ const [first,second]=jump.log;
+ assert.equal(first.survivor,second.survivor);
+ assert(Math.abs(Math.cbrt(first.radius**3+first.survivor_radius**3)-second.survivor_radius)<1e-9);
+}
 // Conjunction alone is insufficient when the pair cannot bind.
 {
  const system=new env.window.OrbitaLocalSimulation();system.request('load',saved);
@@ -71,6 +93,7 @@ console.log('Debris OK: lunar launch, excavation, mass/momentum at ejection, dis
  for(const packet of pair)packet.mass=1e-30;
  env.window.OrbitaCollisions.evolve(state);
  assert.equal(state.bodies.filter(b=>b.debris).length,2);
+ assert.equal(host.lunar_contacts?.length??0,0);
  assert(!state.bodies.some(b=>b.impact_origin));
  // The same packets crossing the Roche boundary return to the planet.
  const originalMass=host.mass;
@@ -220,15 +243,22 @@ console.log('Debris plume OK: diverse sizes, 3D thickness, deterministic motion 
  assert(Math.hypot(...trajectory(f,duration/2).position)>r);
  close(Math.hypot(...trajectory(f,duration).position),r,1e-14);
  const visibleSamples=t=>{
-   const points=[],ctx={...context,arc(...coords){assert(coords.every(Number.isFinite));points.push(ctx.fillStyle);}};
+   const points=[],ctx={...context,arc(x,y,r){assert([x,y,r].every(Number.isFinite));points.push({color:ctx.fillStyle,x,y});}};
    const body={radius:host.radius,impact_streams:[f,escaping.stream]};
    for(const front of [false,true])draw.call({},ctx,body,100,100,40,{time:f.born+t},front);
    return points;
  };
  const airborne=visibleSamples(duration/2),landed=visibleSamples(duration*1.05);
- assert.equal(new Set(airborne).size,2);
- assert.equal(new Set(landed).size,1);
+ assert.equal(new Set(airborne.map(p=>p.color)).size,2);
+ assert.equal(new Set(landed.map(p=>p.color)).size,1);
  assert.equal(landed.length,airborne.length/2);
+ // At zero yaw and pitch, screen X is world X and screen up is world Z.
+ const escapeHead=trajectory(escaping.stream,duration/2).position;
+ const headX=100+escapeHead[0]*149597870.7/host.radius*40;
+ const headY=100-escapeHead[2]*149597870.7/host.radius*40;
+ const wake=airborne.filter(p=>p.color===landed[0].color);
+ assert(wake.some(p=>Math.hypot(p.x-headX,p.y-headY)<1e-8),'Escape trail starts at the physical packet');
+ assert(wake.some(p=>Math.hypot(p.x-headX,p.y-headY)>6),'Dust resolves the path behind the packet');
  const initialHost=host.mass;
  sim.advance(duration/2);
  const snapshot=sim.request('state');sim.request('load',snapshot);
@@ -249,4 +279,41 @@ console.log('Debris plume OK: diverse sizes, 3D thickness, deterministic motion 
  sim.advanceYears(100);checkBalance();
  assert.equal(sim.state.bodies.filter(b=>b.impact_origin).length,1);
  console.log('Three ejecta trajectories OK: launch budget, surface return, bound orbit, escape, save/load and momentum through accretion.');
+}
+
+// The launch controls can also produce a strictly empty orbital band.
+{
+ const system=new env.window.OrbitaLocalSimulation();
+ const target=system.state.bodies.find(b=>b.name==='Terra'),source=system.state.bodies.find(b=>b.name==='Lua');
+ system.request('collision-launch',{source:source.id,target:target.id,speed:12,angle:0});
+ for(let i=0;i<20&&!system.state.collision_count;i++)system.advance(.001);
+ assert.equal(system.state.collision_count,1);
+ const event=system.state.events.at(-1);
+ assert.equal(event.ejecta_budget.orbit.mass,0);
+ system.request('load',system.request('state'));
+ system.request('lab-step',{days:30});
+ const remnant=system.state.bodies.find(b=>b.id===target.id);
+ assert(!remnant.impact_disk?.length);
+ assert(!system.state.bodies.some(b=>b.impact_origin||b.debris||b.stream?.fate==='fallback'));
+ assert(system.state.bodies.some(b=>b.stream?.fate==='escape'));
+ console.log('Head-on lunar launch OK: save/load and immediate calendar advance leave only the escaping packet.');
+}
+
+// Both player-loadable snapshots must converge across the final conjunction.
+{
+ const read=stage=>JSON.parse(fs.readFileSync('previews/lua-'+stage+'.json','utf8'));
+ const before=read('antes'),after=read('depois'),birth=after.bodies.find(b=>b.impact_origin?.birth_a);
+ assert(before.bodies.find(b=>b.id===birth.id)?.debris?.batch===birth.impact_origin.batch);
+ const atCommonDate=snapshot=>{
+  const system=new env.window.OrbitaLocalSimulation();
+  system.request('load',snapshot);
+  system.advance(after.time+.01-system.state.time);
+  system.advanceYears(5000);
+  return system.state.bodies.find(b=>b.id===birth.id);
+ };
+ const a=atCommonDate(before),b=atCommonDate(after);
+ assert.equal(a.mass,b.mass);assert.deepEqual(a.impact_origin,b.impact_origin);
+ assert(Math.abs(a.environment.temperature_k-b.environment.temperature_k)<.05);
+ assert(Math.abs(a.kepler.a-b.kepler.a)<1e-12);
+ assert(a.environment.temperature_k<300&&a.kepler.a>birth.kepler.a);
 }

@@ -61,6 +61,9 @@ function adaptiveSpeedLimit(snapshot){
   if(focus&&['planet','moon'].includes(focus.kind)){
     const radius=bodyVisualRadius(focus,{scale});
     const detail=smoothRange(8,120,radius);
+    for(const stream of focus.impact_streams||[]){
+      if(stream.fate==='fallback'&&detail>0)limit=Math.min(limit,stream.duration/(9*detail));
+    }
     const period=Math.abs(window.OrbitaPlanetRenderer.profile(focus).period);
     // A detailed globe takes at least a minute per revolution.
     if(detail>0&&period>0)limit=Math.min(limit,period/(60*detail));
@@ -307,7 +310,7 @@ function sceneOrigin(snapshot=state){
 }
 function viewBodies() {
   if (!state) return [];
-  if(!systemRoot)return state.bodies.filter(b=>!b.parent);
+  if(!systemRoot)return state.bodies.filter(b=>!b.parent||b.impact_origin?.birth_a);
   const root=state.bodies.find(b=>b.id===systemRoot);
   const departing=new Set((state.events||[]).filter(e=>e.survivor===systemRoot&&e.second_survivor).map(e=>e.second_survivor));
   return state.bodies.filter(b=>b.id===systemRoot||b.parent===systemRoot||
@@ -373,6 +376,7 @@ function updateInspector() {
   const radius = Math.hypot(...b.position.map((v,k)=>v-origin[k]));
   const speed = Math.hypot(...b.velocity.map((v,k)=>v-velocity[k]))*AU/86400;
   $('object-name').textContent = b.name; $('object-kind').textContent = b.catalog ? 'Lua · órbita kepleriana de catálogo' : kinds[b.kind] || 'Corpo celeste';
+  if(b.impact_origin?.birth_a)$('object-kind').textContent='Lua de impacto · formação no dia '+number(b.impact_origin.formed,2);
   if(b.kind==='star')$('object-kind').textContent='Estrela · '+window.OrbitaExoplanets.stellarInfo(b).label;
   $('object-dot').style.background = b.color;
   const values = [['Massa', b.mass_unknown ? 'Não catalogada' : `${compact(b.mass/EARTH)} Terras`], ['Raio físico', b.radius_unknown ? 'Não catalogado' : `${number(b.radius,1)} km`], [b.parent ? 'Distância ao planeta' : sun ? `Distância a ${sun.name}` : 'Distância à origem', b.parent ? `${number(radius*AU,0)} km` : `${number(radius,3)} UA`], ['Velocidade relativa', `${number(speed,2)} km/s`]];
@@ -499,11 +503,12 @@ function renderSurface(now=performance.now()){
     const halo=g.createRadialGradient(cx,cy,radius*.7,cx,cy,radius*1.7);halo.addColorStop(0,'#ffb75355');halo.addColorStop(1,'#ffb75300');g.fillStyle=halo;g.fillRect(0,0,w,h);
   }
   if(!planetRenderer.draw(g,body,cx,cy,radius,{approachBodies:state.bodies,now,cinematic:true,time:state.time,yaw:surfaceYaw,pitch:surfacePitch,roll:surfaceRoll,zoom:surfaceZoom,interactive:surfaceControls.dragging||surfaceControls.moving,light:bodyLight(body)})){
-    if(body.lunar_contacts?.length||body.impact_origin?.birth_a||body.impact_disk?.some(p=>p.lunar)){
+    if(body.environment?.mirror_gain_percent>0||body.impact_streams?.length||body.lunar_contacts?.length||body.impact_origin?.birth_a||body.impact_disk?.some(p=>p.lunar)){
       const view={time:state.time,yaw:surfaceYaw,pitch:surfacePitch,roll:surfaceRoll,zoom:surfaceZoom};
       planetRenderer.drawDebris(g,body,cx,cy,radius,view,false);
       g.fillStyle=body.color;g.beginPath();g.arc(cx,cy,radius*surfaceZoom,0,2*Math.PI);g.fill();
       planetRenderer.drawDebris(g,body,cx,cy,radius,view,true);
+      planetRenderer.drawOrbitalMirrors(g,body,cx,cy,radius,{...view,now});
     }else{g.fillStyle='#e0e9f3';g.font='16px system-ui';g.fillText('WebGL indisponível. Ative a aceleração gráfica do navegador.',24,h/2);}
   }
   const moon=state.bodies.find(b=>b.parent===body.id&&b.impact_origin?.birth_a&&b.kepler);
@@ -572,6 +577,20 @@ function bodyVisualRadius(b,s){
   const r=realScale?Math.max(.08,physical):Math.max(overview,close);
   return r;
 }
+// Use the disk's host-relative projection for its surviving body as well.
+function projectSceneBody(body){
+  const point=project(bodyDisplayPosition(body));
+  if(!point||!body.impact_origin?.birth_a||body.disruptive||(following&&selected===body.id))return point;
+  const host=state.bodies.find(b=>b.id===body.parent);
+  const center=host&&project(bodyDisplayPosition(host));
+  if(!center)return point;
+  const hostRadius=bodyVisualRadius(host,center);
+  const local=body.position.map((v,k)=>(v-host.position[k])*AU/host.radius);
+  const matrix=window.OrbitaPlanetRenderer.viewMatrix(yaw,pitch,roll);
+  const axis=row=>local.reduce((sum,v,k)=>sum+v*matrix[row*3+k],0);
+  return {...point,x:center.x+axis(0)*hostRadius,y:center.y-axis(1)*hostRadius,
+    lunarRadius:hostRadius*body.radius/host.radius};
+}
 function bodyDisplayPosition(b){
   if(planetRenderer.impactVisuals.size&&!planetRenderer.reducedMotion){
     const now=performance.now(),effect=planetRenderer.activeImpacts(b.id,now).at(-1);
@@ -589,7 +608,7 @@ function drawBody(b,s,sunScreen,now){
     const host=state.bodies.find(p=>p.id===b.parent);
     if(host&&Math.hypot(...b.position.map((x,k)=>x-host.position[k]))*AU<=40*host.radius)return;
   }
-  const r=bodyVisualRadius(b,s),exotic=['neutron_star','black_hole','pulsar','magnetar'].includes(b.kind);
+  const r=s.lunarRadius??bodyVisualRadius(b,s),exotic=['neutron_star','black_hole','pulsar','magnetar'].includes(b.kind);
   if (s.x < -r*8 || s.x>width+r*8 || s.y<-r*8 || s.y>height+r*8) return;
   if (b.kind==='comet' && sunScreen) {
     const dx=s.x-sunScreen.x,dy=s.y-sunScreen.y,len=Math.hypot(dx,dy)||1;
@@ -626,12 +645,16 @@ function drawBody(b,s,sunScreen,now){
    if(!useDetail||r<2){ctx.fillStyle=b.color;ctx.beginPath();ctx.arc(s.x,s.y,r,0,Math.PI*2);ctx.fill();}
    else planetRenderer.draw(ctx,b,s.x,s.y,r,{now,approachBodies:state.bodies,time:state.time,yaw,pitch,roll,light:bodyLight(b),spaceProjects:b.id==='sun'?state.bodies.reduce((sum,world)=>{const p=world.environment?.civilization?.space?.projects;for(const id of ['collectors','dyson'])sum[id]=Math.min(1,(sum[id]||0)+(p?.[id]||0));return sum;},window.OrbitaInterstellar.visualProjects(state,state.system_id||'sun')):undefined});
   }
-  if(!planetRenderer.available&&(b.impact_disk?.length||b.lunar_contacts?.length)){
+  if(!planetRenderer.available&&b.impact_origin?.birth_a){
+    planetRenderer.drawLunarMineral(ctx,b.id,s.x,s.y,r,b.environment?.temperature_k||0);
+  }
+  if(!planetRenderer.available&&(b.environment?.mirror_gain_percent>0||b.impact_disk?.length||b.impact_streams?.length||b.lunar_contacts?.length)){
     const view={time:state.time,yaw,pitch,roll};
     planetRenderer.drawDebris(ctx,b,s.x,s.y,r,view,false);
     ctx.fillStyle=b.color;ctx.beginPath();ctx.arc(s.x,s.y,r,0,2*Math.PI);ctx.fill();
     planetRenderer.drawDebris(ctx,b,s.x,s.y,r,view,true);
   }
+  if(!planetRenderer.available||r<2)planetRenderer.drawOrbitalMirrors(ctx,b,s.x,s.y,r,{now,yaw,pitch,roll});
   if(planetRenderer.impactVisuals.size)planetRenderer.drawImpactOverlay(ctx,b,s.x,s.y,r,{now,time:state.time,yaw,pitch,roll});
   if(incoming){
     const parent=incoming,destination=project(bodyDisplayPosition(parent));
@@ -797,7 +820,7 @@ function render(now=performance.now()) {
     drawOrbitComparison();
     const solarBody=state.bodies.find(b=>b.id==='sun');
     const sunScreen=solarBody?project(solarBody.position):null;
-    const visible=viewBodies().map(b=>({b,s:project(bodyDisplayPosition(b))})).filter(x=>x.s).sort((a,b)=>b.s.depth-a.s.depth);
+    const visible=viewBodies().map(b=>({b,s:projectSceneBody(b)})).filter(x=>x.s).sort((a,b)=>b.s.depth-a.s.depth);
     for(const {b,s} of visible)drawBody(b,s,sunScreen,now);
     renderSurface();
     labUI.render(now);
@@ -845,8 +868,8 @@ canvas.addEventListener('pointerup',e=>{
   }
   pointers.delete(e.pointerId);
   if(!pinched&&drag&&!drag.moved&&$('lab-dialog').open){
-    const b=state.bodies.find(b=>b.id===labUI.target),screen=b&&project(bodyDisplayPosition(b));
-    if(screen&&labUI.pickSpace((e.clientX-screen.x)/bodyVisualRadius(b,screen),(screen.y-e.clientY)/bodyVisualRadius(b,screen),{yaw,pitch,roll})){
+    const b=state.bodies.find(b=>b.id===labUI.target),screen=b&&projectSceneBody(b);
+    if(screen&&labUI.pickSpace((e.clientX-screen.x)/(screen.lunarRadius??bodyVisualRadius(b,screen)),(screen.y-e.clientY)/(screen.lunarRadius??bodyVisualRadius(b,screen)),{yaw,pitch,roll})){
       if(pointers.size===0){drag=null;pinched=false;}return;
     }
   }
