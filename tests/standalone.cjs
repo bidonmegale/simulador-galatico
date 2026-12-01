@@ -5,6 +5,7 @@ const scripts=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>m[1]);
 assert.equal(scripts.length,17);
 for(const [i,source] of scripts.entries())new vm.Script(source,{filename:`standalone-script-${i}.js`});
 assert(html.includes('const localSimulation = new window.OrbitaLocalSimulation();'));
+assert.match(html, /<section id="lab-game-panel"[^>]*>(?:(?!<\/section>)[\s\S])*<div id="game-factors" class="game-factors"><\/div>\s*<\/section>/);
 assert(!/fetch\s*\(/.test(fs.readFileSync(path.join(root,'static/app.js'),'utf8')),'The app must not contact a server.');
 assert(!fs.existsSync(path.join(root,'.venv')));
 const forbidden=[];

@@ -1010,6 +1010,10 @@ void mergingWorld(vec2 q,inout vec4 surface,inout float surfaceZ){
 vec4 giantEjectaVolume(vec2 q,float surfaceZ){
  if(uGiantVapor<.5||uGiantImpact<.5||uBlastPower<=0.||uBlastAge<=0.||uBlastAge>=14.)return vec4(0.);
  float age=uBlastAge,scale=clamp(uBlastScale,.06,.8);
+ float transfer=clamp(uGiantVapor-1.,0.,1.)*smoothstep(1.3,5.5,age);
+ // Smaller projectiles start with a narrower fan and need more residual vapor.
+ transfer*=smoothstep(.15,.45,scale);
+ scale*=1.-.55*transfer;
  vec3 normal=surfaceWorld(normalize(uBlastPoint));
  vec3 tangent=surfaceWorld(normalize(uBlastTangent));
  tangent=normalize(tangent-normal*dot(normal,tangent));
@@ -1081,6 +1085,7 @@ vec4 giantEjectaVolume(vec2 q,float surfaceZ){
   // Thin gaps between dense folds expose only the slabs behind those gaps.
   float gaps=smoothstep(.32,.70,flutes)*smoothstep(.28,.75,radius);
   density*=1.-.74*gaps*opening*(1.-smoothstep(6.,10.,age))*step(.5,uSlabCount);
+  density*=1.-.88*transfer;
   density*=1.-smoothstep(bound*.72,bound,length(world-centreWorld));
   float moltenFraction=melt/max(.001,melt+vapor*1.55);
   float heat=exp(-age*.22)*(.56+.74*flutes+.45*fine)*exp(-max(0.,height)*.85);
@@ -1399,8 +1404,36 @@ function impactEffect(body,event,born){
   const vapor=steam(report.after)-steam(report.before);
   if(dust||vapor)airChange=[dust,vapor];
  }
- return {event,born,point,tangent,obliquity,airChange,contactClimate,...envelope};
+ const effect={event,born,point,tangent,obliquity,airChange,contactClimate,...envelope};
+ if(envelope.giant&&event.ejected_mass_solar>0&&obliquity>.02){
+  effect.armPaths=impactArmPaths(body,event);
+ }
+ return effect;
 }
+// Sample the recorded ejecta once in the rotating contact frame. The presentation
+// clock is measured in local dynamical times so the bend scales with the world.
+function impactArmPaths(body,event){
+ const disk=(body.impact_disk||[]).filter(p=>p.born===event.time&&p.launch);
+ const streams=(body.impact_streams||[]).filter(p=>p.born===event.time);
+ const paths=[],radius=body.radius/149597870.7;
+ const bound=disk.find(p=>p.group&&p.a>1)||disk[0];
+ const daysPerSecond=bound?bound.period*.05:.42*Math.sqrt(radius**3/(.0002959122082855911*body.mass));
+ function trace(kind,position,duration=Infinity){
+  const points=[];
+  for(let i=0;i<=56;i++){
+   const days=i*.25*daysPerSecond;
+   if(days>=duration)break;
+   points.push(worldToSurface(body,position(days),event.time));
+  }
+  if(points.length>1)paths.push({kind,points});
+ }
+ if(bound)trace('orbit',days=>debrisFlight(bound,event.time+days));
+ for(const f of streams){
+  trace(f.fate,days=>window.OrbitaLocalSimulation.driftConic(f.start,f.launch,f.mu,days).position.map(v=>v/radius),f.duration);
+ }
+ return paths;
+}
+
 function tidalResponse(body,other,offset,settings=window.OrbitaCollisions.tideSettings){
  if(!['planet','moon'].includes(body.kind)||!['planet','moon'].includes(other.kind))return null;
  const r=body.radius,d=Math.hypot(...offset),stress=window.OrbitaCollisions.tideStress(body,other,d,settings);
@@ -2028,6 +2061,9 @@ class PlanetRenderer{
      glowDisc(g,sx,sy,Math.max(2,size*(.48+.85*ease01(seconds/.8))),flash*(this.reducedMotion?.06:.32));
      g.restore();
     }
+    if(!this.reducedMotion&&seconds>0&&seconds<14&&effect.armPaths?.length&&giantSolidEjecta(effect,material)){
+     this.drawImpactArm(g,effect,seconds,radius*zoom,project,screen);
+    }
     if(seconds>0&&seconds<11&&!this.reducedMotion&&giantSolidEjecta(effect,material)){
      const blast={...effect,scale:Math.max(.12,effect.contactScale*.9)};
      const fade=(1-Math.exp(-seconds*5))*Math.exp(-seconds*.32);
@@ -2409,6 +2445,42 @@ class PlanetRenderer{
   }
   g.putImageData(image,0,0);this.debrisSprites.set(key,canvas);return canvas;
  }
+ drawImpactArm(g,effect,seconds,scale,project,screen){
+  const dust=this.debrisDustSprite(false),warm=this.debrisDustSprite(true);
+  if(!dust||!warm)return;
+  const strength=ease01((effect.obliquity-.02)/.32)*ease01(seconds/1.5)*(1-ease01((seconds-9)/5));
+  const across=cross3(effect.point,effect.tangent),count=this.qualityLevel>1?48:96;
+  g.save();
+  for(const {kind,points} of effect.armPaths){
+   // A finite launch interval feeds the base while the oldest dust moves ahead.
+   // Each parcel keeps its seed as it travels, leaving persistent gaps when cool.
+   for(let i=0;i<count;i++){
+    const rank=i/count,parcel=this.qualityLevel>1?i*2:i,seed=randomImpact(parcel+93),flight=seconds-.12-rank*6.2;
+    const sample=flight*4,index=Math.floor(sample);
+    if(index<0||index+1>=points.length)continue;
+    const spread=ease01(flight/3)*(.05+.12*effect.contactScale);
+    const side=(seed-.5)*spread,rough=(randomImpact(parcel+312)-.5)*spread;
+    const point=points[index].map((v,k)=>(v+(points[index+1][k]-v)*(sample-index))*(1+rough)+across[k]*side);
+    const q=project(point);
+    if(!isVisiblePoint(q))continue;
+    const [x,y]=screen(q),size=Math.max(.9,scale*(.048+.11*effect.contactScale)*(.72+.6*seed));
+    const breakup=ease01((seconds-4)/4);
+    const clump=.5+.5*Math.cos(rank*23+.55*Math.sin(rank*11));
+    const opacity=strength*ease01(flight/.35)*(1-ease01((rank-.8)/.2))*
+     (1-breakup*(1-clump**3)*.94)*(kind==='orbit'?.78:kind==='escape'?.18:.5);
+    g.globalAlpha=opacity;
+    g.drawImage(flight<1.2+seed?warm:dust,x-size,y-size,size*2,size*2);
+    if(parcel%13===0){
+     const r=size*(.12+.09*seed);
+     g.globalAlpha=opacity*(.7+.3*clump);
+     g.fillStyle=flight<2?'#ffca89':'#cfba9e';
+     g.beginPath();g.moveTo(x-r,y);g.lineTo(x-r*.24,y-r*.62);g.lineTo(x+r,y-r*.2);
+     g.lineTo(x+r*.35,y+r*.58);g.closePath();g.fill();
+    }
+   }
+  }
+  g.restore();
+ }
  drawDebrisStreams(g,body,x,y,scale,options,front){
   if(!g.drawImage||!body.impact_disk?.length||scale<12)return;
   const warm=this.debrisDustSprite(true),mineral=this.debrisDustSprite(false);if(!warm||!mineral)return;
@@ -2789,7 +2861,10 @@ class PlanetRenderer{
   gl.uniform4fv(u.uImpactShape,new Float32Array([...(active?.point||[1,0,0]),impactStrain(active,age,this.reducedMotion)]));
   // 0: local impact; 1: moving giant material; 2: giant with reduced motion.
   gl.uniform1f(u.uGiantImpact,active?.giant&&!active.grazing?(this.reducedMotion?2:1):0);
-  gl.uniform1f(u.uGiantVapor,active?.giant&&!active.grazing&&!this.reducedMotion&&options.giantVapor!==false?1:0);
+  const showVapor=active?.giant&&!active.grazing&&!this.reducedMotion&&options.giantVapor!==false;
+  const material=active?this.impactMaterial(body,active.point,active.event):'rock';
+  const armStrength=active?.armPaths?.length&&giantSolidEjecta(active,material)?ease01((active.obliquity-.02)/.32):0;
+  gl.uniform1f(u.uGiantVapor,showVapor?1+armStrength:0);
   gl.uniform3fv(u.uBlastPoint,new Float32Array(active?.point||[1,0,0]));
   gl.uniform1f(u.uObliquity,active?.obliquity??(active?.giant?1:0));
   gl.uniform3fv(u.uBlastTangent,new Float32Array(active?.tangent||impactBasis(active?.point||[1,0,0]).tangent));
@@ -2797,7 +2872,6 @@ class PlanetRenderer{
   gl.uniform1f(u.uBlastAge,this.reducedMotion&&age>=0?3:age);
   gl.uniform1f(u.uGrazing,active?.grazing?power*(1-ease01((age-12)/7)):0);
   gl.uniform1f(u.uBlastPower,active?.grazing?0:power);
-  const material=active?this.impactMaterial(body,active.point,active.event):'rock';
   let slabCount=0;
   if(active?.giant&&!active.grazing&&!this.reducedMotion&&options.giantVapor!==false&&age>0&&age<10&&giantSolidEjecta(active,material)){
    slabCount=12;

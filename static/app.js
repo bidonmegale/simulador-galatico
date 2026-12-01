@@ -5,6 +5,7 @@ const ctx = canvas.getContext('2d');
 const planetRenderer = new window.OrbitaPlanetRenderer();
 const galaxyRenderer=new window.OrbitaGalaxyRenderer();
 let viewMode='galaxy',galaxyBusy=false,lastStateAt=0,initialGalaxyView=true;
+let civilizationMap=null;
 let timePlayback=null,lastPlaybackUI=0;
 const visitedSystems=new Map();
 let switchingSystem=false,galaxyTimeOffset=0;
@@ -41,7 +42,7 @@ let systemRoot = null;
 let orbitComparison=null,comparisonTarget=null,comparisonTracks=new Map();
 let showOrbits = true, showLabels = true, realScale = false;
 const camera = {center:[0,0,0], focal:1, sx:0, sy:0};
-const labUI=window.createOrbitaLabUI({getState:()=>state,api,renderer:planetRenderer,light:bodyLight,drawSphere,toast,calendar:()=>simulationCalendar(state?.time||0),selected:()=>selected});
+const labUI=window.createOrbitaLabUI({getState:()=>state,api,renderer:planetRenderer,drawSphere,toast,calendar:()=>simulationCalendar(state?.time||0),selected:()=>selected,updateCivilization});
 let seenImpacts=new Set(),historySignature='';
 const reducedEffects=window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches || false;
 let adaptiveTime=true,effectivePlaybackSpeed=null;
@@ -239,7 +240,6 @@ function acceptState(next, suppressImpacts=false, suppressContacts=suppressImpac
   }
   updateSystemNavigation();
   updateImpactHistory();
-  $('collisions').checked=state.collisions!==false;
   const calendar = simulationCalendar(state.time);
   $('sim-date').textContent = calendar.date;
   $('sim-date').dateTime = calendar.iso;
@@ -764,12 +764,12 @@ function render(now=performance.now()) {
       const date=simulationCalendar(state.time);
       $('sim-date').textContent=date.date;$('sim-clock').textContent=date.clock;
       $('sim-time').textContent=`Dia ${number(state.time,1)} da simulação`;
-      labUI.update();updateGalaxyTime();
+      labUI.update();updateGalaxyTime();updateCivilization();
     }
   }
   updateGraphicsStatus();
   if(viewMode==='galaxy'){
-    labUI.navigation(null,false,true);
+    if(!civilizationMap)labUI.navigation(null,false,true);
     hits=[];const displayDays=galaxyDays()+(state&&!state.paused&&!galaxyBusy?Math.max(0,Math.min(.12,(now-lastStateAt)/1000))*state.speed:0);
     const scene=galaxyRenderer.draw(ctx,width,height,{days:displayDays,now,...galaxyViewOptions,territories:state?.interstellar?.sectors||[],missions:state?.interstellar?.missions||[],infrastructure:(star,p,r)=>{if(state)planetRenderer.drawInfrastructure(ctx,{kind:'star'},p.x,p.y,Math.max(12,r*2),{now,yaw:.35,pitch:.4,spaceProjects:window.OrbitaInterstellar.visualProjects(state,star.id)});}});
     if(scene){hits=scene.hits;$('galaxy-sun').hidden=!scene.sun||scene.sun.x<20||scene.sun.x>width-20||scene.sun.y<90||scene.sun.y>height-180;if(scene.sun){$('galaxy-sun').style.transform=`translate3d(${scene.sun.x}px,${scene.sun.y}px,0) translate(-50%,-12px)`;}}
@@ -888,14 +888,17 @@ function enterGalaxy(){
  galaxyRenderer.overview(true);
  viewMode='galaxy';pointers.clear();drag=null;pinched=false;hits=[];
  document.body.classList.toggle('galaxy-mode',true);$('galaxy-view').hidden=false;$('open-galaxy').hidden=true;$('help').hidden=true;const brand=document.querySelector('.brand');if(brand)brand.inert=true;
+ $('galaxy-return-civilization').hidden=!civilizationMap;
  $('universe').setAttribute('aria-label','Galáxia 3D. Arraste para girar, use a roda para aproximar e selecione uma estrela.');
  $('galaxy-sun-action').textContent=!state.system_id&&!state.bodies.some(b=>b.id==='sun')?'Abrir cenário sem Sol ↗':'Entrar no Sistema Solar ↗';
  $('galaxy-catalog-box').open=width>=760;buildGalaxyList();updateGalaxyInspector();updateGalaxyTime();$('galaxy-neighborhood').focus?.();
 }
-function leaveGalaxy(){
+function leaveGalaxy(resumeCivilization=false){
  if(viewMode!=='galaxy')return;
+ if(civilizationMap&&!resumeCivilization)labUI.navigation(null,false,true);
+ civilizationMap=null;
  viewMode='solar';document.body.classList.toggle('galaxy-mode',false);$('galaxy-view').hidden=true;$('open-galaxy').hidden=true;$('help').hidden=false;const brand=document.querySelector('.brand');if(brand)brand.inert=false;
- navigationSpeed(35);selected=null;systemRoot=null;following=false;lastCameraFrame=0;home();
+ if(!resumeCivilization){navigationSpeed(35);selected=null;systemRoot=null;following=false;lastCameraFrame=0;home();}
  $('universe').setAttribute('aria-label',(currentSystemName()||'Sistema Solar')+' tridimensional interativo. Arraste para girar e use a roda para aproximar.');
  $('back-solar').focus?.();
 }
@@ -928,9 +931,9 @@ function updateGalaxyInspector(){
  $('galaxy-focus').textContent=blackHole?'◎ Aproximar horizonte de eventos':'◎ Enquadrar estrela';
  if(blackHole){$('galaxy-black-hole-mass').textContent=number(star.mass_solar,0)+' massas solares';$('galaxy-horizon-radius').textContent=number(star.schwarzschild_radius_km,0)+' km · raio de Schwarzschild aproximado';$('galaxy-black-hole-source').href=star.source_url;}
  const sample=exoplanetSystem(star.id);
+ $('galaxy-choose-destination').hidden=civilizationMap!=='destination'||(star.id!=='sun'&&!sample)||star.id===(state?.system_id||'sun');
  const mission=state?.interstellar?.missions.find(m=>m.target===star.id);
  $('galaxy-expedition-status').textContent=mission?(mission.status==='outpost'?'Posto orbital da sua civilização':'Nave-semente em viagem · '+number(Math.max(0,mission.arrival-state.interstellar.days)/365.25,1)+' anos restantes'):'';
- $('galaxy-open-civilization').hidden=!sample&&star.id!=='sun';
  $('galaxy-enter-system').hidden=star.id!=='sun'&&!sample;
  $('galaxy-enter-system').textContent=sample?`Explorar ${sample.name} · ${sample.planets.length} planetas ↗`:'Entrar no Sistema Solar ↗';
  $('galaxy-system-details').hidden=!sample;
@@ -996,7 +999,6 @@ $('collision-evolve').onclick=async()=>{
     $('collision-feedback').textContent=`${number(state.time-before,2)} dias avançados · ${packets.length} pacotes de detritos · ${moons.length} luas formadas. O passo avança todo o sistema; encontros próximos podem limitar o tempo alcançado.`;
   }catch(error){$('collision-feedback').textContent=error.message;}
 };
-$('collisions').onchange=e=>api('control',{collisions:e.target.checked}).catch(err=>{e.target.checked=state?.collisions!==false;toast(err.message);});
 $('body-search').oninput=buildList;
 $('fit-moons').onclick=()=>{const root=state?.bodies.find(b=>b.id===systemRoot);if(root){targetDistance=systemDistance(root,true);following=false;updateInspector();}};
 $('back-solar').onclick=()=>systemRoot?home():enterGalaxy();
@@ -1062,40 +1064,74 @@ $('file').onchange=async e=>{
   }catch(err){toast(err instanceof SyntaxError?'Arquivo JSON inválido.':err.message);}finally{e.target.value='';}
 };
 function interstellarName(id){return id==='sun'?'Sistema Solar':exoplanetSystem(id)?.name||id;}
-function updateCivilization(){
- if(!state||!$('civilization-dialog').open)return;
+const civilizationStages=['planetary','stellar','galactic'];
+let recommendedCivilizationStage='',expeditionSystem='',missionListSignature='',sectorMapSignature='';
+function updateCivilization(resetStage=false){
+ if(!state||!labUI.civilizationOpen||civilizationMap)return;
  const net=state.interstellar,M=window.OrbitaInterstellar,metrics=M.metrics(state);
- $('civilization-summary').textContent='K global registrado: '+(metrics.kardashev===null?'—':number(metrics.kardashev,3))+' · '+metrics.power_w.toExponential(3)+' W · '+metrics.inhabited+' sistemas habitados · '+metrics.outposts+' postos · '+number((net?.days||0)/365.25,1)+' anos de expedições';
+ $('civilization-summary').textContent='K global: '+(metrics.kardashev===null?'—':number(metrics.kardashev,3))+' · '+metrics.power_w.toExponential(3)+' W · '+metrics.outposts+(metrics.outposts===1?' posto':' postos');
+ const origin=state.system_id||'sun';
+ if(expeditionSystem!==origin){
+  expeditionSystem=origin;
+  const select=$('expedition-target');
+  const destinations=['sun',...window.ORBITA_STAR_CATALOG.planetary_systems.map(s=>s.star_id)].filter(id=>id!==origin);
+  select.replaceChildren();
+  for(const id of destinations){const option=document.createElement('option');option.value=id;option.textContent=interstellarName(id);select.append(option);}
+  select.value=destinations.find(id=>!net.missions.some(m=>m.target===id)&&!net.systems.some(s=>s.id===id&&s.population>=1))||destinations[0];
+  $('civilization-feedback').textContent='';
+ }
  const q=M.quote(state,$('expedition-target').value);
  const source=state.bodies.find(b=>b.id===q.source);
- $('civilization-origin').textContent='Origem ativa: '+interstellarName(state.system_id||'sun')+(source?' · indústria de '+source.name:q.source==='outpost'?' · indústria do posto orbital':'')+'. Para mudar a origem, entre no sistema desejado.';
- $('expedition-quote').textContent=q.distance_ly>0?number(q.distance_ly,2)+' anos-luz · viagem de '+number(q.years,1)+' anos a 0,1 c':'Selecione um destino diferente da origem.';
- $('expedition-reason').textContent=q.reason||'Pronta para lançar. A indústria será descontada uma única vez.';
+ $('civilization-origin').textContent='Origem: '+interstellarName(origin)+(source?' · '+source.name:q.source==='outpost'?' · posto orbital':'');
+ $('expedition-quote').textContent=q.distance_ly>0?number(q.distance_ly,2)+' anos-luz · '+number(q.years,1)+' anos a 0,1 c · '+number(q.cost,0)+' pontos industriais':'Selecione um destino explorável.';
+ $('expedition-reason').textContent=q.reason||'Pronta para lançar.';
  $('expedition-launch').disabled=!!q.reason||interstellarBusy;
- $('civilization-step').disabled=interstellarBusy;
- $('expedition-list').replaceChildren();
- for(const m of net?.missions||[]){const row=document.createElement('p');row.className='expedition-row';row.textContent=interstellarName(m.origin)+' → '+interstellarName(m.target)+' · '+(m.status==='outpost'?'Posto orbital estabelecido':number(Math.max(0,m.arrival-net.days)/365.25,1)+' anos até a chegada');$('expedition-list').append(row);}
- if(!net?.missions.length)$('expedition-list').textContent='Nenhuma expedição lançada. Desenvolva um mundo até Dyson e escolha o primeiro destino.';
+ const routes=net.missions.map(m=>interstellarName(m.origin)+' → '+interstellarName(m.target)+' · '+(m.status==='outpost'?'Posto orbital estabelecido':number(Math.max(0,m.arrival-net.days)/365.25,1)+' anos até a chegada'));
+ const missionKey=routes.join('|');
+ if(missionListSignature!==missionKey){
+  missionListSignature=missionKey;
+  $('expedition-list').replaceChildren(...routes.map(text=>{const row=document.createElement('p');row.className='expedition-row';row.textContent=text;return row;}));
+ }
  updateOutpost();
- updateStrategy();
+ const dysons=updateStrategy(metrics);
+ const world=state.bodies.find(b=>b.id===labUI.target&&b.environment?.civilization);
+ const projects=world?.environment.civilization.space?.projects||{};
+ const count=ids=>ids.filter(id=>projects[id]===1).length;
+ const planetary=count(['satellites','orbital']),stellar=count(['collectors','dyson']);
+ const k=world?window.OrbitaLab.gameMetrics(world,state).kardashev:null;
+ $('planetary-stage-status').textContent=world?planetary+'/2 obras'+(k>=1?' · K ≥ 1':''):'Obras locais indisponíveis';
+ $('stellar-stage-status').textContent=q.source?'Origem apta a lançar':stellar+'/2 obras'+(k>=2?' · K ≥ 2':'');
+ $('galactic-stage-status').textContent=metrics.kardashev>=3?'Tipo III alcançado':dysons>=3?metrics.sectors+'/12 setores integrados':dysons+'/3 postos com Dyson';
+ const next=metrics.outposts>dysons||dysons>=3||net.sectors?.length?'galactic':q.source||net.missions.length||planetary===2?'stellar':'planetary';
+ if(resetStage||next!==recommendedCivilizationStage){
+  recommendedCivilizationStage=next;
+  for(const stage of civilizationStages)$('civilization-stage-'+stage).open=stage===next;
+ }
 }
-function updateStrategy(){
- const M=window.OrbitaInterstellar,m=M.metrics(state),net=state.interstellar;
+function updateStrategy(m){
+ const M=window.OrbitaInterstellar,net=state.interstellar;
  const dysons=net.missions.filter(x=>x.status==='outpost'&&x.base.projects.dyson===1&&x.luminosity_solar>0).length;
  $('strategy-objective').textContent=m.kardashev>=3?'Tipo III alcançado · civilização galáctica':dysons<3?'Objetivo: desenvolver '+dysons+'/3 postos com Dyson':'Objetivo: integrar setores até Kardashev III';
+ $('strategy-next').hidden=dysons>=3||m.outposts>0;
+ $('strategy-next').textContent=net.missions.length?'Aguarde a chegada das naves para desenvolver os postos.':'Lance expedições no Tipo II para estabelecer os primeiros postos.';
  $('strategy-progress').value=Math.min(1,m.power_w/1e36);
  $('strategy-energy').textContent=number(Math.min(100,m.power_w/1e34),2)+'% de 10³⁶ W · '+number(m.sectorStars,0)+' estrelas integradas · '+m.sectors+'/12 setores completos';
- $('strategy-start').hidden=net.campaign||net.missions.length>0;
+ $('strategy-start').hidden=net.campaign||net.missions.length>0||!!state.system_id&&state.system_id!=='sun';
  $('strategy-start-hint').hidden=$('strategy-start').hidden;
  $('strategy-start').disabled=interstellarBusy;
+ const sectors=M.sectorStatus(state);
+ const signature=JSON.stringify([interstellarBusy,sectors.map(q=>[q.reason,q.origin,Math.floor(q.progress*100)])]);
+ if(signature===sectorMapSignature)return dysons;
+ sectorMapSignature=signature;
  $('sector-map').replaceChildren();
- for(const q of M.sectorStatus(state)){
+ for(const q of sectors){
   const button=document.createElement('button');button.className='sector-card '+(q.owned?(q.progress===1?'integrated':'expanding'):'');
   button.textContent=q.name+' · '+(q.owned?number(q.progress*100,1)+'%':number(q.years/1000,0)+' mil anos')+(!q.reason?' · Conquistar':'');
   button.title=q.reason||'Conquistar por 1.500.000 pontos industriais';button.disabled=interstellarBusy;
   button.onclick=()=>{ $('sector-detail').textContent=q.name+' · '+(q.reason||'Expansão disponível')+' · '+(q.origin?'Estaleiro: '+interstellarName(q.origin):'1 bilhão de estrelas · coleta de 50,1% da potência solar média')+'.';if(!q.reason)strategyAction('sector-conquer',{target:q.id}); };
   $('sector-map').append(button);
  }
+ return dysons;
 }
 async function strategyAction(path,data={}){
  if(interstellarBusy)return;interstellarBusy=true;updateCivilization();
@@ -1104,7 +1140,19 @@ async function strategyAction(path,data={}){
  finally{interstellarBusy=false;updateCivilization();}
 }
 $('strategy-start').onclick=()=>strategyAction('campaign-start');
-$('strategy-map-view').onclick=()=>{$('civilization-dialog').close();enterGalaxy();galaxyRenderer.overview();};
+function openCivilizationMap(mode){
+ civilizationMap=mode;enterGalaxy();
+ if(mode==='destination')selectGalaxyStar($('expedition-target').value,true);
+}
+function returnToCivilization(destination){
+ const button=$(civilizationMap==='destination'?'expedition-map-view':'strategy-map-view');
+ if(destination)$('expedition-target').value=destination;
+ leaveGalaxy(true);updateCivilization();button.focus();
+}
+$('expedition-map-view').onclick=()=>openCivilizationMap('destination');
+$('strategy-map-view').onclick=()=>openCivilizationMap('territories');
+$('galaxy-return-civilization').onclick=()=>returnToCivilization();
+$('galaxy-choose-destination').onclick=()=>returnToCivilization(galaxyRenderer.selected);
 let interstellarBusy=false,outpostOptionsKey='';
 function updateOutpost(){
  const M=window.OrbitaInterstellar,posts=state.interstellar?.missions.filter(m=>m.status==='outpost')||[];
@@ -1137,30 +1185,15 @@ for(const id of ['industry','collectors','dyson'])$('outpost-'+id+'-build').oncl
 $('outpost-pause').onclick=()=>buildOutpost('pause');
 $('outpost-view').onclick=async()=>{
  const target=$('outpost-target').value;if(!window.OrbitaInterstellar.baseFor(state,target))return;
- $('civilization-dialog').close();await openPlanetarySystem(target);
+ $('lab-dialog').close();await openPlanetarySystem(target);
  if((state.system_id||'sun')!==target)return;
  const star=state.bodies.find(b=>b.id==='sun'&&b.kind==='star');if(!star){toast('A estrela foi removida deste cenário.');return;}
  selectBody(star.id);following=true;targetDistance=Math.max(.00002,star.radius/AU*12);beginCameraTransition(star.position,.35,.4);updateInspector();
 };
-window.openCivilization=()=>{
- $('expedition-target').replaceChildren();
- for(const entry of [{id:'sun',name:'Sistema Solar'},...window.ORBITA_STAR_CATALOG.planetary_systems.map(s=>({id:s.star_id,name:s.name}))]){const option=document.createElement('option');option.value=entry.id;option.textContent=entry.name;$('expedition-target').append(option);}
- const preferred=galaxyRenderer.selected;
- $('expedition-target').value=preferred&&(preferred==='sun'||exoplanetSystem(preferred))&&preferred!==(state.system_id||'sun')?preferred:window.ORBITA_STAR_CATALOG.planetary_systems.find(s=>s.star_id!==(state.system_id||'sun')).star_id;
- $('civilization-feedback').textContent='';$('civilization-dialog').showModal();updateCivilization();
- if(window.OrbitaInterstellar.baseFor(state,preferred)){$('outpost-target').value=preferred;updateOutpost();}
-};
-$('galaxy-open-civilization').onclick=()=>window.openCivilization();
-$('expedition-target').onchange=updateCivilization;
+$('expedition-target').onchange=()=>updateCivilization();
 $('expedition-launch').onclick=async()=>{
  if(interstellarBusy)return;interstellarBusy=true;updateCivilization();
  try{await api('interstellar-launch',{target:$('expedition-target').value});$('civilization-feedback').textContent='Nave-semente lançada. Avance o tempo para acompanhar a viagem.';}
- catch(error){$('civilization-feedback').textContent=error.message;}
- finally{interstellarBusy=false;updateCivilization();}
-};
-$('civilization-step').onclick=async()=>{
- if(interstellarBusy)return;interstellarBusy=true;updateCivilization();
- try{const years=Number($('civilization-years').value);if(![100,1000,10000,100000].includes(years))throw new Error('Escolha a duração do avanço.');await api('time-jump',{years});$('civilization-feedback').textContent=number(years,0)+' anos avançados no sistema, nos postos e nas expedições.';}
  catch(error){$('civilization-feedback').textContent=error.message;}
  finally{interstellarBusy=false;updateCivilization();}
 };
@@ -1336,7 +1369,7 @@ $('add-form').onsubmit=async e=>{
   catch(err){$('form-error').textContent=err.message;}finally{button.disabled=false;}
 };
 window.addEventListener('keydown',e=>{
-  if($('civilization-dialog').open)return;
+  if(viewMode==='galaxy'&&civilizationMap&&e.key==='Escape'){e.preventDefault();returnToCivilization();return;}
   if(viewMode==='galaxy'){if(['INPUT','SELECT','TEXTAREA','BUTTON'].includes(document.activeElement.tagName))return;if(e.code==='Space'){e.preventDefault();$('galaxy-pause').click();}if(e.key.toLowerCase()==='h')galaxyRenderer.overview();if(e.key==='+'||e.key==='=')galaxyRenderer.zoom(.8);if(e.key==='-')galaxyRenderer.zoom(1.25);return;}
   if(e.key==='Escape'&&$('lab-dialog').open){$('lab-dialog').close();return;}
   if(document.querySelector('dialog[open]') || ['INPUT','SELECT','TEXTAREA','BUTTON'].includes(document.activeElement.tagName))return;

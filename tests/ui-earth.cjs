@@ -10,7 +10,11 @@ function element(id=''){
  const el={id,width:260,height:64,hidden:false,children:[],style:{},value:id==='body-search'?'':'50',textContent:'',click(){},focus(){},dataset:{},prepend(...nodes){this.children.unshift(...nodes);},dispatchEvent(event){for(const cb of this.listeners[event.type]||[])cb(event);},tagName:'DIV',classList:{toggle(){}},setAttribute(){},listeners:{},addEventListener(type,callback){(this.listeners[type]??=[]).push(callback);},append(...nodes){this.children.push(...nodes);},replaceChildren(...nodes){this.children=nodes;},querySelector(){return element('submit');},querySelectorAll(){return [];},getContext(){return context;},showModal(){this.hidden=false;this.open=true;},close(){this.hidden=true;this.open=false;for(const callback of this.listeners.close||[])callback();}};
  if(id)elements.set(id,el);return el;
 }
-const document={body:element('document-body'),getElementById:element,createElement:()=>element(),querySelectorAll:()=>[],querySelector:()=>null,activeElement:{tagName:'BODY'}};
+const document={body:element('document-body'),getElementById:element,createElement(){
+ const node=element();let id='';
+ Object.defineProperty(node,'id',{get:()=>id,set(value){if(id)elements.delete(id);id=value;if(id)elements.set(id,node);}});
+ return node;
+},querySelectorAll:()=>[],querySelector:()=>null,activeElement:{tagName:'BODY'}};
 const sandbox={Event,document,window:{location:{protocol:'file:'},innerWidth:1440,innerHeight:900,devicePixelRatio:1,addEventListener(){}},Intl,Map,Set,Math,performance:{now:()=>clockNow},console,requestAnimationFrame:f=>frames.push(f),setTimeout:()=>1,clearTimeout(){},confirm:()=>true,fetch:()=>{throw new Error('Network access is forbidden in the standalone.');}};
 vm.createContext(sandbox);
 for (const name of ['initial-state.js','comet-presets.js','lab-profiles.js','lab.js','collisions.js','local-engine.js','comparison-worker.js','comparison.js','planet-assets.js','planet-renderer.js','lab-ui.js','time-worker-source.js','star-catalog.js','galaxy-renderer.js','genesis.js','time-playback.js','app.js']) vm.runInContext(fs.readFileSync('static/'+name,'utf8'),sandbox);
@@ -234,13 +238,13 @@ module.exports=(async()=>{
  assert(fs.readFileSync('static/index.html','utf8').includes('id="lab-collision-action"'));
  assert(element('impact-history').children.length>0);
  const impactSaved=vm.runInContext('JSON.parse(JSON.stringify(state))',sandbox);
- await vm.runInContext('api("control",{collisions:false})',sandbox);
- assert.equal(element('collisions').checked,false);
+ impactSaved.collisions=false;
  sandbox.impactSaved=impactSaved;
  await vm.runInContext('api("load",impactSaved)',sandbox);
+ assert.equal(vm.runInContext('state.collisions',sandbox),true);
  assert.equal(element('impact-count').textContent,'1');
  assert.equal(vm.runInContext('planetRenderer.impactVisuals.size',sandbox),0);
- console.log('Impact UI OK: launch, real collision, particles render, counter, history, toggle and load without replay.');
+ console.log('Impact UI OK: launch, real collision, particles render, counter, history and legacy load without replay.');
  await vm.runInContext('api("reset")',sandbox);
  const jupiterId=vm.runInContext('state.bodies.find(b=>b.name==="Júpiter").id',sandbox);
  vm.runInContext(`selectBody(${JSON.stringify(jupiterId)})`,sandbox);
@@ -343,20 +347,7 @@ module.exports=(async()=>{
  frames.shift()(1950);
  vm.runInContext('localSimulation.advance(.5);acceptState(localSimulation.request("state"))',sandbox);frames.shift()(1990);
  assert(vm.runInContext('planetRenderer.hasActiveEffects(state.bodies.find(b=>b.name==="Terra").id)',sandbox));
- const reportText=node=>[node.textContent||'',...(node.children||[]).map(reportText)].join(' ');
- const immediateReport=reportText(element('lab-report'));
- for(const label of ['Resultado imediato','População','Biosfera','Tecnologia','Habitabilidade'])assert(immediateReport.includes(label));
  assert(vm.runInContext('(()=>{const e=state.bodies.find(b=>b.name==="Terra").environment.experiments.at(-1);return e.after.population<e.before.population;})()',sandbox));
-
- // Comparison displays preserved imagery and current metrics without changing the scenario.
- const comparisonState=vm.runInContext('JSON.stringify(localSimulation.state)',sandbox);
- element('lab-compare').open=true;element('lab-compare').listeners.toggle[0]();
- assert.equal(element('lab-compare').hidden,false);assert.equal(element('lab-before-canvas').hidden,false);
- assert(reportText(element('lab-compare-values')).includes('Biosfera complexa'));
- frames.shift()(1995);
- assert.equal(vm.runInContext('JSON.stringify(localSimulation.state)',sandbox),comparisonState);
- element('lab-compare').open=false;element('lab-compare').listeners.toggle[0]();
- console.log('Before/now UI OK: preserved globe, current indicators, WebGL-unavailable notice and no scenario mutation.');
 
  // Impacts continue in the main scene without a second camera or magnification.
  vm.runInContext('savedDraw=planetRenderer.draw;savedAvailable=planetRenderer.available;planetRenderer.available=true;planetRenderer.draw=(g,b,x,y,r,options)=>{window.cinemaOptions=options;return true;}',sandbox);
@@ -437,20 +428,15 @@ module.exports=(async()=>{
  console.log('Galaxy time UI OK: background worker jump, shared calendar, all worlds, renderer phase and released controls.');
  vm.runInContext('selectBody(state.bodies.find(b=>b.name==="Marte").id)',sandbox);
  await vm.runInContext('labUI.open(selected)',sandbox);
- element('game-oxygen').value=21;element('game-habitats').value=100;
- await element('game-settings-form').onsubmit({preventDefault(){}});
- element('game-colonists').value=1000000;element('game-colony-tech').value=4;
- await element('game-colony-form').onsubmit({preventDefault(){}});
- assert.equal(element('game-population').textContent,'1.000.000');
+ const marsYears=()=>vm.runInContext('state.bodies.find(b=>b.name==="Marte").environment.civilization.years',sandbox);
+ const marsYearsBeforeJump=marsYears();
  await element('game-evolve-form').onsubmit({preventDefault(){}});
  assert.equal(element('lab-error').textContent,'');
- assert(vm.runInContext('state.bodies.find(b=>b.name==="Marte").environment.civilization.population',sandbox)>1000000);
- await element('lab-undo').onclick();assert.equal(element('game-population').textContent,'1.000.000');
- await element('lab-undo').onclick();assert.equal(element('game-population').textContent,'0');
- await element('lab-undo').onclick();assert.equal(Number(element('game-habitats').value),0);
+ assert.equal(marsYears(),marsYearsBeforeJump+1000);
+ await element('lab-undo').onclick();assert.equal(marsYears(),marsYearsBeforeJump);
  element('lab-dialog').close();
  assert.equal(timeWorkers,3);assert.equal(timeTerminated,3);assert(timeProgress>=30);assert.equal(workerSources.size,0);
- console.log('Civilization UI OK: metrics, Earth evolution, integrated orbital calendar, Mars colony/habitats, population chart and undo. (Mock DOM.)');
+ console.log('Civilization UI OK: metrics, Earth and Mars evolution, integrated orbital calendar and undo. (Mock DOM.)');
  vm.runInContext('selectBody("sun")',sandbox);
  await vm.runInContext('labUI.open(selected)',sandbox);
  assert.equal(element('lab-experiments').hidden,true);
@@ -465,6 +451,7 @@ module.exports=(async()=>{
   assert.equal(element('lab-sphere-action').hidden,true);
   assert.equal(element('lab-giant-action').hidden,false);
   assert.equal(element('lab-temperature-label').textContent,'Temperatura a 1 bar');
+  assert.match(element('game-factors').children.at(-1).children[0].textContent,/^Gravidade · .* m\/s²/);
   assert(element('lab-water-detail').textContent.includes('H₂'));
   const previousTemperature=vm.runInContext('state.bodies.find(b=>b.name===giantName).environment.temperature_k',sandbox);
   element('lab-probe-pressure').value=10;
@@ -668,8 +655,13 @@ module.exports=(async()=>{
  console.log('Adaptive time OK: Earth/Jupiter close-ups, lunar motion limits, zoom anticipation, gradual recovery, shared calendar/physics, pause, manual override, exact steps, modal bypass, moon follow and Canvas parity.');
 
  await evaluate("labUI.open(state.bodies.find(b=>b.name==='Marte').id)");
- element('lab-protocol').value='greenhouse';element('lab-protocol').onchange();
- assert.equal(element('lab-sphere-material').value,'co2');assert.equal(element('lab-sphere-action').open,true);
+ const findResearchNode=(node,id)=>node.id===id?node:node.children.map(child=>findResearchNode(child,id)).find(Boolean);
+ const lab=element('lab-dialog'),experimentsPane=findResearchNode(lab,'lab-page-experiments');
+ findResearchNode(lab,'lab-tab-experiments').onclick();assert.equal(experimentsPane.hidden,false);
+ assert.deepEqual(experimentsPane.children.map(node=>node.id),['lab-experiments']);
+ assert.doesNotMatch(fs.readFileSync('static/index.html','utf8'),/Vida, colônias e civilização|id="game-(?:settings|colony)-form"/u);
+ const material=element('lab-sphere-material'),layer=element('lab-sphere-layer'),sphereMass=element('lab-sphere-mass');
+ material.value='co2';material.onchange();
  const dryPressure=()=>evaluate("state.bodies.find(b=>b.name==='Marte').environment.dry_pressure_bar");
  element('sphere-dose-small').onclick();
  assert(element('sphere-dose-preview').textContent.includes('acréscimo de 0,01 bar'));
@@ -677,7 +669,6 @@ module.exports=(async()=>{
  await element('lab-sphere-form').onsubmit({preventDefault(){}});
  assert(Math.abs(dryPressure()-pressureBefore-.01)<1e-8);assert(element('lab-sphere-result').textContent.includes('CO₂'));
  await element('lab-undo').onclick();assert.equal(dryPressure(),pressureBefore);
- const material=element('lab-sphere-material'),layer=element('lab-sphere-layer'),sphereMass=element('lab-sphere-mass');
  const surfaceArea=4*Math.PI*(evaluate("state.bodies.find(b=>b.name==='Marte').radius")*1000)**2;
  for(const [kind,meters,density] of [['water',1000,1000],['oxygen',250,1.313]]){
   material.value=kind;material.onchange();layer.value=meters;layer.oninput();
@@ -687,10 +678,28 @@ module.exports=(async()=>{
   if(kind==='oxygen')assert(dryPressure()>pressureBefore);
   await element('lab-undo').onclick();
  }
- const findResearchNode=(node,id)=>node.id===id?node:node.children.map(child=>findResearchNode(child,id)).find(Boolean);
- findResearchNode(element('lab-dialog'),'lab-tab-results').onclick();assert.equal(findResearchNode(element('lab-dialog'),'lab-page-results').hidden,false);
- findResearchNode(element('lab-dialog'),'lab-tab-life').onclick();assert.equal(findResearchNode(element('lab-dialog'),'lab-page-results').hidden,true);element('lab-dialog').close();
- console.log('Research UI OK: protocols, terraforming spheres, tabs and complete undo.');
+ assert.equal(findResearchNode(lab,'lab-tab-results'),undefined);
+ assert.equal(findResearchNode(lab,'lab-page-results'),undefined);
+ assert.equal(findResearchNode(experimentsPane,'lab-experiment-history'),undefined);
+ findResearchNode(lab,'lab-tab-life').onclick();assert.equal(experimentsPane.hidden,true);
+ const factors=()=>element('game-factors').children.map(row=>row.children.map(part=>part.textContent).join(' '));
+ assert.match(factors()[0],/Muito frio.*12 a 18 °C/);
+ assert.match(factors()[1],/Pressão muito baixa.*0,91 a 1,1 bar/);
+ assert.match(factors()[2],/Sem reservatório de água.*10 m/);
+ assert.match(factors()[3],/Oxigênio disponível insuficiente.*0,19 a 0,23 bar/);
+ assert.match(factors().at(-1),/^Gravidade · .*Abaixo da faixa ideal.*8,81 a 10,81 m\/s²/);
+
+ const environment=evaluate("state.bodies.find(b=>b.name==='Marte').environment");
+ const temperatureBefore=environment.temperature_k;
+ environment.temperature_k=1273.15;
+ evaluate('labUI.update()');
+ assert.match(factors()[0],/1\.000 °C · 0% crítico.*Muito quente.*12 a 18 °C/);
+ environment.temperature_k=1173.15;
+ evaluate('labUI.update()');
+ assert.match(factors()[0],/900 °C · 0% crítico/);
+ environment.temperature_k=temperatureBefore;
+ element('lab-dialog').close();
+ console.log('Research UI OK: simplified experiment menu, terraforming spheres, tabs and complete undo.');
 
 })().catch(e=>{console.error(e);process.exitCode=1;});
 
@@ -793,23 +802,39 @@ module.exports=Promise.resolve(module.exports).then(async()=>{
  const evaluate=code=>vm.runInContext(code,sandbox);
  // Earlier export checks replace Blob/URL; exercise local fallback here.
  sandbox.Worker=undefined;
+ const openCivilization=async()=>{
+  await evaluate("labUI.open(state.bodies.find(b=>b.name==='Terra').id)");
+  evaluate("labUI.civilizationOpen || document.getElementById('lab-tab-space').onclick()");
+ };
  await element('reset').onclick();await evaluate("api('control',{paused:true})");
- evaluate('window.openCivilization()');
- assert.equal(element('civilization-dialog').open,true);
+ await openCivilization();
+ assert.equal(evaluate('labUI.civilizationOpen'),true);
+ assert.equal(element('civilization-stage-planetary').open,true);
+ assert.deepEqual(element('civilization-projects-planetary').children.map(card=>card.children[0].textContent),['Rede de satélites','Usinas orbitais']);
+ assert.deepEqual(element('civilization-projects-stellar').children.map(card=>card.children[0].textContent),['Coletores estelares','Enxame de Dyson']);
  assert.equal(element('expedition-launch').disabled,true);
  assert(element('expedition-reason').textContent.includes('Dyson'));
  evaluate(`(()=>{const b=state.bodies.find(b=>b.name==='Terra'),c=localSimulation.state.bodies.find(x=>x.id===b.id).environment.civilization;c.population=8e9;c.technology=6;c.space.health=1;c.space.projects={satellites:1,orbital:1,collectors:1,dyson:1};c.space.industry=1000000;})()`);
  await evaluate("api('state')");
- element('expedition-target').value='simbad-proxima-centauri';element('expedition-target').onchange();
+ assert.equal(element('civilization-stage-stellar').open,true);
+ const beforeMap=evaluate('JSON.stringify([selected,systemRoot,following,targetDistance,state.speed])');
+ element('expedition-map-view').onclick();assert.equal(evaluate('viewMode'),'galaxy');
+ evaluate("selectGalaxyStar('simbad-proxima-centauri')");
+ assert.equal(element('galaxy-choose-destination').hidden,false);
+ element('galaxy-choose-destination').onclick();
+ assert.equal(evaluate('viewMode'),'solar');
+ assert.equal(evaluate('labUI.civilizationOpen'),true);
+ assert.equal(evaluate('JSON.stringify([selected,systemRoot,following,targetDistance,state.speed])'),beforeMap);
+ assert.equal(element('expedition-target').value,'simbad-proxima-centauri');
  assert.equal(element('expedition-launch').disabled,false);
  assert(element('expedition-quote').textContent.includes('anos-luz'));
  await element('expedition-launch').onclick();assert.equal(element('expedition-launch').disabled,true);
  assert.equal(evaluate('state.interstellar.missions.length'),1);
  const days=evaluate('state.interstellar.days');
- element('civilization-dialog').close();
+ element('lab-dialog').close();
  await evaluate("openPlanetarySystem('simbad-proxima-centauri')");
  assert.equal(evaluate('state.interstellar.days'),days);
- assert(document.body.children.includes(element('game-evolve-form')),'O quadro de tempo permanece fora da camada do laboratório.');
+ assert.match(fs.readFileSync('static/index.html','utf8'),/<\/dialog>\s*<form id="game-evolve-form" class="lab-time-controls"/u,'O quadro de tempo permanece fora da camada do laboratório.');
  assert.equal(element('lab-dialog').hidden,true);
  element('game-years').value=100;
  await element('game-evolve-form').onsubmit({preventDefault(){}});
@@ -817,9 +842,10 @@ module.exports=Promise.resolve(module.exports).then(async()=>{
  assert.equal(element('game-evolve-submit').disabled,false);
  await evaluate("openPlanetarySystem('sun')");
  assert.equal(evaluate("state.interstellar.missions[0].status"),'outpost');
- evaluate('window.openCivilization()');
+ await openCivilization();
+ assert.equal(element('civilization-stage-galactic').open,true);
  assert(element('expedition-list').children[0].textContent.includes('Posto orbital estabelecido'));
- assert(element('civilization-summary').textContent.includes('1 postos'));
+ assert(element('civilization-summary').textContent.includes('1 posto'));
  let exported;
  sandbox.Blob=Blob;sandbox.URL={createObjectURL(blob){exported=blob;return 'blob:interstellar';},revokeObjectURL(){}};
  await element('civilization-save').onclick();
@@ -828,7 +854,7 @@ module.exports=Promise.resolve(module.exports).then(async()=>{
  await element('reset').onclick();
  await element('file').onchange({target:{files:[{size:exported.size,text:async()=>json}],value:'scenario.json'}});
  assert.equal(evaluate('state.interstellar.missions.length'),1);
- element('civilization-dialog').close();
+ element('lab-dialog').close();
  console.log('Interstellar UI OK: requirements, launch, travel across scenario switches, arrival, global panel and restore.');
  element('galaxy-search').value='J1407b';element('galaxy-search').oninput();
  assert.equal(element('galaxy-star-list').children.length,1);
@@ -840,9 +866,10 @@ module.exports=Promise.resolve(module.exports).then(async()=>{
  assert(element('object-data').children.some(row=>row.children?.some(child=>child.textContent?.includes('Reconstrução hipotética'))));
  console.log('J1407b UI OK: alias search, stellar location, hypothesis disclosure and explorable ringed planet.');
 
- await element('reset').onclick();evaluate('window.openCivilization()');
+ await element('reset').onclick();await openCivilization();
  assert.equal(element('sector-map').children.length,12);
  await element('strategy-start').onclick();
+ assert.equal(element('civilization-stage-stellar').open,true);
  assert.equal(evaluate('state.interstellar.campaign'),true);
  assert.equal(element('strategy-start').hidden,true);
  assert(element('strategy-objective').textContent.includes('0/3'));
@@ -863,6 +890,9 @@ module.exports=Promise.resolve(module.exports).then(async()=>{
  assert(element('sector-map').children[0].className.includes('integrated'));
  element('strategy-map-view').onclick();assert.equal(evaluate('viewMode'),'galaxy');frames.shift()(50000);
  assert(evaluate('state.interstellar.sectors[0].progress')===1);
+ assert.equal(element('galaxy-return-civilization').hidden,false);
+ element('galaxy-return-civilization').onclick();
+ assert.equal(evaluate('labUI.civilizationOpen'),true);
  console.log('Strategy UI OK: optional campaign, objective, locked-sector explanation, conquest, integrated territory and finite galaxy drawing.');
  await evaluate("api('reset')");
  await evaluate("openPlanetarySystem('sun')");evaluate("labUI.open(state.bodies.find(b=>b.name==='Terra').id)");

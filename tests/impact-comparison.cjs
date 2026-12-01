@@ -23,6 +23,13 @@ for(const planetary of [false,true]){
   assert(R.impactStrain(grazing.effect,1)<R.impactStrain(front.effect,1));
   assert.equal(front.event.ejecta_budget.orbit.mass,0);
   assert(grazing.event.ejecta_budget.orbit.mass>0);
+  const arm=study.encounter(true,25);
+  assert.equal(front.effect.armPaths,undefined);
+  const orbit=arm.effect.armPaths.find(p=>p.kind==='orbit');
+  assert(orbit&&orbit.points.every(q=>q.every(Number.isFinite)));
+  assert(distance(orbit.points[0],arm.effect.point)<.03);
+  assert(orbit.points.some(q=>q.reduce((n,v,k)=>n+v*arm.effect.point[k],0)<0),
+   'Bound arm curves around the host in the contact frame');
  }else{
   assert(distance(R.ejectaPosition(front.effect,1,6).position,R.ejectaPosition(grazing.effect,1,6).position)>.03);
  }

@@ -351,10 +351,22 @@
   e.civilization.space??={industry:e.civilization.technology>=4?100:0,health:1,active:null,projects:{}};
   return e.civilization;
  }
+ const GAME_FACTOR_TARGETS={
+  temperature:{center:288.15,tolerance:3},
+  pressure:1.1,
+  water:10000, // Liquid liters per square meter of the entire surface.
+  oxygen:{center:21,tolerance:2}, // Partial pressure in hundredths of a bar.
+  gravity:{center:9.81,tolerance:1}
+ };
+ const bandScore=(value,{center,tolerance},width)=>Math.exp(-((Math.max(0,Math.abs(value-center)-tolerance)/width)**2));
+ const oxygenPressure=(body,c)=>c.oxygen_percent*body.environment.dry_pressure_bar;
+ const liquidWaterTarget=body=>4*Math.PI*(body.radius*1000)**2*GAME_FACTOR_TARGETS.water;
  function gameMetrics(body,state){
-  const c=gameEnsure(body),m=analyse(body,state);
-  const temperature=Math.exp(-((Math.max(0,Math.abs(m.temperature_k-288.15)-3)/45)**2)),pressure=Math.exp(-(Math.max(0,Math.abs(Math.log(Math.max(m.pressure_bar,1e-12)))-Math.log(1.1))**2)/3),area=4*Math.PI*(body.radius*1000)**2;
-  const water=Math.min(1,m.liquid_liters/(area*10000)),oxygenPressure=c.oxygen_percent*body.environment.dry_pressure_bar,oxygen=Math.exp(-((Math.max(0,Math.abs(oxygenPressure-21)-2)/15)**2)),gravity=Math.exp(-((Math.max(0,Math.abs(m.gravity-9.81)-1)/18)**2));
+  const c=gameEnsure(body),m=analyse(body,state),targets=GAME_FACTOR_TARGETS;
+  const temperature=bandScore(m.temperature_k,targets.temperature,45);
+  const pressure=Math.exp(-(Math.max(0,Math.abs(Math.log(Math.max(m.pressure_bar,1e-12)))-Math.log(targets.pressure))**2)/3);
+  const water=Math.min(1,m.liquid_liters/liquidWaterTarget(body));
+  const oxygen=bandScore(oxygenPressure(body,c),targets.oxygen,15),gravity=bandScore(m.gravity,targets.gravity,18);
   const life=m.model==='giant'?0:temperature*pressure*water*gravity,habitability=life*(.4+.6*oxygen)*(1-.95*c.ecological_stress),support=Math.min(1,Math.max(habitability*oxygen,c.habitats*.75)*(1+c.technology*.04))*(1-c.infrastructure_damage*.3);
   const landResources=1-.65*clamp((m.coverage-.9)/.1,0,1),ecology=(.18+.82*c.biosphere)*(1-.6*c.ecological_stress)*landResources;
   const capacity=Math.min(1e15,(body.radius/6371)**2*(1.6e10*habitability**2*ecology+5e8*c.habitats)*(1-.75*c.infrastructure_damage));
@@ -487,7 +499,7 @@
   return c;
  }
 
- window.OrbitaLab={gasBarPerKg,formImpactMoon,SPACE_PROJECTS,spaceStatus,spacePower,projectileComposition,YEAR_DAYS,gameExplanation,visualSnapshot,rotationProfile,surfaceNormal,radialFlightDays,gameEnsure,gameMetrics,gameAdvance,giant,supported,ensure,analyse,advance,apply,impact,validate};
+ window.OrbitaLab={gasBarPerKg,formImpactMoon,SPACE_PROJECTS,spaceStatus,spacePower,projectileComposition,YEAR_DAYS,GAME_FACTOR_TARGETS,oxygenPressure,liquidWaterTarget,gameExplanation,visualSnapshot,rotationProfile,surfaceNormal,radialFlightDays,gameEnsure,gameMetrics,gameAdvance,giant,supported,ensure,analyse,advance,apply,impact,validate};
 })();
 
 // Shared expedition clock, orbital settlements and a ledger of visited systems.
@@ -590,6 +602,32 @@
   if(!Object.hasOwn(m.base.projects,p.id)){m.base.industry-=p.cost;m.base.projects[p.id]=0;}
   m.base.active=p.id;
  }
+ function launchOrigin(state,source){
+  let best={progress:-1,reason:'Desenvolva um mundo com Dyson completo ou entre num sistema com um posto Dyson.'};
+  for(const body of state.bodies){
+   if(!body.environment?.civilization||(source&&body.id!==source))continue;
+   const c=window.OrbitaLab.gameEnsure(body),m=window.OrbitaLab.gameMetrics(body,state);
+   const gates=[
+    [c.population>=1e6,'Alcance 1 milhão de habitantes'],
+    [m.support>.5,'Restaure as condições de suporte'],
+    [c.space.projects.dyson>=1,'Complete o enxame de Dyson'],
+    [m.kardashev>=2,'Alcance Kardashev 2'],
+    [c.space.industry>=COST,'Acumule 250.000 pontos industriais']
+   ];
+   const missing=gates.findIndex(([passed])=>!passed);
+   if(missing===-1)return {source:body.id,reason:''};
+   if(missing>best.progress)best={progress:missing,reason:gates[missing][1]+' em '+body.name+'.'};
+  }
+  const base=baseFor(state,state.system_id||'sun');
+  if(base&&(!source||source==='outpost')){
+   if(base.base.projects.dyson===1&&base.luminosity_solar>0){
+    if(base.base.industry>=COST)return {source:'outpost',reason:''};
+    return {reason:'Acumule 250.000 pontos industriais no posto orbital.'};
+   }
+   if(best.progress<3)return {reason:base.luminosity_solar<=0?'O posto precisa de uma estrela ativa.':'Complete o enxame de Dyson no posto orbital.'};
+  }
+  return {reason:best.reason};
+ }
  function quote(state,target,source){
   const origin=state.system_id||'sun',catalog=window.ORBITA_STAR_CATALOG;
   const allowed=id=>id==='sun'||catalog?.planetary_systems.some(s=>s.star_id===id);
@@ -598,13 +636,11 @@
   if(!allowed(target)||!allowed(origin)||!a||!b||target===origin)reason='Escolha outro sistema explorável.';
   else if(state.interstellar?.missions.some(m=>m.target===target))reason='Este destino já tem uma expedição ou posto.';
   else if(state.interstellar?.systems.some(s=>s.id===target&&s.population>=1))reason='Este sistema já é habitado.';
-  const candidates=state.bodies.filter(b=>b.environment?.civilization&&(!source||b.id===source));
-  const ready=candidates.find(b=>{const c=window.OrbitaLab.gameEnsure(b),m=window.OrbitaLab.gameMetrics(b,state);return c.population>=1e6&&m.support>.5&&m.kardashev>=2&&c.space.projects.dyson>=1&&c.space.industry>=COST;});
-  const base=baseFor(state,origin),fromBase=!ready&&(!source||source==='outpost')&&base?.base.projects.dyson===1&&base.base.industry>=COST&&base.luminosity_solar>0;
-  if(!reason&&!ready&&!fromBase)reason='Requer um mundo com Dyson completo, K ≥ 2 e população sustentada, ou um posto com Dyson completo; custo de 250.000 pontos industriais na origem.';
+  const launch=launchOrigin(state,source);
+  if(!reason)reason=launch.reason;
   const distance_ly=a&&b?Math.hypot(...a.map((v,i)=>v-b[i]))*PC_LY:0;
   if(!reason&&distance_ly<=0)reason='Distância de catálogo insuficiente para esta rota.';
-  return {reason,source:ready?.id||(fromBase?'outpost':undefined),distance_ly,years:distance_ly/SPEED,cost:COST};
+  return {reason,source:launch.source,distance_ly,years:distance_ly/SPEED,cost:COST};
  }
  function launch(state,data){
   const q=quote(state,data.target,data.source);if(q.reason)throw new Error(q.reason);

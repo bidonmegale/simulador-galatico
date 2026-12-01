@@ -368,7 +368,7 @@
       const history=window.OrbitaCollisions.validate(data);
       const system_id=typeof data.system_id==='string'?data.system_id.slice(0,80):null;
       const interstellar=window.OrbitaInterstellar.validate(data.interstellar);
-      Object.assign(this.state,{interstellar,system_id,bodies,time,speed,epoch,collisions,reference_frame,...history,clock_version:2,paused:true});this.updateCatalog();this.edit();
+      Object.assign(this.state,{interstellar,system_id,bodies,time,speed,epoch,collisions:true,reference_frame,...history,clock_version:2,paused:true});this.updateCatalog();this.edit();
     }
     launchCollision(data){
       const target=this.state.bodies.find(b=>b.id===data.target),source=this.state.bodies.find(b=>b.id===data.source);
@@ -407,8 +407,6 @@
         case 'control':{
           const speed='speed'in data?numeric(data.speed,'Velocidade',.1,365):this.state.speed;
           if('paused'in data&&typeof data.paused!=='boolean')throw new Error('Estado de pausa inválido.');
-          if('collisions'in data&&typeof data.collisions!=='boolean')throw new Error('Estado de colisões inválido.');
-          if('collisions'in data)this.state.collisions=data.collisions;
           this.state.speed=speed;if('paused'in data)this.state.paused=data.paused;break;
         }
         case 'campaign-start':window.OrbitaInterstellar.startCampaign(this.state);this.edit();break;

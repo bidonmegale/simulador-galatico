@@ -1264,12 +1264,6 @@ kbd {
   background:#080e1b;
   cursor:grab
 }
-#lab-chart {
-  display:block;
-  width:100%;
-  height:150px;
-  border-radius:9px
-}
 .lab-time {
   display:flex;
   gap:8px
@@ -1340,32 +1334,6 @@ kbd {
 }
 .lab-action label {
   font-size:10px
-}
-.lab-report {
-  background:#0b1322;
-  padding:12px;
-  border-radius:8px;
-  margin-bottom:12px
-}
-.lab-report p {
-  font-size:11px;
-  line-height:1.8;
-  margin:0 0 6px;
-  color:#b3bfd4
-}
-.lab-assumptions {
-  border-top:1px solid var(--border);
-  padding-top:15px;
-  margin-top:20px;
-  color:var(--muted);
-  font-size:11px
-}
-.lab-assumptions summary {
-  cursor:pointer
-}
-.lab-assumptions p {
-  font-size:10px;
-  line-height:1.8
 }
 .lab-dialog .field-hint {
   font-size:9px;
@@ -1446,39 +1414,20 @@ kbd {
   line-height:1.6
 }
 .game-factors {
-  display:flex;
-  flex-wrap:wrap;
-  gap:6px
+  display:grid;
+  gap:7px
 }
-.game-factors span {
-  font-size:10px;
-  background:#ffffff08;
-  border:1px solid var(--border);
-  padding:5px 7px;
+.game-factor {
+  margin:0;
+  padding:7px 10px;
+  border:1px solid #9bb1cc38;
+  font-size:12px;
+  line-height:1.5;
   border-radius:6px
 }
-.game-tips {
-  color:#b7c8dc;
-  font-size:12px;
-  line-height:1.6
-}
-.game-tips p {
-  margin:8px 0
-}
-#game-chart {
+.game-factor span {
   display:block;
-  width:100%;
-  height:auto;
-  border-radius:8px;
-  margin-top:12px
-}
-.game-subform {
-  border-top:1px solid var(--border);
-  padding-top:16px;
-  margin-top:18px
-}
-.game-actions {
-  border-color:#83d8b32e
+  margin-top:3px
 }
 .impact-target-box {
   padding:16px;
@@ -1633,28 +1582,6 @@ kbd {
 .game-metrics span  {
   color:#a2b6bd
 }
-.game-factors  {
-  gap:7px
-}
-.game-factors span  {
-  padding:6px 8px;
-  border-color:#a8c3d31a;
-  background:#0b152650
-}
-.game-tips  {
-  border-top:1px solid #a8c3d31a;
-  margin-top:12px;
-  padding-top:5px
-}
-.lab-report  {
-  padding:15px;
-  border:1px solid #b3c5df15;
-  line-height:1.7
-}
-.lab-report p  {
-  color:#c0cddd;
-  font-size:12px
-}
 .lab-time button  {
   min-height:38px
 }
@@ -1702,39 +1629,16 @@ button:disabled  {
   }
 }
 
-.lab-result-row {
-  display: grid;
-  grid-template-columns: minmax(85px,.7fr) minmax(0,1.3fr);
-  align-items: baseline;
-  gap: 5px 12px;
-  padding: 10px 0;
-  border-bottom: 1px solid #adc2dd12;
-}
-.lab-result-row > span {color:#a5b5c8;font-size:11px}
-.lab-result-row > strong {color:#e0e9f3;font-size:12px;font-weight:500;overflow-wrap:anywhere;text-align:right;font-variant-numeric:tabular-nums}
-.lab-result-row > small {grid-column:2;text-align:right;font-size:10px;line-height:1.5;font-variant-numeric:tabular-nums}
-.lab-result-row .result-negative {color:#f0a59a}
-.lab-result-row .result-positive {color:#9bd7bb}
-.lab-result-row .result-neutral {color:#889db3}
 
 /* Readable lab indicators: words accompany color for every condition. */
 .lab-dialog .field-hint {color:#b7c6d9;line-height:1.65}
 .game-metrics strong,.lab-metrics strong {font-variant-numeric:tabular-nums;line-height:1.45}
-.game-factors span {line-height:1.6;border:1px solid #9bb1cc38;padding:7px 10px}
 .game-factors .factor-good {color:#b1e5cb;background:#19392e80}
 .game-factors .factor-warning {color:#f0d49d;background:#46371e80}
 .game-factors .factor-danger {color:#f3b6b0;background:#48272780}
 #game-capacity {line-height:1.8}
 .lab-dialog progress {accent-color:#a9dbca}
 
-.lab-comparison {margin:16px 0;border:1px solid #9fb7dc40;border-radius:12px;background:#0d1723;padding:12px}
-.lab-comparison summary {cursor:pointer;color:#d1e4ff;font-weight:600;padding:5px}
-.lab-compare-globes {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}
-.lab-compare-globes figure {margin:0;min-width:0}
-.lab-compare-globes canvas {display:block;width:100%;height:auto;border-radius:8px}
-.lab-compare-globes canvas[hidden] {display:none}
-.lab-compare-globes figcaption {font-size:11px;text-align:center;color:#bdcde0;line-height:1.6;margin:5px 0}
-@media(max-width:480px){.lab-compare-globes {grid-template-columns:1fr}}
 
 .lab-calendar {display:grid;grid-template-columns:1fr auto;gap:5px 12px;padding:12px 14px;margin-bottom:10px;border:1px solid #9dbde34a;background:#101d2d;border-radius:10px;font-variant-numeric:tabular-nums}
 .lab-calendar time {grid-column:1;font-size:22px;color:#e8f1ff;font-weight:600}
@@ -1930,9 +1834,6 @@ dialog{border-radius:10px;background:#0a121b;border-color:#b5c6ce35;box-shadow:0
 #lab-dialog .lab-tabs {display:flex;gap:4px;position:sticky;top:-24px;z-index:3;background:#101b27;padding:12px 0;border-bottom:1px solid #a9c7df25;margin-bottom:20px}
 #lab-dialog .lab-tabs > button {flex:1;border:0;border-radius:7px;padding:10px 4px;background:transparent;color:#a9bdcd}
 #lab-dialog .lab-tabs > button[aria-expanded="true"] {background:#a9dbca;color:#10281f;font-weight:700}
-#lab-dialog .lab-protocols {padding:16px;background:#182b38;border:1px solid #9dc7d42b;border-radius:10px;margin-bottom:20px}
-#lab-dialog .lab-protocols label {display:block;margin-top:12px;font-size:12px}
-#lab-dialog .lab-protocols select {width:100%;margin-top:8px}
 #lab-dialog .lab-action {border:1px solid #9dbde32b;background:#12212e;border-radius:9px;margin:10px 0;padding:4px 12px}
 #lab-dialog .lab-action[open] {border-color:#a9dbca85}
 #lab-dialog .lab-action summary {font-size:14px;padding:13px 0}
@@ -1949,8 +1850,6 @@ dialog{border-radius:10px;background:#0a121b;border-color:#b5c6ce35;box-shadow:0
 #lab-dialog .lab-time,#lab-dialog .lab-view-controls {margin:2px 6px 2px 0}
 #lab-dialog .impact-cinema-controls {margin-top:6px}
 #lab-dialog #lab-undo {width:100%;margin:16px 0 0}
-#lab-dialog .lab-notebook article {border-left:2px solid #a9dbca66;padding:8px 14px;margin:12px 0;background:#ffffff03;font-size:12px;line-height:1.6}
-#lab-dialog .lab-notebook article p {margin:6px 0;color:#afc2d1}
 #lab-dialog [hidden] {display:none!important}
 @media(min-width:1500px){#lab-dialog {grid-template-columns:minmax(0,1fr) 470px}#lab-dialog .lab-interactions {padding:28px}}
 @media(max-width:950px){
@@ -2032,6 +1931,19 @@ body.galaxy-mode > .lab-time-controls,body.contemplation > .lab-time-controls {d
 @media(max-width:1100px){body > .lab-time-controls {top:150px}#lab-dialog.lab-overlay .lab-interactions {top:min(330px,65dvh);max-height:calc(100dvh - min(330px,65dvh) - 24px)}}
 
 .space-projects {display:grid;gap:12px}.space-project {display:grid;gap:8px;padding:12px;border:1px solid #a9c7df30;border-radius:8px;background:#132333}.space-project strong {color:#b8e7d5}.space-project p {font-size:12px;line-height:1.5;margin:0}.space-project small,.space-project span,#lab-space-summary {font-size:11px;color:#aac2d2}.space-project progress {width:100%;height:6px;accent-color:#a9dbca}.space-project button {font-size:12px;padding:8px}
+.civilization-stage {margin:8px 0;border:1px solid #a9c7df30;border-radius:8px;background:#101f2c}
+.civilization-stage summary {padding:12px;color:#d7e5f0;cursor:pointer;font-size:13px}
+.civilization-stage summary span {display:block;margin:4px 0 0 18px;color:#aac2d2;font-size:11px}
+.civilization-stage[open] {border-color:#72d9c877}
+.civilization-stage-content {padding:0 12px 12px;min-width:0}
+.civilization-stage-content h3 {font-size:14px;margin:14px 0 8px}
+.civilization-stage-content select {width:100%;margin:6px 0}
+.civilization-stage-content > section + section {margin-top:14px;border-top:1px solid #a9c7df30}
+.civilization-stage-content #strategy-progress {width:100%;accent-color:#87f3c4}
+#civilization-summary,#civilization-origin,#expedition-quote,#civilization-feedback {margin:8px 0;color:#aac2d2;font-size:11px;line-height:1.5}
+#civilization-feedback:empty,#expedition-list:empty {display:none}
+#strategy-start:not([hidden]) {margin-top:12px}
+body.galaxy-mode #lab-dialog.lab-overlay {display:none}
 
 /* Galaxy stars stay in their own compositor layer: no full-screen GPU readback. */
 .galaxy-star-layer {display:none;position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
@@ -2047,24 +1959,16 @@ body.galaxy-mode .galaxy-view .panel {backdrop-filter:none;background:linear-gra
 .body-search-context {display:block;color:var(--muted);font-size:10px;margin-top:3px;overflow:hidden;text-overflow:ellipsis}
 #body-search-status {margin:0 0 10px;flex-shrink:0}
 
-#civilization-dialog {width:min(600px,94vw);max-height:88dvh;overflow:auto}
-#civilization-dialog select {width:100%;margin-top:6px}
-.expedition-row {padding:12px;border:1px solid #ffffff20;border-radius:8px;font-size:13px}
+.expedition-row {padding:9px;border:1px solid #ffffff20;border-radius:8px;font-size:11px}
 .civilization-actions {display:flex;gap:8px;flex-wrap:wrap}
-@media(max-width:760px){#open-civilization{font-size:10px;padding:8px}header .header-right{flex-wrap:wrap;justify-content:flex-end}}
-
-#outpost-manager{margin:20px 0;padding-top:12px;border-top:1px solid #ffffff25}.outpost-project{padding:10px 0}.outpost-project p{margin:4px 0;font-size:12px}.outpost-project progress{width:100%;height:8px;accent-color:#9de4ce}.civilization-actions{align-items:end}
-
-/* Galactic strategy: ownership remains distinct without darkening worlds. */
-#civilization-dialog{width:min(760px,94vw)}
-.strategy-command{padding:18px;margin:18px 0;border:1px solid #72d9c855;border-radius:14px;background:linear-gradient(135deg,#133439,#142139)}
-.strategy-command h3{margin:10px 0}.strategy-command progress{width:100%;accent-color:#87f3c4}
+@media(max-width:760px){header .header-right{flex-wrap:wrap;justify-content:flex-end}}
+.outpost-project{padding:8px 0}.outpost-project p{margin:4px 0;font-size:12px}.outpost-project progress{width:100%;height:8px;accent-color:#9de4ce}
+#outpost-summary{font-size:12px}
 #strategy-energy,#sector-detail{font-size:12px;color:#c6e6ec}
-#sector-map{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:16px 0}
-.sector-card{min-height:62px;border:1px dashed #70899f;background:#152737;color:#ccdce9;font-size:12px;text-align:left;padding:12px;border-radius:8px}
+#sector-map{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:12px 0}
+.sector-card{min-height:44px;border:1px dashed #70899f;background:#152737;color:#ccdce9;font-size:11px;text-align:left;padding:8px;border-radius:8px}
 .sector-card.expanding{border:1px solid #f6cf7d;background:#423822;color:#ffe4a1}
 .sector-card.integrated{border:1px solid #85f3c5;background:#194b48;color:#b5ffdf}
-@media(max-width:480px){#sector-map{grid-template-columns:repeat(2,minmax(0,1fr))}.strategy-command{padding:12px}}
 
 .catalog-pagination{display:flex;gap:8px;justify-content:space-between;padding:12px 0}.catalog-pagination button{flex:1}
 
