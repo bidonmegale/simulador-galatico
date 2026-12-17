@@ -1,8 +1,26 @@
-# Revisão visual e correções do Órbita
+# Revisão visual e correções do Galaxy Simulator
 
 **Preferência posterior do usuário:** as sombras desta revisão foram retiradas. Planetas, luas e anéis devem permanecer inteiramente visíveis. Futuras IAs com autonomia devem seguir `AGENTS.md` e não reintroduzir lado escuro ou sombras projetadas. As prévias abaixo refletem essa preferência.
 
-A revisão atual melhora os materiais, a definição e a navegação dos globos, preservando a iluminação sem sombras e a física existente. As imagens abaixo foram atualizadas com os materiais atuais.
+## Cenas do arquivo local
+
+Capturas do HTML autônomo no Chrome com WebGL e o relógio pausado. As formações do céu são ilustrativas. A geometria visual não altera as órbitas nem a mira.
+
+![Onda espiral e núcleo da Via Láctea](../previews/via-lactea.webp)
+
+[Estrelas próximas ao Sol](../previews/vizinhanca-solar.webp) · [Sagittarius A* com guia do horizonte](../previews/centro-galactico.webp) · [Órbitas e cometas](../previews/orbitas.webp)
+
+![Terra com luz integral e nuvens filtradas na emenda de longitude](../previews/observatorio-terra.webp)
+
+![Júpiter com filamentos na atmosfera](../previews/observatorio-jupiter.webp)
+
+![Saturno no enquadramento inicial do observatório](../previews/observatorio-saturno.webp)
+
+![Sol com arcos de plasma no enquadramento inicial](../previews/observatorio-sol.webp)
+
+[Antes e depois no observatório](../previews/observatorio-antes-depois.svg). As colunas mostram o enquadramento de abertura de cada versão em 1×. O ângulo de rotação pode variar entre capturas.
+
+Na [tela de celular](../previews/observatorio-sol-mobile.png), o enquadramento também reserva espaço para a coroa. [Netuno](../previews/observatorio-netuno.webp) exibe a tempestade e os filamentos de gelo. A inclinação de [Urano](../previews/observatorio-urano.webp) mostra a faixa polar junto dos anéis. As vistas de [Vênus](../previews/observatorio-venus.webp) e [Titã](../previews/observatorio-titan.webp) registram as duas atmosferas densas com iluminação integral.
 
 ## Comparação dos quatro planetas
 
@@ -16,7 +34,7 @@ Na Terra, a frente de nuvens atravessa o sul do oceano Índico. Em Júpiter, dá
 
 ## Estrelas ativas e águas costeiras
 
-A superfície das estrelas agora usa convecção animada em duas escalas, regiões de atividade e a cor própria de cada estrela. A coroa inclui filamentos e três arcos de plasma ilustrativos. A animação respeita movimento reduzido e comparações estáticas; o detalhe de granulação acompanha o tamanho dos pixels. São efeitos de aparência, não um modelo magnetohidrodinâmico.
+A superfície das estrelas usa células de convecção irregulares, regiões de atividade e a cor própria de cada estrela. A coroa inclui filamentos e arcos de plasma ilustrativos presos ao referencial da estrela. A animação respeita movimento reduzido e comparações estáticas. O detalhe de granulação acompanha o tamanho dos pixels. A simulação física continua independente desses efeitos.
 
 Na Terra, a máscara geográfica delimita tons de águas rasas e o close recebe pequenas variações na água. Gelo, inundação, vapor e poeira de impactos têm prioridade sobre o acabamento costeiro. A iluminação de planetas, luas e anéis continua integral, sem sombras. Os testes gráficos verificam animação estelar, cor, transparência externa, movimento reduzido e preservação dos oceanos inundados.
 
@@ -38,13 +56,13 @@ A interface foi reformulada com painéis compactos em azul profundo e dourado, m
 
 Júpiter, Saturno e os gigantes de gelo deixam de usar o albedo estático na renderização WebGL: as atmosferas são calculadas ao vivo. Jatos por latitude, filamentos e circulação da tempestade de Júpiter evoluem em segundos reais. O teste gráfico compara Júpiter e Saturno após **três segundos**, com câmera e rotação do globo paradas.
 
-O Chrome deste ambiente continua impedido de iniciar por uma restrição de socket do Crashpad. A interface é verificada pelo DOM simulado e os materiais pelo OpenGL ES/Mesa; não foi validada uma sessão interativa de navegador.
+A interface foi conferida no Chrome em modo sem janela, com SwiftShader, em 1280 × 800 e 390 × 844. A verificação WebGL do atlas inclui alta densidade de pixels, ângulos opostos, vista de perfil e restauração de contexto. O desempenho em uma placa física pode variar.
 
 ## Atualização dos globos e controles
 
 A exploração do sistema de luas permite agora aproximar o planeta até preencher a tela: a projeção física assume o tamanho do globo ao chegar perto, ultrapassando o antigo limite de 65 pixels. Os materiais têm quatro vezes mais pixels; detalhes minerais e veios de gelo aparecem no close. Ventos por latitude transportam as nuvens sem mover o solo congelado na inspeção. Esse tempo visual independe da pausa física e respeita movimento reduzido. Comparações usam o mesmo instante atmosférico.
 
-Para reconstruir as prévias atuais: `bash tests/gpu-render.sh /tmp/orbita-renders-new` e `node tools/preview-globes.cjs /tmp/orbita-renders-new`.
+Para reconstruir as prévias atuais: `ORBITA_GPU_CATALOG_SIZE=40 ORBITA_GPU_SIZE=512 bash tests/gpu-render.sh /tmp/orbita-renders-new` e `node tools/preview-globes.cjs /tmp/orbita-renders-new`.
 
 
 - **Texturas e identidade.** Dezenove mapas locais de albedo, de 2048 × 1024 pixels, são preparados pelo próprio shader e embutidos no HTML. Lua e Mercúrio têm crateras em várias escalas; a Lua ganhou bacias ilustrativas em vez de manchas espalhadas pelo globo todo. Europa tem fraturas finas e suas bordas; Enceladus tem quatro fissuras polares localizadas. Io usa caldeiras e depósitos de enxofre. As demais luas variam por material, nome e orientação estável. São ilustrações procedurais, sem novas fotografias ou mapas científicos.
@@ -82,11 +100,11 @@ A navegação do globo agora interrompe apenas o close em andamento. Cada lança
 
 ## Verificação
 
-`node tests/run.cjs` reconstrói o arquivo **Abrir Orbita.html** e executa as 24 suítes. As novas verificações cobrem navegação por arraste, pinça e teclado, inércia, zoom, mira em telas de alta densidade, projeção Canvas e correspondência entre o shader e os mapas preparados. As regressões acrescentadas cobrem períodos de rotação, seis colisões direcionadas em luas, persistência, rejeição de períodos inválidos, materiais, recuperação de contexto e reutilização do buffer.
+`node tests/run.cjs` reconstrói o arquivo **Abrir Galaxy Simulator.html** e executa as suítes JavaScript. As novas verificações cobrem navegação por arraste, pinça e teclado, inércia, zoom, mira em telas de alta densidade, projeção Canvas e correspondência entre o shader e os mapas preparados. As regressões acrescentadas cobrem períodos de rotação, seis colisões direcionadas em luas, persistência, rejeição de períodos inválidos, materiais, recuperação de contexto e reutilização do buffer.
 
 Nos seis casos de luas a 20 km/s, após salvar e carregar o meteoro em voo, o maior erro de mira foi **0,000477°**. Foram usados projéteis de 1 km em Io, Europa, Titan, Triton e Lua; em Phobos, 0,1 km. Não é uma garantia para velocidades, alvos ou cenários arbitrários.
 
-`bash tests/gpu-render.sh /tmp/orbita-renders` é uma verificação opcional de GLSL real. Os renders cobrem compilação, linkedição, textura terrestre, pixels de superfícies/anéis, vista rasante, ausência do Sol, retirada da atmosfera em Titan/Vênus e quatro materiais de impacto. Cada impacto também é comparado à mesma cena com potência zero, para verificar que o efeito altera os pixels; a classificação dos materiais usa o código e a geografia reais do jogo. Dezesseis mundos, incluindo a Lua, os gigantes e suas principais luas, também são renderizados com o Sol em lados opostos, exigindo pixels idênticos para impedir o retorno do escurecimento e das sombras. Há capturas adicionais dos enquadramentos do laboratório, de Phobos e Deimos e de três crateras permanentes após lançamentos sucessivos reais em Marte; cada cena é comparada à mesma vista sem crateras. Requer Python 3 e EGL/GLES do sistema no Linux, sem pacotes Python adicionais. O programa continua sendo um HTML offline independente. A verificação gráfica foi executada com Mesa/llvmpipe; os testes de interface usam DOM simulado. O Chrome instalado não iniciou neste ambiente porque o sandbox bloqueou uma operação de socket do Crashpad; portanto não foi concluída uma sessão interativa de navegador.
+`ORBITA_GPU_CATALOG_SIZE=40 ORBITA_GPU_SIZE=512 bash tests/gpu-render.sh /tmp/orbita-renders` é uma verificação opcional de GLSL real. Os renders cobrem compilação, linkedição, textura terrestre, pixels de superfícies/anéis, vista rasante, ausência do Sol, retirada da atmosfera em Titan/Vênus e quatro materiais de impacto. Cada impacto também é comparado à mesma cena com potência zero, para verificar que o efeito altera os pixels; a classificação dos materiais usa o código e a geografia reais do jogo. Dezesseis mundos, incluindo a Lua, os gigantes e suas principais luas, também são renderizados com o Sol em lados opostos, exigindo pixels idênticos para impedir o retorno do escurecimento e das sombras. Há capturas adicionais dos enquadramentos do laboratório, de Phobos e Deimos e de três crateras permanentes após lançamentos sucessivos reais em Marte; cada cena é comparada à mesma vista sem crateras. Requer Python 3 e EGL/GLES do sistema no Linux, sem pacotes Python adicionais. O programa continua sendo um HTML offline independente. A verificação gráfica foi executada com Mesa/llvmpipe; os testes de interface usam DOM simulado. O Chrome instalado não iniciou neste ambiente porque o sandbox bloqueou uma operação de socket do Crashpad; portanto não foi concluída uma sessão interativa de navegador.
 
 ## Referências de aparência e dados
 
@@ -99,7 +117,7 @@ Nos seis casos de luas a 20 km/s, após salvar e carregar o meteoro em voo, o ma
 
 ## Reconstruir os materiais
 
-Após alterar cores, crateras ou fraturas no shader, rode `bash tools/bake-surfaces.sh`, depois `node tests/run.cjs` e `bash tests/gpu-render.sh /tmp/orbita-renders`. O primeiro comando exige EGL/GLES e Python 3 do sistema apenas para autoria; usa bibliotecas padrão. Os mapas já estão prontos e o jogo permanece um HTML offline independente. O manifesto guarda o hash do shader de materiais; os testes detectam texturas desatualizadas.
+Após alterar cores, crateras ou fraturas no shader, rode `bash tools/bake-surfaces.sh`, depois `node tests/run.cjs` e `ORBITA_GPU_CATALOG_SIZE=40 ORBITA_GPU_SIZE=512 bash tests/gpu-render.sh /tmp/orbita-renders`. O primeiro comando exige EGL/GLES e Python 3 do sistema apenas para autoria; usa bibliotecas padrão. Os mapas já estão prontos e o jogo permanece um HTML offline independente. O manifesto guarda o hash do shader de materiais; os testes detectam texturas desatualizadas.
 
 ## Preservação da Grande Mancha Vermelha
 

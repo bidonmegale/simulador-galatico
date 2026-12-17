@@ -10,7 +10,7 @@ function sheet(file,title,entries,columns=4){
  }).join('');
  fs.writeFileSync(path.join(__dirname,'../docs',file),`<svg xmlns="http://www.w3.org/2000/svg" width="${columns*cell}" height="${height}" viewBox="0 0 ${columns*cell} ${height}"><rect width="100%" height="100%" fill="#080c15"/><g fill="#e2ecf8" font-family="sans-serif" font-size="16"><text x="24" y="30" font-size="22">${title}</text><text x="24" y="56" fill="#9daec4" font-size="13">Capturas do jogo · superfícies integralmente iluminadas · sem sombras</text>${tiles}</g></svg>`);
 }
-sheet('globos-atualizados.svg','Órbita · geologia e atmosferas', ['Terra','Lua','Marte','Mercúrio','Io','Europa','Ganymede','Enceladus','Júpiter','Saturno','Titan','Triton'].map(x=>[x,x]));
+sheet('globos-atualizados.svg','Galaxy Simulator · geologia e atmosferas', ['Terra','Lua','Marte','Mercúrio','Io','Europa','Ganymede','Enceladus','Júpiter','Saturno','Titan','Triton'].map(x=>[x,x]));
 sheet('nuvens-em-movimento.svg','Atmosfera em movimento · solo e câmera parados', [['tempo-0-Terra','Terra · 0 s'],['tempo-60-Terra','Terra · 60 s'],['tempo-0-Júpiter','Júpiter · 0 s'],['tempo-60-Júpiter','Júpiter · 60 s']]);
 console.log('Updated globe and atmospheric motion previews.');
 if(fs.existsSync(path.join(directory,'cinema-3-Júpiter.png'))){

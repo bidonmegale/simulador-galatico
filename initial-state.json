@@ -17468,7 +17468,7 @@
       "id": "halley",
       "name": "Halley (1P)",
       "kind": "comet",
-      "mass": 0,
+      "mass": 2.102852857688582e-16,
       "radius": 5.5,
       "color": "#8ee7e5",
       "position": [
@@ -17486,7 +17486,7 @@
       "id": "hale-bopp",
       "name": "Hale–Bopp (C/1995 O1)",
       "kind": "comet",
-      "mass": 0,
+      "mass": 1.011138864703751e-14,
       "radius": 20,
       "color": "#a7c9ff",
       "position": [
@@ -17504,7 +17504,7 @@
       "id": "67p",
       "name": "67P/Churyumov–Gerasimenko",
       "kind": "comet",
-      "mass": 0,
+      "mass": 1.0111388647037507e-17,
       "radius": 2,
       "color": "#e0bf95",
       "position": [
@@ -17522,7 +17522,7 @@
       "id": "encke",
       "name": "Encke (2P)",
       "kind": "comet",
-      "mass": 0,
+      "mass": 1.7472479582080814e-17,
       "radius": 2.4,
       "color": "#bce8ba",
       "position": [
@@ -17540,7 +17540,7 @@
       "id": "swift-tuttle",
       "name": "Swift–Tuttle (109P)",
       "kind": "comet",
-      "mass": 0,
+      "mass": 2.776840107192676e-15,
       "radius": 13,
       "color": "#d7b6ff",
       "position": [

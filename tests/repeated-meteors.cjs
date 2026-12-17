@@ -26,9 +26,9 @@ module.exports=(async()=>{
   const api=async(path,data)=>{const result=engine.request(path,data);renderer.observeImpacts(engine.state,path==='load');ui?.update();return result;};
   ui=env.window.createOrbitaLabUI({getState:()=>engine.state,api,renderer,light:()=>[1,0,0],toast(){},calendar:()=>({date:'01/01/2000',clock:'00:00',iso:'2000-01-01'}),selected:()=>body.id});
   await ui.open(body.id);assert(element('lab-cinema').checked);
-  const launch=async(index,automatic=true)=>{
+  const launch=async(index,diameter=name==='Lua'?1:10)=>{
    element('lab-target-lat').value=10+index*8;element('lab-target-lon').value=-80+index*30;
-   element('lab-diameter').value=name==='Lua'?1:10;element('lab-density').value=3000;element('lab-speed').value=20;
+   element('lab-diameter').value=diameter;element('lab-density').value=3000;element('lab-speed').value=20;
    await element('lab-meteor-form').onsubmit({preventDefault(){}});assert.equal(element('lab-error').textContent,'');
    const projectile=engine.state.bodies.find(b=>b.parent===body.id&&b.kind==='asteroid');assert(projectile);
    ui.render(clock);assert.equal(lastView,undefined,'Opening controls must not render a second planet.');
@@ -44,6 +44,15 @@ module.exports=(async()=>{
    return event;
   };
   for(let index=0;index<6;index++)await launch(index);
+  if(name==='Marte'){
+   const event=await launch(6,100);
+   assert.equal(event.ejected_mass_solar,0);
+   assert(event.crater_km>=body.radius*.2,'A large meteor must leave a basin beyond the local crater limit.');
+   engine.request('load',engine.request('state'));
+   const saved=engine.state.bodies.find(b=>b.id===body.id).environment.craters.at(-1);
+   assert.equal(saved.diameter_km,event.crater_km);
+   assert.deepEqual(saved.normal,event.normal);
+  }
 
  }
  // A moderate collision must preserve a flooded world's reservoir and liquid rendering.

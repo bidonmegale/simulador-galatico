@@ -1,4 +1,4 @@
-# Órbita · Standalone
+# Galaxy Simulator · Standalone
 
 Jogo de simulação orbital, terraformação e civilizações em português, feito em HTML, CSS e JavaScript. Todo o programa roda no navegador, sem servidor, instalação de pacotes ou conexão com a internet.
 
@@ -8,13 +8,15 @@ Mesmo em experimentos com autonomia para melhorar o jogo, **não adicionar sombr
 
 ## Abrir
 
-Abra **Abrir Orbita.html** com dois cliques. **WebGL habilitado no navegador é obrigatório**; a versão gráfica simplificada foi removida. Se a renderização estiver indisponível, o jogo mostra uma orientação para ativar a aceleração gráfica. A recuperação automática após perda do contexto permanece disponível, sem apagar o cenário. Esse é o programa completo: estilos, imagens, catálogo e motor de simulação estão embutidos. Você pode copiar somente esse arquivo para outro computador.
+Abra **Abrir Galaxy Simulator.html** com dois cliques. **O jogo completo exige WebGL habilitado no navegador.** Se a renderização estiver indisponível, o jogo mostra uma orientação para ativar a aceleração gráfica. Quando o navegador restaura o contexto, o jogo recupera os recursos gráficos sem apagar o cenário. Você pode copiar apenas esse arquivo para outro computador. Ele já inclui estilos, imagens, catálogo e motor de simulação.
 
 O jogo abre na **Galáxia**, com o Sol e 4.783 sistemas extrasolares disponíveis no catálogo. Ao aproximar o mapa, marcas **◉** clicáveis identificam uma seleção dos destinos visíveis. Selecione um destino e use **Explorar**. O mesmo painel de navegação oferece **← sistema estelar** ao explorar um planeta e **← Galáxia** na visão do sistema.
 
 No Linux, `./run.sh` abre o mesmo arquivo no navegador padrão. Cada aba mantém seu próprio cenário. Use **Salvar** antes de fechar; **Abrir** restaura um cenário JSON pausado.
 
 ## Navegação e tempo
+
+Em telas pequenas, toque em **Corpos** para abrir a busca e a lista do sistema. **Avançar tempo** abre as opções de salto. Use **Contemplar** para liberar a vista e **Mostrar painéis** para voltar aos controles.
 
 O arrasto horizontal e vertical leva a superfície no mesmo sentido da mão, tanto na vista principal quanto na superfície. A rotação acompanha os eixos da tela, inclusive ao olhar diretamente para os polos, e permite voltas completas, sem travar nos polos, na vista principal, na superfície e no laboratório. Arraste com mouse ou toque; nos globos, as setas também permitem continuar o giro. Planetas, luas e anéis permanecem inteiramente iluminados, sem sombras.
 
@@ -30,7 +32,9 @@ O arrasto horizontal e vertical leva a superfície no mesmo sentido da mão, tan
 
 ## Criar e substituir corpos
 
-**Adicionar corpo** oferece planetas, luas, cometas, asteroides, estrelas de nêutrons, buracos negros, pulsares e magnetares. Os oito tipos têm ilustrações próprias em uma grade de botões de tamanho uniforme. Configure massa, raio, cor e órbita ou posição/velocidade. Os novos tipos usam a mesma gravidade newtoniana; discos, halos e feixes são ilustrativos.
+**Adicionar corpo** oferece planetas, luas, cometas, asteroides, estrelas de nêutrons, buracos negros, pulsares e magnetares. Os oito tipos têm ilustrações próprias em uma grade de botões de tamanho uniforme. Configure massa, raio, cor e órbita ou posição/velocidade. Na cena orbital, a estrela de nêutrons tem uma superfície azul-branca com polos quentes. O pulsar exibe dois cones de emissão que varrem o espaço, e o magnetar mostra arcos de plasma junto aos polos. No buraco negro, a faixa próxima do disco de acreção cruza a silhueta escura, enquanto a luz da parte distante forma arcos por lente gravitacional. Esses efeitos são ilustrativos e os quatro corpos usam a mesma gravidade newtoniana.
+
+![Estrela de nêutrons, pulsar, magnetar e buraco negro na cena orbital](previews/corpos-compactos.png)
 
 A órbita começa com controles simples de **tamanho**, **formato**, **inclinação** e **posição inicial**, com uma prévia clicável e atalhos para órbitas parecidas com as da Terra, de Marte ou de um cometa. Para luas, o tamanho aparece em km do planeta. A prévia mostra o plano da órbita com escala ajustada; um desenho separado mostra a inclinação. **Ajustes avançados** reúne os elementos orbitais exatos e a alternativa de posição/velocidade, sincronizados com os controles simples. [Prévia do formulário](previews/criacao-orbita.png).
 
@@ -38,20 +42,36 @@ Em **Ação**, escolha um planeta para substituir. O novo corpo mantém a posiç
 
 O cenário inicial contém 469 corpos, incluindo 455 luas de catálogo e cinco cometas famosos. A busca procura em **todo o sistema estelar**, mesmo dentro da vista de um planeta, e aceita nomes sem acentos (por exemplo, `jupiter`). Os resultados identificam o planeta de cada lua; selecionar uma lua abre o sistema dela. A contagem informa os resultados e a lista orienta quando nenhum nome corresponde. Limpar a busca restaura a lista da vista atual; **Enquadrar todas** mostra também luas distantes. Remover um planeta remove suas luas. É possível remover o Sol; os corpos restantes mantêm suas velocidades e continuam sujeitos à gravidade mútua. A comparação de órbitas calcula o cenário de referência em um Web Worker local, com alternativa em JavaScript quando ele não está disponível.
 
-## Escolher onde o meteoro cai
+## Escolher onde um asteroide ou cometa cai
 
-1. Abra **Laboratório planetário → Lançar meteoro → Escolher no globo**.
+1. Selecione um planeta ou uma lua, use **Explorar de perto** e abra **Experimentos → Lançar meteoro ou cometa → Escolher no globo**.
 2. O tempo pausa para mirar. Arraste para ver o outro lado e clique na superfície. O espaço e os anéis não são alvos.
-3. Ajuste latitude/longitude diretamente se preferir. Norte/leste são positivos; sul/oeste, negativos. **Enquadrar ponto escolhido** traz a mira para a frente.
+3. Se preferir, digite a latitude e a longitude em graus. Norte e leste são positivos. Sul e oeste são negativos.
 4. Configure diâmetro, densidade e velocidade, e lance. A seleção termina e a física retoma a 0,1 dia/s para acompanhar o lançamento; ao fechar o laboratório, a velocidade anterior ao lançamento é restaurada. **Concluir seleção** sem lançar restaura a execução anterior, preservando uma pausa manual.
 
 A rotação visual fica congelada para a mira, o rastro, a explosão e a cratera permanecerem visíveis. Isso não paralisa a trajetória nem altera o período de rotação usado pelo cálculo físico do alvo. O lançamento compensa a rotação prevista até a chegada usando uma estimativa gravitacional do tempo de voo. Luas preservam o período usado pelo globo ao sair do catálogo para a física dinâmica, inclusive depois de salvar/carregar. O lançamento contra uma lua começa perto dela, usando 20% do raio de Hill como referência e uma distância mínima de 1,5 vez o raio de contato; partir sempre a 200.000 km deixava o projétil à mercê do planeta. Perturbações podem desviar o contato. Nos testes incluídos, cinco alvos na Terra, Marte, Júpiter e Urano tiveram erro inferior a 0,1° com projéteis de 10 km a 20 km/s. Outros seis casos — Io, Europa, Titan, Triton, Phobos e Lua — tiveram erro máximo de 0,000477° com projéteis de 1 km (0,1 km em Phobos) a 20 km/s. Esses resultados não garantem a mesma precisão em qualquer cenário.
 
 O registro do experimento guarda as coordenadas planejadas e os indicadores de antes e imediatamente depois do impacto. O evento e a cratera usam o ponto de contato real. A trajetória de um meteoro em voo acompanha o JSON salvo.
 
-A câmera de impacto em close, ativada por padrão, acompanha a aproximação em câmera lenta, o contato, a escavação, a subida da pluma e a queda do material. Ela se afasta conforme a pluma cresce; **Voltar ao globo** desliga o close. A rotação visual permanece congelada. O enquadramento não altera a órbita nem o dano do impacto.
+Em terrenos sólidos, quando o diâmetro estimado da cratera atinge 20% do raio do alvo, o simulador mostra uma bacia de tamanho ilustrativo, limitada a 90% desse raio. Se houver ejeção de massa, a quantidade ejetada determina o tamanho da bacia.
 
-Com **Câmera de impacto em close** marcada, cada novo meteoro rearma o enquadramento para sua própria colisão. Arrastar, reenquadrar ou usar **Voltar ao globo** interrompe somente o close atual. Desmarcar a caixa desativa os próximos closes até marcá-la novamente. Lançamentos sucessivos continuam acrescentando crateras nos terrenos sólidos compatíveis; as crateras anteriores são preservadas. Os testes cobrem seis lançamentos seguidos em Marte e seis na Lua, além dos pixels de três crateras sucessivas em Marte.
+## Acompanhar o pós-impacto
+
+Mantenha o planeta em vista de perto. Depois do choque, o painel **Pós-impacto** mostra o que está mudando e permite escolher entre os oito contatos mais recentes. **Ampliar local** abre o Observatório sobre o ponto real do encontro. A câmera orbital continua livre. No Observatório, use **Reenquadrar local** depois de girar o globo.
+
+**+1 h**, **+1 dia**, **+30 d** e **+1 ano** avançam todo o sistema. A pausa manual é preservada. Em mundos muito quentes, um passo adicional avança metade da escala de resfriamento. **Desfazer avanço** recupera o cenário anterior. **Comparar com o contato** mostra as medidas de antes, do instante da colisão e do momento atual, incluindo temperatura, água, danos e população quando aplicáveis. A animação inicial usa segundos de apresentação. A evolução das marcas usa o calendário da simulação.
+
+| Experimento | O que observar |
+| --- | --- |
+| Asteroide metálico de 10 km na Lua | Canais de material fundido perdem brilho e deixam um leito mineral, bordas e marcas secundárias. |
+| Cometa de 18 km em Marte | A água do núcleo entra uma vez no inventário. Parte forma vapor temporário e pode se depositar como gelo. |
+| Meteoro de 18 km na Terra, latitude 0°, longitude −140° | A água cobre a cavidade e as ondas se expandem. Compare a primeira hora com o dia seguinte. O cálculo usa profundidade média e termina no antípoda, sem prever inundação costeira. |
+| Cometa de 14 km em Júpiter | A mancha se alonga nas correntes e se dispersa ao longo dos meses, sem abrir uma cratera sólida. |
+| **Gênese · colisões de mundos**, Lua contra Terra a 12 km/s e 25° | Use [Lançar em modo cinema](previews/genese.html) para acompanhar a pluma, a chuva de magma e a formação de uma lua. Avance o calendário para acompanhar a solidificação da crosta e o eventual retorno de água líquida. Em encontros rasantes com dois sobreviventes, cada mundo recebe metade da energia dissipada e guarda sua própria marca. |
+
+Os cinco cometas iniciais usam uma massa estimada a partir do raio e da densidade de 600 kg/m³. O modelo padrão do núcleo usa 70% de gelo, 25% de rocha e 5% de metal. A composição dos projéteis experimentais é ajustável. Os efeitos e as escalas são aproximações educativas do jogo. Planetas, luas e anéis continuam iluminados por inteiro.
+
+[Prévia das fases do pós-impacto](previews/pos-impacto.svg). Para reproduzir as verificações, execute `node tests/impact-aftermath.cjs` e `ORBITA_AFTERMATH_ONLY=1 bash tests/gpu-render.sh /tmp/orbita-pos`. A prévia é gerada com `node tools/preview-aftermath.cjs /tmp/orbita-pos`.
 
 A pluma é um volume procedural calculado no WebGL por amostras ao longo dos raios de visão, com iluminação, absorção e ocultação pelo planeta. Fragmentos seguem arcos balísticos em coordenadas 3D, retornam ao solo e ficam escondidos quando passam atrás da esfera. Solo rochoso recebe poeira, material ejetado e cratera com borda e contraste de relevo; oceanos recebem vapor e ondas, sem uma mancha de lava permanente sobre a água; gigantes recebem plumas atmosféricas. Em mundos sem atmosfera ou com pressão seca inferior a 0,02 bar, o efeito usa ejeção e expansão de vapor mais dispersas, sem a mesma nuvem convectiva. A distinção oceano/continente na Terra usa a mesma imagem geográfica do globo. A onda de choque transporta a camada de nuvens sobre a esfera, comprime a frente e abre uma clareira temporária em sua passagem; não desloca o terreno. O efeito é amortecido antes de terminar e não é aplicado em mundos sem atmosfera. A deformação das nuvens é visual, sem alterar o balanço climático. Os visuais são estilizados, não uma simulação hidrodinâmica.
 
@@ -95,13 +115,35 @@ A renderização ajusta automaticamente a resolução das vistas de superfície 
 
 ## Estrelas e oceanos
 
-O Sol e as outras estrelas têm granulação animada, manchas de atividade, coroa com filamentos e arcos de plasma. As cores acompanham a estrela selecionada. A animação é ilustrativa, segue o relógio visual e para com a preferência de movimento reduzido; não muda a física. O detalhe fino diminui ao afastar para evitar cintilação. A coroa desaparece suavemente antes do limite da imagem.
+No **Observatório cinematográfico**, compare as manchas e os arcos de [Proxima Centauri](previews/observatorio-proxima.webp), as grandes células de convecção de [Kochab](previews/observatorio-kochab.webp) e a coroa azulada de [HD 97048](previews/observatorio-hd97048.webp). Raio e luminosidade orientam a aparência ilustrativa. Quando falta uma classe espectral reconhecida, o mapa e o sistema usam uma cor estimada sem alterar a classificação do catálogo.
+
+Em [GJ 1214 b](previews/observatorio-gas.webp), as correntes se curvam ao redor das tempestades. Em [Proxima Centauri d](previews/observatorio-rock.webp), os veios e as bacias acompanham a rotação da crosta. A distribuição desses detalhes varia de um exoplaneta para outro e se mantém ao reabrir o cenário. Planetas, luas e anéis continuam inteiramente iluminados, sem sombras.
+
+Os cometas e asteroides têm formas irregulares ilustrativas. Gire o [67P](previews/observatorio-67p.webp) para ver a união dos dois lobos. O brilho da nuvem de gás e poeira varia com a distância à estrela. As silhuetas não alteram os raios usados nas colisões.
+
+Para acompanhar a atividade do [Sol](previews/observatorio-sol.webp), selecione a estrela e abra **Observatório cinematográfico**. Em 1×, a coroa cabe acima dos controles, inclusive [em tela estreita](previews/observatorio-sol-mobile.png). Aproxime para ver os grânulos e as manchas agrupadas. Ao girar a câmera, os filamentos e os arcos de plasma acompanham a estrela. O halo segue a cor de cada estrela do catálogo.
+
+A animação é ilustrativa, usa o relógio visual e respeita a preferência de movimento reduzido. Ao afastar, os detalhes menores que um pixel dão lugar a células maiores. A coroa se dissipa antes do limite da imagem.
 
 Na Terra, tons turquesa destacam águas rasas junto às costas e uma textura suave dá detalhe aos oceanos no close. As costas seguem a máscara geográfica existente; as profundidades são ilustrativas. O acabamento não substitui as cores de inundação, gelo, vapor ou poeira de impactos. Planetas, luas e anéis continuam totalmente iluminados, sem sombras.
 
 [Prévia das estrelas e da Terra](docs/estrelas-ativas.svg), capturada pelo renderizador WebGL.
 
 ## Acabamento gráfico
+
+[Compare o Sol, Netuno, Urano, Vênus e Titã antes e depois](previews/observatorio-antes-depois.svg). As imagens mostram o enquadramento inicial de cada versão no observatório, em 1× e com o relógio pausado.
+
+![Vista da Via Láctea na abertura do simulador](previews/via-lactea.webp)
+
+Para ver a [Via Láctea de perfil](previews/via-lactea-perfil.webp), escolha **Contemplar** e arraste a cena para cima até alinhar os braços. Uma faixa irregular de poeira atravessa o núcleo dourado. Ao [continuar o giro da câmera (vídeo de 8 s)](previews/via-lactea-giro.mp4), os filamentos azuis e os aglomerados rosados reaparecem do outro lado do disco. O brilho das estrelas ilustrativas se ajusta ao ângulo e ao zoom para que a faixa continue visível.
+
+Na [cena orbital](previews/orbitas.webp), o rastro fica mais intenso perto da posição atual. As elipses de referência continuam pontilhadas. A cauda azul dos cometas aponta para longe da estrela e a de poeira se curva com a velocidade projetada. São efeitos visuais. Os nomes dão prioridade à seleção e evitam cobrir os discos.
+
+O observatório reserva espaço para os controles ao reenquadrar em 1×. Veja a [Terra com as nuvens e costas](previews/observatorio-terra.webp), as [faixas de Júpiter](previews/observatorio-jupiter.webp) e [Saturno com os anéis completos](previews/observatorio-saturno.webp). Há veios de gelo e depósitos minerais, filamentos nas atmosferas e um jato hexagonal no polo norte de Saturno. A iluminação permanece integral, inclusive no laboratório e nas comparações.
+
+Em [Netuno](previews/observatorio-netuno.webp), nuvens claras contornam a tempestade oval e se dividem em dois filamentos. O vento continua circulando, com um limite para a deformação entre latitudes que preserva as nuvens durante sessões longas. [Urano](previews/observatorio-urano.webp) abre inclinado para mostrar a faixa de nuvens em torno do polo e a separação entre os anéis finos.
+
+As frentes de nuvens de [Vênus](previews/observatorio-venus.webp) se ramificam e se curvam perto dos polos. Em [Titã](previews/observatorio-titan.webp), uma camada azulada acompanha a borda da névoa âmbar. Retirar a atmosfera no laboratório também remove esses efeitos. Planetas, luas e anéis permanecem iluminados por inteiro, sem sombras.
 
 Marte abre no laboratório com a câmera voltada para um vale ilustrativo inspirado em Valles Marineris. Os canais se ramificam entre bordas ocres e depósitos de poeira. [Marte antes e depois, em três escalas](docs/marte-antes-depois.png).
 
@@ -120,7 +162,7 @@ node build_offline.cjs
 node tests/run.cjs
 ```
 
-O primeiro comando embute os arquivos de `static/` em **Abrir Orbita.html**. O segundo reconstrói e executa as suítes JavaScript, incluindo colisões, mira, rotação visual, jogo, persistência, comparação e interface com DOM/WebGL simulados. A interface também pode ser aberta por `static/index.html`; o motor continua local mesmo se esses arquivos forem hospedados por HTTP.
+O primeiro comando embute os arquivos de `static/` em **Abrir Galaxy Simulator.html**. O segundo reconstrói e executa as suítes JavaScript, incluindo colisões, mira, rotação visual, jogo, persistência, comparação e interface com DOM/WebGL simulados. A interface também pode ser aberta por `static/index.html`; o motor continua local mesmo se esses arquivos forem hospedados por HTTP.
 
 - `static/local-engine.js`: integração, criação/remoção e cenários.
 - `static/lab.js`: ambiente, alvos de meteoro e regras de civilizações.
@@ -144,7 +186,7 @@ A Terra tem transições suaves de biomas e nuvens mais esparsas, com bordas sua
 
 Titan começa em novos cenários com aproximadamente 94 K e 1,5 bar, conforme a [ficha ESA/Cassini–Huygens](https://www.esa.int/Science_Exploration/Space_Science/Cassini-Huygens/Facts_about_Titan/%28language%29/eng-GB). Albedo e retenção térmica são parâmetros educativos aproximados. Lagos de metano, química do nitrogênio e água subterrânea não são simulados. Reduzir a atmosfera de Titan ou Vênus no laboratório também reduz seu véu visual. Cenários salvos conservam o ambiente que já tinham.
 
-Há uma [prévia e registro da revisão visual](docs/revisao-visual.md). Para verificar compilação GLSL, textura e pixels reais em Linux com EGL/GLES e Python 3 do sistema, execute opcionalmente `bash tests/gpu-render.sh /tmp/orbita-renders`. Esse teste usa apenas módulos padrão de Node/Python e bibliotecas gráficas do sistema; não faz parte do programa nem é requisito para abrir o jogo. Os testes normais continuam sendo `node tests/run.cjs`.
+Há uma [prévia e registro da revisão visual](docs/revisao-visual.md). Para verificar compilação GLSL, textura e pixels reais em Linux com EGL/GLES e Python 3 do sistema, execute opcionalmente `ORBITA_GPU_CATALOG_SIZE=40 ORBITA_GPU_SIZE=512 bash tests/gpu-render.sh /tmp/orbita-renders`. Esse teste usa apenas módulos padrão de Node/Python e bibliotecas gráficas do sistema; não faz parte do programa nem é requisito para abrir o jogo. Os testes normais continuam sendo `node tests/run.cjs`.
 
 O balanceamento distingue recuperação microbiana, ecossistemas complexos e infraestrutura. Vapor reforça o efeito estufa em mundos com água acima de 310 K; o equilíbrio é recalculado durante a evolução. Cobertura oceânica acima de 90% reduz gradualmente os recursos da população (até 65% da parcela natural num mundo totalmente oceânico), preservando a possibilidade de vida marinha. Habitats continuam fornecendo suporte artificial. Os indicadores da aba Vida mostram a medida atual, a nota (favorável, limitante ou crítica), o motivo e a meta para atingir 100% naquele fator do jogo.
 
@@ -152,7 +194,7 @@ O balanceamento distingue recuperação microbiana, ecossistemas complexos e inf
 
 Luzes noturnas procedurais acompanham população, tecnologia e infraestrutura. Elas apagam com destruição e voltam com a reconstrução; áreas próximas de crateras recebem apagões ligados aos danos remanescentes. As luzes não são um mapa real de cidades. Em gigantes, elas dependem de habitats. A vegetação perde verde com a degradação da biosfera e reaparece conforme ecossistemas, água líquida e temperatura permitem. Continentes e posições das luzes permanecem fixos no corpo.
 
-Impactos em mundos rochosos com atmosfera injetam poeira: `injeção = (1 − exp(−E/(área × 10⁹ J/m²))) × (1 − exp(−pressão seca/0,05 bar))`. Eventos sucessivos acumulam poeira até o limite de 100%. A carga assenta exponencialmente com tempo típico de 40 dias térmicos (cerca de 0,11 ano do calendário) e reduz o equilíbrio térmico em até 18%. O aquecimento inicial do impacto continua presente: a temperatura responde gradualmente ao equilíbrio reduzido. Aparência e clima usam a mesma carga persistida. Na animação, a poeira e o vapor acrescentados pelo meteoro começam a aparecer no ponto de contato e se espalham gradualmente pelo globo, inclusive pelo halo na borda. Vácuo não retém essa poeira; impactos em gigantes mantêm o modelo atmosférico próprio. Estes tempos e coeficientes são regras fictícias de balanceamento.
+A quantidade de poeira lançada na atmosfera depende da energia por área, da pressão, da inclinação e do material dos dois corpos. Água, gelo e contatos oblíquos reduzem a fração mineral suspensa. Colisões sucessivas podem acumular até 100% da carga. A poeira decai exponencialmente em uma escala de 1 a 20 anos, conforme o estresse ecológico, e reduz a temperatura de equilíbrio em até 18%. O modelo integra esse resfriamento mesmo em saltos de tempo. O vapor excedente é parte da água já contabilizada e pode condensar conforme o clima local.
 
 A sobrevivência humana depende de oxigênio adequado ou de habitats, mesmo quando há condições para microrganismos.
 
@@ -177,7 +219,7 @@ As estrelas famosas não são espalhadas artificialmente pela Via Láctea: ficam
 
 A estrutura ampla usa **6.500 objetos ilustrativos**, com IDs estáveis e posições 3D separadas dos objetos catalogados. Eles podem ser selecionados e são identificados como ilustrativos. Nenhum recebe dados inventados apresentados como observações. Essa camada desaparece gradualmente em enquadramentos locais. O modelo é uma base de objetos navegáveis para futuras intervenções; criação, remoção e gravidade mútua entre estrelas ainda não foram introduzidas.
 
-**Pausar**, **Velocidade** e saltos de 100, 1.000 e 10.000 anos continuam no calendário compartilhado. A animação é ilustrativamente acelerada (uma volta do Sol a cada 900 dias de jogo); o catálogo acompanha uma rotação comum que preserva suas distâncias relativas, sem afirmar previsão de movimentos reais. A estrutura usa rotação diferencial. Não são efemérides de toda a galáxia. O Sistema Solar e os planetas continuam evoluindo no motor existente. A cena galáctica usa WebGL para as estrelas estruturais e Canvas 2D para os demais elementos.
+**Pausar**, **Velocidade** e saltos de 100, 1.000 e 10.000 anos continuam no calendário compartilhado. A animação é ilustrativamente acelerada (uma volta do Sol a cada 900 dias de jogo). O catálogo acompanha uma rotação comum que preserva suas distâncias relativas, sem afirmar previsão de movimentos reais. A estrutura usa rotação diferencial. Não são efemérides de toda a galáxia. O Sistema Solar e os planetas continuam evoluindo no motor existente. A cena galáctica usa WebGL para o disco e as estrelas estruturais e Canvas 2D para os demais elementos.
 
 
 ### Catálogo expandido em 16/11/2026
@@ -247,7 +289,9 @@ A compensação de rotação da câmera atua somente na vizinhança estelar (dis
 
 A fase da animação galáctica também é preservada ao trocar de sistema: carregar o calendário local de outro destino não faz a galáxia saltar para trás. O avanço do sistema ativo continua movendo a animação. Salvar/abrir conserva essa fase junto aos sistemas visitados. Testes cobrem os dois lados do disco, transição de zoom, continuidade da câmera, treze destinos com calendários distintos e persistência. As superfícies dos planetas continuam integralmente iluminadas, sem sombras.
 
-A [prévia da galáxia inicial](previews/galaxia-inicial.svg) mostra a entrada sem nomes sobrepostos nem órbitas de referência. Os braços têm luz difusa azul-violeta, estrelas mais delicadas e um núcleo quente. O brilho dos braços reutiliza uma pequena textura em memória, evitando recriar centenas de gradientes a cada quadro. As 6.500 estrelas ilustrativas usam uma camada WebGL própria, com uma única chamada de desenho e sem copiar a imagem inteira de volta para o Canvas. A camada desaparece ao entrar no Sistema Solar. Se o contexto for perdido, o jogo exibe um aviso até a recuperação dos recursos gráficos. Frequências orbitais e parâmetros fixos são reutilizados, e a projeção calcula a orientação da câmera uma vez por quadro. O brilho usa menos amostras sobrepostas, preservando o disco luminoso. Os painéis galácticos usam fundo próprio sem refazer o desfoque do campo estelar, e o marcador do Sol se move por transformação visual. Nenhum objeto ou órbita foi removido. A regressão opcional `tests/galaxy-gpu.cjs` gera uma página para validar pixels reais, seleção, redimensionamento, DPR, aproximação e recuperação de contexto no navegador. O catálogo mantém todos os destinos acessíveis; a opção **Nomes ao aproximar**, ligada por padrão, mostra automaticamente os rótulos e suas marcas clicáveis quando a câmera fica a menos de 12.000 pc. A visão ampla permanece sem nomes, e desligar a opção também os oculta no zoom. A [prévia do mapa aproximado](previews/galaxia-mapa.svg) mostra os destinos identificados. Os testes verificam a abertura limpa, os nomes no zoom, o centro estável após afastar do Sol e a volta dos sistemas. Planetas, luas e anéis continuam inteiramente iluminados, sem sombras.
+Na [vista inicial](previews/via-lactea.webp), o disco de luz, gás e poeira acompanha a mesma onda espiral das estrelas. Uma passagem WebGL estima a emissão do disco, da barra central e do halo ao longo da linha de visão. Cada componente tem uma espessura própria. O cálculo fica restrito ao volume da galáxia e usa uma textura de ruído gerada localmente. Outra passagem desenha as 6.500 estrelas ilustrativas. A poeira é um efeito visual exclusivo do atlas. A camada se desativa ao entrar em um sistema planetário. Planetas, luas e anéis permanecem inteiramente iluminados, sem sombras.
+
+A opção **Nomes ao aproximar**, ligada por padrão, ativa os rótulos abaixo de 12.000 pc. A [vizinhança solar](previews/vizinhanca-solar.webp) prioriza destinos separados na tela. A busca mantém todos os destinos acessíveis. A regressão opcional `tests/galaxy-gpu.cjs` verifica os pixels do disco nos dois lados e de perfil, a seleção, a resolução, o zoom e a recuperação de contexto.
 
 A navegação não usa mais a pausa obrigatória da abertura de arquivos: viajar entre sistemas conserva a pausa do jogador e usa teto de 35 dias/s ao entrar na visão estelar. **Abrir** um JSON continua carregando o cenário pausado. Os testes de interface cobrem navegação com tempo rodando e pausado a 7,25 dias/s, retorno à galáxia, superfície, laboratório, fechamento rápido, cancelamento da mira e desfazer meteoros.
 
@@ -255,7 +299,7 @@ O teto inicial depende do nível da navegação: **sistema estelar = 35 dias/s; 
 
 ### Buraco negro no centro galáctico
 
-O núcleo usa uma silhueta circular estável, anel contínuo em tons de marfim e dourado e um disco de gás suave com uma faixa frontal discreta. Na visão ampla, o símbolo é menor para se integrar à luz do centro galáctico. O brilho varia sem deformar o contorno; a pausa e o movimento reduzido continuam respeitados. O desenho usa menos traçados que a versão segmentada anterior. Esses efeitos são locais ao buraco negro: planetas, luas e anéis permanecem sem sombras.
+O centro galáctico tem uma silhueta circular e um anel de luz marfim. Ao aproximar, aparecem filamentos de gás em movimento com velocidades diferentes. Os arcos mais distantes passam atrás da silhueta e os mais próximos cruzam sua borda inferior. A pausa e a opção de movimento reduzido mantêm o efeito parado.
 
 **Sagittarius A*** aparece no centro (0, 0, 0) da galáxia, com marcação selecionável e um anel luminoso. Use **◉ Centro**, clique no objeto ou procure **Sagittarius A***, **Sagitário**, **Sgr A***, **buraco negro** ou **horizonte** no catálogo. O botão **Aproximar horizonte de eventos** enquadra a representação em detalhe. A caixa **Mostrar guia do horizonte** liga/desliga a linha tracejada interna. **Visão geral** retorna ao atlas.
 
@@ -263,7 +307,7 @@ O horizonte em si não emite luz. A guia representa um limite teórico, distinto
 
 O disco, a animação e a escala ampliada são ilustrativos, sem traçado relativístico de raios ou alteração da dinâmica galáctica prescrita. O horizonte físico é pequeno demais para aparecer na escala do atlas; o símbolo permanece ampliado também na aproximação. O tempo pausado paralisa a animação e a preferência de movimento reduzido é respeitada. Os elementos do buraco negro são desenhados em Canvas 2D junto à cena WebGL, preservando os planetas, luas e anéis totalmente iluminados.
 
-[Prévia da aproximação](previews/sagittarius-a.svg) · [prévia do atlas com o buraco negro central](previews/galaxia-inicial.svg). Os testes cobrem posição central fixa, raio de Schwarzschild, enquadramento, seleção, guia, diferentes orientações, pausa, movimento reduzido e integração com o catálogo e o painel.
+[Prévia da aproximação](previews/centro-galactico.webp) · [prévia do atlas com o buraco negro central](previews/via-lactea.webp). Os testes cobrem posição central fixa, raio de Schwarzschild, enquadramento, seleção, guia, diferentes orientações, pausa, movimento reduzido e integração com o catálogo e o painel.
 
 ## Detalhes dos globos e nuvens
 
@@ -286,6 +330,10 @@ O laboratório usa um seletor discreto sobre a cena orbital com **Vida**, **Civi
 Em **Experimentos → Esferas de terraformação**, escolha o material e informe a espessura da camada global em metros ou a massa em kg. Os dois campos se atualizam juntos. Por exemplo, lance 1000 m de água e depois 250 m de oxigênio. Para gases, a espessura representa o volume a 20 °C e 1 bar dividido pela área do planeta. A prévia converte a carga em volume e camada global de água ou em aumento de pressão seca no planeta selecionado. Os atalhos preenchem a massa para 1 cm ou 1 m de água e para +0,01 ou +0,1 bar de gás. O lançamento representa uma entrega instantânea e suave. Água chega a 20 °C e se distribui entre líquido, gelo e vapor. Gases aumentam a pressão seca conforme a massa entregue, a gravidade e a área do mundo. O₂ enriquece a atmosfera em oxigênio e N₂ dilui a fração existente e conserva a pressão parcial de O₂ no instante da entrega. O resultado mostra a pressão seca antes e depois em bar. A porcentagem de adequação da pressão na aba Vida mede habitabilidade. Esferas mais massivas aparecem maiores em escala visual comprimida. O aquecimento adicional pelo CO₂ depende da pressão acumulada das entregas, com ganhos decrescentes. Dividir a mesma massa em várias esferas nas mesmas condições produz o mesmo equilíbrio. Cenários antigos conservam o aquecimento já registrado como referência para novas entregas. A curva é uma aproximação do jogo. A temperatura converge para o novo equilíbrio ao avançar o tempo.
 
 Em **Experimentos → Espelhos orbitais**, ajuste a luz estelar adicional e consulte a temperatura de destino antes de aplicar. Ao aplicar um ganho acima de 0%, painéis refletores aparecem em órbita do planeta. Ganhos maiores mostram mais painéis, e aplicar 0% os desliga. Os espelhos são uma intervenção fictícia persistente. A pressão seca permanece igual, mas o aquecimento gradual pode transformar água em vapor e alterar a pressão total. Use 0% para desligar.
+
+Em **Experimentos → ⛱️ Para-sol orbital**, escolha a porcentagem de luz bloqueada. Para experimentar em Vênus, aplique **99%**, avance o tempo e acompanhe **Pressão** e **CO₂ condensado**. A membrana dourada aparece ao lado do globo, com separação ilustrativa e iluminação integral. A pressão responde à temperatura: o modelo aproxima o equilíbrio de fases do CO₂ e conserva o gás depositado na superfície. A leitura em bar equivalentes indica a pressão que esse depósito exerceria se voltasse ao ar. Use **0%** para recolher o para-sol e observar o reaquecimento. O modelo considera o CO₂ original de Vênus e o entregue por esferas. Outros gases permanecem no ar; os tempos de resfriamento são ilustrativos.
+
+![Vênus com o para-sol orbital dourado implantado](previews/venus-para-sol.webp)
 
 Colisões entre corpos dinâmicos estão sempre ativas, inclusive ao carregar cenários antigos. Em **Experimentos → Gênese · colisões de mundos**, consulte o histórico de impactos. Desfazer restaura todo o cenário, inclusive calendário e outros corpos (até oito intervenções nesta sessão). A área **Vida** reúne os indicadores de população e habitabilidade e termina com o quadro **Gravidade**. Avançar anos continua evoluindo todo o sistema.
 
@@ -325,6 +373,11 @@ A frente de choque desloca as coordenadas das nuvens, concentra vapor na borda e
 [Sequência da onda nas nuvens e dispersão da pluma](previews/onda-nuvens.svg): quatro capturas com câmera e vento fixos para evidenciar o efeito do impacto. Para reproduzir as prévias e verificar cinco fases de cada material: `ORBITA_IMPACT_ONLY=1 bash tests/gpu-render.sh /tmp/orbita-impact-upgrade`, seguido de `node tools/preview-impacts.cjs /tmp/orbita-impact-upgrade`.
 
 ### Cometas e composição dos impactos
+
+[Entrada, impacto e formação lunar](previews/impactos-e-acrecao.png). As duas primeiras fileiras comparam um meteoro rochoso e um cometa com 70% de gelo no mesmo local, com a mesma energia. A névoa azulada do cometa aparece antes da entrada na atmosfera. No choque, o vapor de gelo ultrapassa a coluna de poeira. A fração de metal prolonga o brilho dos fragmentos de rocha fundida. Essas cores e durações são escolhas visuais.
+
+A última fileira acompanha um exemplo de acreção em três instantes. Os veios quentes percorrem os braços de poeira em direção ao núcleo. Conforme o material se incorpora, os braços se desfazem e a crosta esfria. A iluminação de planetas, luas e anéis permanece uniforme em todos os ângulos.
+
 No laboratório, escolha meteoro rochoso, metálico ou cometa gelado e personalize as frações em massa de água/gelo, rocha e metal (total 100%). Densidade independente permite representar porosidade. A composição persiste ao salvar durante o voo. Água é adicionada apenas no contato, com quantidade registrada no histórico, e sua fase depende das condições do mundo. Rocha e metal contribuem para a massa incorporada; não há química mineral. Meteoros pequenos conservam a fusão integral, sem escape de vapor; impactos grandes podem ejetar massa pelo modelo de detritos; gigantes não ganham oceano superficial. O aquecimento e os danos do impacto continuam ativos. Iluminação permanece sem sombras.
 
 ### Ecologia, catástrofes e energia civilizacional
@@ -394,7 +447,7 @@ A estrela está em **Centauro**, em **AR J2000 14h 07m 47,93s / declinação −
 
 Para exploração, o cenário adota **20 massas de Júpiter, 1,5 raio de Júpiter, semieixo de 8 UA e excentricidade 0,2**, com período calculado pela gravidade do modelo. Esses valores são escolhas ilustrativas, não uma solução orbital observada. A associação gravitacional com a estrela é parte dessa reconstrução. As notas de hipótese aparecem na seleção do sistema e nos dados do planeta.
 
-[Prévia de J1407b](previews/j1407b.svg): captura do shader real, sem sombras. Verificação gráfica: `ORBITA_J1407_ONLY=1 bash tests/gpu-render.sh /tmp/orbita-j1407`; inclui contagem de 30 faixas nos pixels e comparação com estrela invertida/ausente. Busca, posição no catálogo, exploração e salvamento são cobertos pelas suítes de galáxia, exoplanetas e interface.
+A [prévia de J1407b](previews/j1407b.svg) mostra duas vistas do jogo com os anéis inteiramente iluminados. Para contar as 30 faixas na imagem e verificar se a iluminação permanece igual ao deslocar ou remover a estrela, execute `ORBITA_J1407_ONLY=1 bash tests/gpu-render.sh /tmp/orbita-j1407`. Acrescente `ORBITA_GPU_SIZE=512` no início do comando para repetir a verificação em resolução intermediária. As suítes de galáxia, exoplanetas e interface cobrem busca, posição no catálogo, exploração e salvamento.
 
 
 ### Colisões gigantes · da Lua ao anel
@@ -408,6 +461,14 @@ A faixa de retorno percorre um arco balístico e devolve sua massa ao remanescen
 Após um impacto, o laboratório acompanha seis fases: espiral de ejeção, disco quente de vapor e rocha, achatamento com chuva de magma, acreção, nascimento da lua e resfriamento com afastamento. O disco transfere momento angular para a faixa externa. O material interno retorna ao planeta. Além do limite de Roche fluido, os pacotes se fundem em conjunções quando suas órbitas se tocam e a velocidade relativa fica abaixo da velocidade de escape do par. Na vista normal, cada fusão mostra os grãos se reunindo em torno dos dois aglomerados e um brilho breve na junção. O sobrevivente conserva seu desenho mineral e cresce pelo volume incorporado. Ao avançar 30 dias, os encontros registrados no intervalo aparecem em ordem. [Dois encontros do mesmo aglomerado no standalone](previews/acrecao-lua-terra.webp). A lua resultante nasce a cerca de 20 mil km do centro de um planeta do tamanho da Terra, a 2.200 K. O disco desaparece quando sua massa foi absorvida. O tempo simulado controla a cor da crosta e a expansão gradual da órbita. Use **Acompanhar evolução · +30 dias** para avançar o encontro e o laboratório para acompanhar o resfriamento por anos.
 
 **Como o ângulo muda o resultado.** No modelo, um encontro frontal lança uma fração maior da velocidade na direção radial. Material abaixo da velocidade de escape pode subir e cair de volta sem formar disco. Num encontro oblíquo, uma parcela maior pode conservar velocidade tangencial suficiente para circularizar acima da superfície. A relação entre ângulo e velocidade tangencial é uma aproximação do jogo. Simulações de impactos gigantes mostram que o momento angular e as condições iniciais influenciam a massa disponível em órbita. [Canup, 2014](https://pubmed.ncbi.nlm.nih.gov/25114302/).
+
+[Prévia da pluma e da fusão lunar](previews/impacto-e-fusao.png). A fileira superior mostra Marte atingindo a Terra a 12 km/s e 25°. A inferior amplia um exemplo de encontro entre dois aglomerados. O contato aquece a crosta, abre fissuras luminosas e dispersa gotas de rocha fundida. O brilho diminui à medida que os fragmentos se incorporam. A sequência é uma representação visual dos contatos registrados pelo simulador. As gotas não acrescentam massa ao sistema. Planetas, luas e anéis continuam iluminados por inteiro.
+
+No lançamento de Marte contra a Terra a 12 km/s e 25°, procure a placa alaranjada na ponta do braço aos **3 s**. Aos **6 s**, ela já contornou parte da Terra. A quina quebrada e o veio claro acompanham seu giro desde a saída do vapor. O rastro começa estreito junto à placa e se alarga em direção à corrente. Entre **6 e 9 s**, a faixa interna avança e abre um vão entre dois grupos. A pausa da apresentação congela as placas e a poeira, e o detalhe baixo conserva a peça principal. [Sequência sem rótulos nas duas câmeras](previews/pluma-braco.webp) · [Quadros de 1, 3, 6 e 9 s, com a segunda câmera girada 54°](previews/pluma-ejecao-orbital.webp).
+
+Na comparação animada, a coluna esquerda mostra a versão anterior e a direita mostra a atual. A linha de cima acompanha o lançamento a 25°. A de baixo mostra o controle frontal a 0° na câmera girada 54°. Os recortes ampliados mostram os mesmos pixels da cena aos 3 e 6 s em cada orientação, com a versão anterior em cima. [Comparação antes e depois](previews/nuvem-antes-depois.webp) · [Detalhe da placa](previews/nuvem-placa-detalhe.webp).
+
+No disco externo, a poeira rareia enquanto concentrações de rocha se aproximam ao longo da órbita. Esses pequenos aglomerados repartem o volume sólido de cada pacote simulado. Os encontros entre os pacotes determinam a massa da lua resultante.
 
 **Onde uma lua pode crescer.** No modelo de disco de Salmon e Canup, as marés desfazem agregados fluidos na região interna. O disco se espalha, entrega material além do limite de Roche e prolonga a alimentação da lua por até cerca de um século nos cenários estudados. O jogo estima a distância crítica ao centro por `2,44 × raio do planeta × (densidade média do planeta / densidade dos detritos)^(1/3)`. Para fragmentos de silicato de 3.300 kg/m³ em torno da Terra, isso dá cerca de 18.400 km. A faixa externa do jogo representa material já transportado além dessa distância. Seu crescimento exige encontros entre pacotes. [Salmon e Canup, 2012](https://doi.org/10.1088/0004-637X/760/1/83).
 
@@ -443,13 +504,31 @@ A transição de colisões grandes combina a compressão e recomposição do glo
 
 ### Gênese · colisões de mundos
 
+**Para ver a sequência completa**, abra a Terra no cenário inicial e escolha **Explorar de perto → Experimentos → Gênese · colisões de mundos**. Selecione **Lua**, velocidade inicial de **12 km/s**, ângulo de **25°** e **Lançar em modo cinema**. A atração gravitacional muda a velocidade até o contato. [Veja as capturas do jogo, da aproximação à lua recém-formada](previews/genese.html).
+
+1. Acompanhe a deformação, a frente de choque e a pluma. A tela mostra quanto material retorna, entra em órbita ou escapa.
+2. Cerca de 14 segundos após o contato, escolha **Assistir à formação das luas**. Esse comando avança **todo o cenário**, inclusive calendário, órbitas, clima e civilizações. A apresentação desacelera o movimento orbital para mostrar a chuva de magma, a condensação e cada encontro gravado pelo motor.
+3. A câmera termina na órbita calculada e o relógio pausa. Use **Retomar** para voltar ao laboratório com o tempo em movimento. **Esc** sai da sequência a qualquer momento. **Desfazer** no laboratório restaura o cenário anterior ao lançamento.
+
+Arraste para girar a câmera e use a roda para mudar a distância. O botão de câmera alterna entre o controle livre e o automático. É possível pausar durante a fusão dos aglomerados. Com movimento reduzido, a câmera permanece aberta e a simulação dispensa os closes animados.
+
+Neste exemplo, sete fusões deixam uma lua de aproximadamente **620 km de raio** após cerca de **58 dias** simulados. Experimente **Marte** nas mesmas condições para observar a queda dos aglomerados. Um choque frontal pode deixar apenas material em retorno ou em fuga. Um contato rasante pode preservar os dois mundos.
+
+![A pluma curva e a frente de aquecimento na colisão da Lua com a Terra](previews/genese-pluma.png)
+
+#### Aproximação e vista normal
+
 Em **Maré na aproximação**, ajuste a rigidez relativa, o alongamento máximo e a distância de início. Por padrão, a maré começa quando os centros chegam a três raios do maior mundo. Cada corpo responde à diferença entre a atração no lado próximo e no lado distante, dividida pela sua própria gravidade superficial. A figura sólida alonga-se ao longo da linha dos centros e conserva o volume. A atmosfera e os oceanos formam um bojo voltado para o companheiro.
 
 Durante a aproximação, a deformação abre fissuras. A intensidade da maré e os segundos simulados de exposição determinam quanto da rocha exposta ganha brilho de lava. Assim, dois encontros à mesma distância podem mostrar superfícies diferentes. Na passagem rápida aparecem poucas marcas. Na prolongada, mais trechos das fissuras se iluminam e surgem campos de lava. O brilho acompanha a rotação do terreno. A iluminação do globo continua integral, sem sombras. [Comparação de duas aproximações da Lua e da Terra](previews/mare-lua.png)
 
 O aquecimento de maré é um efeito visual ilustrativo. Pausar congela sua progressão e salvar conserva a exposição do encontro. A temperatura média do laboratório e a transferência de massa seguem o modelo de contato. Dentro do limite de Roche estimado, grãos podem começar a se desprender visualmente do corpo de menor massa.
 
-Em **Explorar de perto → Experimentos → Gênese · colisões de mundos**, escolha o corpo e use **Lançar contra o planeta**. O projétil, o impacto, os detritos e as luas aparecem na vista normal, com o laboratório e os controles usuais disponíveis. Use **Acompanhar evolução · +30 dias** para avançar a formação de luas sem abrir outra tela. O passo avança todo o sistema, inclusive calendário, clima e civilizações.
+Em **Explorar de perto → Experimentos → Gênese · colisões de mundos**, escolha o corpo e use **Lançar na vista normal**. O projétil, o impacto, os detritos e as luas aparecem na vista normal, com o laboratório e os controles usuais disponíveis. Use **Acompanhar evolução · +30 dias** para avançar a formação de luas sem abrir outra tela. O passo avança todo o sistema, inclusive calendário, clima e civilizações.
+
+No avanço de 30 dias, a vista normal usa as últimas posições dos fragmentos para mostrar a passagem da pluma ao disco. A poeira se dilui quando a corrente se alarga. Os núcleos capturam os grãos em espirais de tamanhos diferentes. Os encontros registrados pelo motor aparecem em sequência. As rochas se comprimem no contato, a junção aquece e parte do material sai em leques. O calendário mostra o resultado do avanço enquanto essa animação é reproduzida. A animação não altera a massa nem as órbitas salvas. Com movimento reduzido, a vista passa diretamente ao resultado.
+
+[Prévia do disco e da primeira fusão](previews/disco-fusao-lunar.mp4) · Lua contra a Terra a 12 km/s e 25°. A captura em Canvas 2D isola os detritos e amplia o primeiro encontro. No jogo, o controle da câmera continua com o jogador. Para verificar a continuidade do avanço, o instante do contato e a conservação de volume durante a fusão, execute `node tests/debris-visuals.cjs`.
 
 Durante a fusão, ainda é possível reconhecer a superfície do mundo lançado. Ela se achata na direção do choque e, nos encontros oblíquos, desliza ao longo do alvo. Uma faixa incandescente acompanha a junção das superfícies enquanto o vapor se expande. O próprio globo oculta o material que mergulha nele. Essa transição dura alguns segundos de apresentação e preserva a iluminação integral dos mundos. [Comparar os mesmos instantes de Marte contra a Terra, antes e depois](previews/colisao-marte-terra.png).
 
@@ -457,19 +536,27 @@ No primeiro contato, um mundo terraformado mostra o mar, o gelo e a vegetação 
 
 Quando o choque ejeta material sólido, alguns blocos atravessam as aberturas entre as dobras da pluma. A crosta mineral e os veios incandescentes permitem seguir o giro de cada bloco até que o vapor mais denso volte a encobri-lo. Entre dois gigantes gasosos, a pluma conserva a aparência atmosférica. [Blocos e vapor perto de 2,50 s de apresentação](previews/pluma-filamentos.webp).
 
-Nas colisões entre mundos, a base do vapor permanece junto ao contato. No choque frontal, a pluma se abre em leque. Quando um impacto oblíquo lança material sólido, a emissão contínua de poeira desenha um braço. A ponta avança enquanto a base ainda recebe material. A parte ligada ao planeta se curva, a poeira em fuga se afasta e aparecem intervalos entre os fragmentos à medida que o vapor se dispersa. O braço segue as trajetórias dos detritos daquele encontro. [Marte contra a Terra a 12 km/s e 25°, do contato à dispersão](previews/pluma-braco.webp) · [Lançamento frontal](previews/pluma-frontal.webp).
+Nas colisões entre mundos, a base do vapor permanece junto ao contato. No choque frontal, a pluma se abre em leque. Quando um impacto oblíquo lança material sólido, a emissão contínua de poeira desenha um braço. A ponta avança enquanto a base ainda recebe material. A parte ligada ao planeta se curva, a poeira em fuga se afasta e aparecem intervalos entre os fragmentos à medida que o vapor se dispersa. O braço segue as trajetórias dos detritos daquele encontro. [Marte contra a Terra a 12 km/s e 25°, do contato à dispersão](previews/pluma-braco.webp) · [Lançamento frontal nas mesmas câmeras, aos 1, 3, 6 e 9 s](previews/pluma-frontal.webp).
 
 A agregação é uma aproximação de jogo com conservação de massa, não uma simulação hidrodinâmica. Salvar e reabrir conserva o resultado físico, os detritos e seus prazos. Planetas, luas e anéis permanecem inteiramente iluminados, **sem sombras**.
 
-As [prévias de Gênese](previews/genese.html) registram a antiga apresentação cinematográfica e não representam mais o fluxo atual. Verificações: `node tests/collisions.cjs`, `node tests/genesis.cjs`, `node tests/standalone.cjs` e `node tests/run.cjs`.
+#### Da pluma à órbita
 
-#### Arquivo técnico da antiga apresentação de Gênese
+O clarão nasce na junção das superfícies. A frente de choque se propaga sobre o globo enquanto o vapor emissivo se expande, com filamentos mais quentes na base e turbulência na borda. A direção tangencial do encontro curva a ejeção. O renderizador adapta a quantidade de amostras à qualidade gráfica. A estrela pode mudar de direção ou desaparecer e os mundos continuam inteiramente iluminados, sem sombras.
 
-Na antiga apresentação, a câmera sustentava o enquadramento do contato até o início da formação das luas. O corpo lançado se desintegrava em **placas irregulares com sua textura original**. No renderizador atual, o clarão se concentra no ponto de contato. O vapor planetário é um **volume 3D emissivo**: tem turbulência, expansão assimétrica e oclusão pelo planeta, com orçamento adaptativo de amostras. Ele é separado da pluma dos meteoros pequenos e não depende da direção nem da presença da estrela. A cortina antiga de polígonos contornados foi substituída pelo volume. O interior exposto usa manchas minerais e canais irregulares de material fundido, sem o padrão concêntrico anterior.
+O modelo distribui as velocidades de lançamento até 1,35 vez a velocidade relativa no impacto. A massa ejetada é limitada para que a energia cinética dessa distribuição consuma no máximo 82% da energia relativa disponível. É uma aproximação de jogo. A velocidade de escape e a componente lateral separam o material em retorno, órbita e fuga.
+
+Os pacotes ligados partem do contato com a velocidade de lançamento. A expansão separa o movimento radial, a rotação e a altura acima do plano. O vapor interno se mantém temporariamente acima da superfície por uma aproximação da pressão, perde sustentação e volta em chuva de magma. O raio de reentrada acompanha o crescimento do planeta. As gotas desenhadas representam a massa desses pacotes e não acrescentam massa extra.
+
+Os núcleos externos podem se unir quando as órbitas se aproximam e a velocidade relativa permite a captura. O motor verifica o limite de Roche após cada fusão e devolve o material instável ao planeta. A câmera acompanha os resultados desse cálculo. Os testes de trajetória, energia e chuva estão em `node tests/ejecta-flow.cjs`. Use `node tests/genesis.cjs` para verificar as duas sequências, a pausa e a persistência.
 
 Nos impactos com o reservatório profundo, uma frente parte do contato e transforma gradualmente a superfície em material fundido. Eventos antigos sem esse reservatório conservam a transição térmica de dez segundos. O dano, a massa e a temperatura física são aplicados no contato; essa transição visual não adia as consequências da simulação. Faixas translúcidas de poeira conectam os fragmentos, o material quente deixa rastros e os núcleos em fusão emitem um pulso curto com uma frente de poeira no plano orbital.
 
-**Câmera de cinema** aproxima as fusões maiores durante a evolução acelerada e retorna à visão do conjunto. Arrastar assume a **Câmera livre**; o botão permite retomar o movimento de cinema. Ao formar a última lua, a apresentação mantém quatro segundos de movimento orbital visual com o calendário físico parado e então pausa automaticamente. Pausar antes também interrompe essa conclusão. Todos os efeitos mantêm as superfícies integralmente iluminadas e sem sombras.
+Na **Câmera de cinema**, a borda da pluma se enrola enquanto o vapor sobe. Ao escolher **Assistir à formação das luas**, a câmera acompanha um núcleo de perto. Dois braços de poeira giram ao redor dele e os grãos espiralam para dentro. A rotação é uma representação visual da acreção. O motor continua responsável pela massa, pelas órbitas e pelos encontros.
+
+A câmera acompanha cada par até a fusão, mesmo quando um salto de tempo reúne vários encontros. O clarão e as gotas de rocha fundida partem do contato. Quando todo o material retorna ao planeta, a apresentação termina com **Sem lua em órbita**. Na formação de uma lua, a câmera passa quatro segundos enquadrando o planeta e o novo satélite com o calendário parado. Em seguida a simulação pausa automaticamente. Arrastar ativa a **Câmera livre**. É possível pausar durante as fusões. Planetas, luas e anéis permanecem integralmente iluminados, sem sombras.
+
+[Prévia do redemoinho e da fusão em dois closes](previews/redemoinho-fusao.mp4) · Marte contra a Terra a 12 km/s e 25°. A captura isola os detritos em Canvas 2D. Nesse exemplo os aglomerados retornam ao planeta. Para acompanhar a formação de uma lua até o fim, lance a Lua contra a Terra com a mesma velocidade e o mesmo ângulo.
 
 As prévias de [contato](previews/genese-contato.png), [ruptura](previews/genese-ruptura.png), [expansão](previews/genese-expansao.png) e [fusão](previews/genese-fusao.png) são capturas do renderizador real. A verificação de GPU separa a deformação transitória do vapor, mede o volume fora da superfície, compara estrela invertida/ausente e verifica sua dissipação completa.
 
@@ -477,7 +564,7 @@ As prévias de [contato](previews/genese-contato.png), [ruptura](previews/genese
 
 O planeta remanescente recupera sua **forma esférica** após uma breve deformação. A bacia de impacto tem estratos minerais, placas de basalto e canais de magma sobre a superfície contínua. O resfriamento deixa uma cicatriz mineral detalhada, sem recorte permanente. A ejeção usa um leque de vapor com filamentos e densidade irregular. Materiais, planetas, luas e anéis continuam inteiramente iluminados, **sem sombras**, independentemente da estrela.
 
-O disco combina faixas de poeira translúcida, grãos finos e rochas maiores esparsas. Espirais de material alimentam os núcleos; cada fusão solta uma nuvem irregular. A câmera aproxima os aglomerados para mostrar a acreção. A lua pronta conserva a textura, a rotação e o calor residual do último núcleo, sem trocar abruptamente de aparência. Na evolução acelerada, a rotação visual acompanha o ritmo de apresentação das órbitas; os períodos físicos são preservados. Colisões sucessivas conservam a identidade das luas de cada impacto, inclusive ao salvar e reabrir.
+O disco combina faixas de poeira translúcida, grãos finos e rochas maiores esparsas. Espirais de material alimentam os núcleos; cada fusão solta uma nuvem irregular. A câmera aproxima os aglomerados para mostrar a acreção. O plano final mostra o satélite do catálogo com a temperatura do laboratório e a posição da órbita salva. Na evolução acelerada, a rotação visual acompanha o ritmo de apresentação das órbitas; os períodos físicos são preservados. Colisões sucessivas conservam a identidade das luas de cada impacto, inclusive ao salvar e reabrir.
 
 As texturas de poeira são pequenas e reutilizadas; a quantidade de amostras se adapta à qualidade gráfica. Pausar congela a sequência, e movimento reduzido omite os rastros e pulsos transitórios. A formação continua sendo uma aproximação prescrita de jogo, com conservação de massa, não uma simulação hidrodinâmica.
 
@@ -498,10 +585,31 @@ A incandescência começa no contato e se espalha pela superfície em aproximada
 
 A câmera de Gênese mantém a escala do globo durante o contato e o aquecimento. Ela só abre o enquadramento quando se inicia **Assistir à formação das luas**. O resfriamento não altera massa ou raio; a fusão dos corpos e a ejeção continuam sendo as únicas mudanças de tamanho desse experimento.
 
-**Modelo educativo:** 10% da energia relativa do impacto aquece uma camada profunda equivalente a 3–70% da massa do remanescente, dimensionada pela energia. São usados calor específico de 1.200 J/(kg·K), calor latente de 400 kJ/kg e intervalo de fusão de 1.400–2.000 K. A entalpia relaxa para o equilíbrio em uma escala fixa estimada com a capacidade térmica e perdas de referência entre 280 e 30.000 W/m², conforme água e atmosfera no momento do choque. Não é uma solução radiativa nem hidrodinâmica: composição mineral, pressão interna, convecção, vaporização de silicatos e escape atmosférico não são resolvidos. Gigantes gasosos mantêm seu modelo atmosférico separado.
+O modelo educativo destina 10% da energia dissipada à camada aquecida. A profundidade cresce com o impacto, até o limite de 70% da massa do remanescente. O retorno de detritos aquece a superfície com uma parcela da energia de reentrada, limitada a 2% da energia do choque no conjunto, sem duplicar massa, água ou danos. São usados calor específico de 1.200 J/(kg·K), calor latente de 400 kJ/kg e intervalo de fusão de 1.400–2.000 K. A entalpia relaxa para o equilíbrio em uma escala fixa estimada com a capacidade térmica e perdas de referência entre 280 e 30.000 W/m², conforme água e atmosfera no momento do choque. O modelo simplifica a composição mineral, a pressão interna, a convecção, a vaporização de silicatos e o escape atmosférico. Gigantes gasosos mantêm seu modelo atmosférico separado.
 
-O magma esfria com o **tempo simulado**, não com os segundos da animação. Na configuração Lua → Terra a 12 km/s e 25°, o modelo produz cerca de 2.788 K e uma escala térmica de 128 mil anos: o planeta ainda está incandescente quando as luas se formam nas primeiras décadas. Os valores são escolhas aproximadas do jogo, não uma previsão dessa colisão. Salvar/abrir conserva o reservatório, a crosta refundida e o estado térmico; cenários antigos continuam compatíveis.
+O magma esfria com o **tempo simulado**. No exemplo Lua → Terra a 12 km/s e 25°, a temperatura chega a cerca de 2.788 K no choque e 2.877 K com o retorno de detritos nos primeiros dias. A escala térmica é de cerca de 128 mil anos. A incandescência persiste durante a formação das luas. O cenário salvo conserva o reservatório térmico, a crosta refundida e os retornos já ocorridos.
 
 A motivação física vem de estudos de [fusão por grandes impactos (Tonks e Melosh, 1993)](https://ntrs.nasa.gov/citations/19930049222) e de [resfriamento de oceanos de magma com atmosfera (Lebrun et al., 2013)](https://agupubs.onlinelibrary.wiley.com/doi/10.1002/jgre.20068). A quantidade fundida depende da energia, tamanho e condições do alvo; uma atmosfera de vapor pode prolongar o estado fundido por cerca de um milhão de anos nos cenários desse segundo estudo.
 
 [Prévia real: aquecimento, magma e nova crosta](previews/oceano-magma.svg). Verificação: `node tests/magma.cjs`, `node tests/run.cjs` e `ORBITA_MAGMA_ONLY=1 bash tests/gpu-render.sh /tmp/orbita-magma`.
+
+## Evolução gráfica dos planetas
+
+Execute `python3 tools/planet-evolution.py` na raiz do projeto. O campo `iterations` em `config.json` define a quantidade de rodadas, inicialmente três. O comando usa Node.js, Python 3 com Pillow, EGL/GLES, a fonte DejaVu Sans e uma CLI Codex autenticada.
+
+O ciclo captura uma baseline dos oito planetas solares, dos exoplanetas rochoso e gasoso, de J1407b e do planeta personalizado. Cada rodada abre três sessões independentes do Codex para a crítica por corpo, a edição do renderer e a comparação visual. O jogo mantém planetas e anéis inteiramente iluminados. A câmera, o tempo e os exemplares da galeria permanecem fixos nas comparações.
+
+Cada execução grava suas imagens, pareceres, cópias do renderer, resultados dos testes e relatório em um novo diretório de `previews/evolucao/`. O orquestrador reconstrói o HTML offline, executa os testes de renderização e das vistas do jogo e preserva a versão escolhida pelo crítico. Uma aprovação visual permite que a próxima rodada refine essa versão até atingir a contagem configurada.
+
+[Baseline e comparação das três rodadas](previews/evolucao/ciclo-3/relatorio.md)
+
+Se uma candidata falhar durante a compilação ou nos testes, a última versão validada volta ao jogo. A cópia da candidata fica na pasta da rodada para diagnóstico. Depois de corrigi-la, `python3 tools/planet-evolution.py --retry-candidate --output CAMINHO_DA_EXECUCAO` retoma a validação dessa rodada.
+
+
+### Atlas de nuvens terrestres
+
+A Terra usa um atlas RGB esférico de 2048 × 1024: bancos baixos com clareiras, frentes finitas com núcleos de convecção e cirros translúcidos. O gerador offline determinístico é `node tools/bake-earth-clouds.cjs`; depois execute `node build_offline.cjs`. O mapa geográfico e a máscara de água continuam independentes das nuvens. A cobertura atenua costa e reflexos por profundidade óptica, sem sombras solares. O relógio meteorológico movimenta as máscaras sem mover continentes; comparações mantêm o tempo meteorológico fixo. A paralaxe de 2, 7 e 11 km aparece gradualmente no zoom próximo em qualidade alta.
+
+Quando o WebGL está indisponível, o renderizador da Terra também consegue projetar o globo em Canvas 2D. Ele reutiliza o mesmo atlas, filtra as texturas na emenda de longitude e suaviza o contorno do planeta em um buffer de até 384 pixels. A superfície segue iluminada por inteiro. Essa alternativa é limitada à Terra e a alguns efeitos, sem reproduzir todos os materiais e impactos do shader. A meta de aumento máximo de 10% no p95 ainda exige medição em dispositivo gráfico real.
+
+Verificação adicional: `node tests/earth-clouds.cjs` cobre canais independentes, atlas preto, convecção densa e atmosfera zero no Canvas. [Prévia renderizada da Terra](previews/observatorio-terra.webp) · [Atlas de nuvens](static/assets/earth-clouds.png).

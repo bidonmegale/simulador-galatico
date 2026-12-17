@@ -1749,6 +1749,18 @@ dialog{border-radius:10px;background:#0a121b;border-color:#b5c6ce35;box-shadow:0
 @media(max-width:1000px){.inspector{width:215px;right:14px}.sidebar{width:228px;left:14px}.scene-title{left:268px}.scene-title p{font-size:17px}.galaxy-heading{left:285px}.cinema-facts{max-width:200px}}
 @media(max-width:760px){header{height:72px;padding:13px 16px}.brand{font-size:16px;letter-spacing:3px}.brand-icon{font-size:28px}.brand small{font-size:6px;letter-spacing:1px}.header-right{gap:6px}#focus-interface{font-size:10px;padding:8px}.sidebar{top:85px;width:170px;left:10px;padding:14px 10px;max-height:calc(100dvh - 230px)}.panel-title h1{font-size:17px}.inspector{top:85px;right:10px;width:190px;padding:14px}.object-heading h2{font-size:23px}.scene-title{display:none}.galaxy-heading{left:220px;top:90px;max-width:calc(100vw - 235px)}.galaxy-heading h1{font-size:30px;letter-spacing:-1px}.galaxy-heading p{display:none}.galaxy-browser{top:85px}.bottom{bottom:15px}.timeline{gap:8px;padding:11px}.surface-dialog{padding:0!important}#surface-dialog .dialog-heading{padding:28px 24px}#surface-dialog h2{font-size:50px;letter-spacing:-2px;margin:14px 0 8px}.cinema-facts{font-size:10px;max-width:70vw}.cinema-category{font-size:9px;letter-spacing:2px}.cinema-controls{bottom:88px;max-width:calc(100vw - 24px);gap:0;padding:5px}.cinema-controls button{padding:8px 10px;font-size:11px}.cinema-controls .divider{margin:0 3px}#surface-home{font-size:0}.cinema-controls #surface-home:after{content:'↺';font-size:18px}#surface-dialog .surface-hint{bottom:57px;font-size:8px;letter-spacing:1px;padding:0 15px}#surface-dialog #surface-description{bottom:28px;font-size:8px;padding:0 20px}}
 @media(max-width:420px){.brand small{display:none}.status{display:none}.inspector{width:177px}.sidebar{width:153px}.galaxy-heading{display:none}.cinema-controls button{padding-inline:8px}#surface-dialog .eyebrow{font-size:8px;letter-spacing:2px}}
+/* Reserve the left of wide frames for long catalogue names. */
+#surface-dialog h2[data-length="medium"]{font-size:clamp(32px,4.3vw,70px);letter-spacing:-.04em}
+#surface-dialog h2[data-length="long"]{font-size:clamp(24px,2.65vw,48px);letter-spacing:-.03em}
+@media(min-aspect-ratio:7/5){
+  #surface-dialog .dialog-heading>div{max-width:25vw}
+  #surface-dialog h2{max-width:100%}
+  #surface-dialog .cinema-category{line-height:1.6;overflow-wrap:anywhere}
+}
+@media(max-aspect-ratio:7/5){
+  #surface-dialog .dialog-heading>div{max-width:calc(100% - 54px)}
+  #surface-dialog h2[data-length="long"]{margin:10px 0 6px}
+}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important}}
 
 .speed-control .adaptive-time-row{margin:8px 0 0;align-items:center;flex-wrap:wrap;gap:4px 10px}
@@ -2010,3 +2022,320 @@ body > .lab-time-controls #game-replay-options:not([hidden]) {display:grid;grid-
 body > .lab-time-controls #game-time-progress:not([hidden]) {display:grid;gap:6px;font-size:11px;color:#aec3d5}
 body > .lab-time-controls progress {width:100%;height:6px;accent-color:#a9dbca}
 body > .lab-time-controls #game-time-skip {width:auto;justify-self:end;padding:0 12px}
+
+#galaxy-loading[open] {
+  position:fixed; inset:0; margin:0; width:100%; height:100%;
+  max-width:none; max-height:none; border:0; border-radius:0; padding:0;
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+  color:#eff4ff; background:radial-gradient(ellipse at center,#181d39,#080d19 58%,#050912);
+}
+#galaxy-loading::backdrop { background:#070b14; }
+.loading-disc {
+  width:min(64vw,270px); aspect-ratio:1; position:relative;
+  transform:rotate(-24deg) scaleY(.48); margin-bottom:-20px;
+  background:radial-gradient(ellipse,#fff9ec 1%,#ffe3b8 3%,#e7abacaa 8%,#8d83d744 22%,transparent 65%);
+}
+.loading-disc i {
+  position:absolute; inset:5%; border-radius:50%;
+  background:repeating-conic-gradient(from 12deg,transparent 0deg,#92aaff20 39deg,#d6caffad 62deg,transparent 90deg);
+  mask-image:radial-gradient(circle,transparent 2%,black 18%,#0008 40%,transparent 70%);
+  opacity:.45;
+}
+.loading-disc::after {
+  content:''; position:absolute; left:50%; top:50%; width:3px; height:3px; border-radius:50%;
+  background:white; box-shadow:-90px -45px #b5d3ff,95px 50px #dbc9ff,120px -30px #899bc2,-66px 74px #b5d3ff,38px -52px white;
+}
+.loading-brand {font:600 clamp(22px,4vw,32px)/1.3 system-ui; letter-spacing:.32em; text-indent:.32em;}
+#loading-label {margin:10px 20px; text-align:center; color:#b6c7e4; font:15px/1.5 system-ui;}
+#loading-progress {width:min(48vw,180px); height:4px; accent-color:#b6b3ed;}
+
+/* Keep the moving marker locked to the actual projected solar position. */
+.galaxy-sun {transition:none}
+.galaxy-sun.above .galaxy-sun-label {position:absolute;bottom:calc(100% + 8px)}
+.galaxy-sun.above {min-height:24px;padding-bottom:0}
+.galaxy-heading,.galaxy-caption {text-shadow:0 1px 3px #02050c,0 0 9px #02050c}
+.galaxy-caption small {font-size:10px;color:#b8c8d9}
+.galaxy-browser,.galaxy-browser #galaxy-star-list,.sidebar #body-list {scrollbar-width:thin;scrollbar-color:#3a4d60 transparent}
+.galaxy-browser {max-height:calc(100dvh - 264px)}
+.galaxy-browser .field-hint {margin:8px 0}
+.galaxy-browser #galaxy-star-list {max-height:calc(100dvh - 538px)}
+.contemplation :is(.system-nav,.view-tools,.galaxy-view-tools,.galaxy-sun,.brand,.status,#help,#open-galaxy) {display:none}
+.contemplation header {justify-content:flex-end;background:none;border:0}
+.contemplation #focus-interface {background:#0a1321cc}
+
+/* Dock the time jump in the header, clear of the system navigation. */
+#toggle-time {display:none}
+@media(min-width:1101px){
+  body > .lab-time-controls {
+    top:6px;width:448px;grid-template-columns:124px minmax(0,1fr) 88px;
+    padding:6px 10px;row-gap:4px
+  }
+  body > .lab-time-controls .time-replay-mode {grid-column:2;grid-row:1}
+  body > .lab-time-controls #game-evolve-submit {grid-column:3}
+  body > .lab-time-controls select {height:34px}
+  body > .lab-time-controls .field-hint {font-size:9px}
+  body:not(.galaxy-mode) .system-nav {left:max(310px,22vw);top:108px}
+}
+@media(max-width:1240px){
+  body:not(.galaxy-mode) header .status {display:none}
+  body:not(.galaxy-mode) .brand {letter-spacing:3px}
+}
+@media(max-width:1100px){
+  body:not(.galaxy-mode):not(.contemplation) #toggle-time {display:block;padding:8px;font-size:11px}
+  body > .lab-time-controls {top:76px;max-height:calc(100dvh - 88px);overflow:auto}
+  body:not(.time-open) > .lab-time-controls:has(#game-time-progress[hidden]) {display:none}
+}
+@media(min-width:761px) and (max-width:1050px){
+  .galaxy-caption {left:290px;bottom:146px}
+  .galaxy-browser {top:100px}
+}
+@media(max-width:760px){
+  .galaxy-browser {top:148px;max-height:calc(100dvh - 380px)}
+  .galaxy-browser #galaxy-star-list {max-height:200px}
+  .galaxy-view-tools {top:78px}
+  .brand {letter-spacing:2px;font-size:13px}
+  .galaxy-time-controls {flex-wrap:wrap}
+  .galaxy-time-jump {flex:1;justify-content:flex-end}
+}
+@media(max-width:520px){
+  body:not(.galaxy-mode) .brand {font-size:0;gap:0}
+  body:not(.galaxy-mode) .brand small {display:none}
+  .cinema-controls button {padding:7px}
+  #surface-dialog .surface-hint {letter-spacing:.5px}
+}
+/* Free the map for the selected system and the event-horizon guide. */
+.galaxy-star-selected :is(.galaxy-heading,.galaxy-caption) {display:none}
+
+#toggle-bodies {display:none}
+@media(max-width:760px){
+  body:not(.galaxy-mode):not(.contemplation) #toggle-bodies {
+    display:block;position:fixed;top:82px;left:12px;font-size:12px;padding:9px 13px;background:#101b27ed;z-index:3
+  }
+  body:not(.bodies-open) .sidebar {display:none}
+  #scene-bodies {
+    top:124px;left:12px;width:min(256px,calc(100vw - 24px));max-height:calc(100dvh - 276px);z-index:3;
+    background:#0c1624f5;overflow:auto
+  }
+  .view-tools {left:12px;justify-content:center}
+  .scene-caption {display:none}
+  .system-nav {top:82px;bottom:auto;max-width:calc(100vw - 134px);padding:7px;gap:6px}
+  .inspector {top:144px;max-height:calc(100dvh - 355px);overflow:auto}
+  body.galaxy-star-selected .galaxy-inspector {
+    top:auto;bottom:212px;left:16px;right:16px;width:auto;max-height:clamp(85px,18dvh,160px);padding:12px 16px;
+    scrollbar-width:thin
+  }
+  .galaxy-inspector h2 {font-size:19px;margin:6px 0}
+  .galaxy-inspector dt,.galaxy-inspector p {margin:6px 0 0}
+  .galaxy-inspector dd {margin:2px 0}
+  .galaxy-view-tools {gap:1px;padding:4px}
+  .galaxy-view-tools button {padding:6px}
+}
+@media(max-width:420px){
+  .system-nav span {display:none}
+  .system-nav {flex-wrap:wrap;justify-content:flex-end}
+  .system-nav:has(#fit-moons:not([hidden])) strong {display:none}
+}
+@media(max-width:360px){
+  .galaxy-view-tools button {padding:5px 3px}
+  .galaxy-time-controls {gap:5px}
+  .galaxy-time-controls input {width:76px}
+  .galaxy-time-jump select {min-width:80px}
+}
+
+/* O mesmo painel acompanha o corpo na cena orbital e no Observatório. */
+#impact-report {
+  --impact-accent:#ffc58e;
+  color:#e6eef5; font:12px/1.45 system-ui,sans-serif; font-variant-numeric:tabular-nums;
+  overflow-wrap:anywhere; text-align:left; container-type:inline-size
+}
+#impact-report[data-medium=water],#impact-report[data-medium=ice] {--impact-accent:#83e3fa}
+#impact-report[data-medium=gas] {--impact-accent:#dfc4ff}
+.lab-planet-overview #impact-report {
+  margin-bottom:18px; padding:14px 0; border-block:1px solid #b6e0f42b
+}
+.impact-epoch,.impact-reading,.impact-clock {
+  display:flex; justify-content:space-between; align-items:center; gap:6px
+}
+.impact-epoch strong {font-size:10px; letter-spacing:1.7px; text-transform:uppercase; color:var(--impact-accent)}
+#impact-elapsed {color:#b5c8d8; font-size:11px; text-align:right}
+#impact-source {display:block; margin:8px 0 4px; color:#bed1df}
+#impact-phase {margin:0; font-weight:550; font-size:18px; line-height:1.22; letter-spacing:-.03em}
+#impact-report p {margin:6px 0; color:#b6cad9; font-size:12px; line-height:1.5}
+.impact-reading {font-size:11px; margin-top:11px}
+.impact-reading strong {color:var(--impact-accent); white-space:nowrap}
+#impact-meter {display:block; width:100%; height:9px; margin:3px 0 11px; background:transparent; border:0}
+#impact-meter::-webkit-meter-bar {height:4px; background:#365067; border:none; border-radius:4px}
+#impact-meter::-webkit-meter-optimum-value {background:var(--impact-accent); border-radius:4px}
+#impact-meter::-moz-meter-bar {background:var(--impact-accent)}
+#impact-report :is(select,button) {
+  min-width:0; min-height:32px; font:inherit; font-weight:500; padding:6px 5px; background:#213446;
+  border:1px solid #cbeaff26; border-radius:6px; color:#e7f4ff; cursor:pointer
+}
+#impact-report #impact-site {width:100%; margin-top:8px; text-overflow:ellipsis}
+#impact-report #impact-focus {width:100%; font-weight:650; background:#b5e1ff16; color:var(--impact-accent)}
+#impact-report :is(button,select):hover:enabled {background:#345675}
+#impact-report :is(button,select):disabled {cursor:wait; opacity:.6}
+#impact-details {margin:6px 0 10px; border-bottom:1px solid #d3eaff21; padding-bottom:4px}
+#impact-details summary {padding:6px 0; cursor:pointer; color:#c1dff6}
+#impact-details[open] summary {color:#fff}
+#impact-comparison {width:100%; border-collapse:collapse; font-size:11px; text-align:right}
+#impact-comparison caption {text-align:left; margin:4px 0; font-weight:600}
+#impact-comparison :is(th,td) {padding:4px 1px; font-weight:400; border-bottom:1px solid #d3eaff16}
+#impact-comparison th:first-child {text-align:left}
+#impact-comparison th {color:#b6cad9}
+#impact-comparison td:last-child {color:var(--impact-accent)}
+#impact-inventory {margin:9px 0}
+#impact-inventory p {font-size:11px; margin:3px 0}
+.impact-clock {font-size:11px; color:#bfd1df}
+#impact-report #impact-play {font-size:11px; padding:4px 8px; min-height:28px; background:transparent}
+.impact-steps {margin-top:7px; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px}
+#impact-report .impact-steps button {font-size:11px; padding-inline:1px}
+#impact-era {grid-column:1/-1}
+#impact-notice:not(:empty) {display:block; color:#b1dace; margin-top:6px; font-size:11px}
+@container (max-width:218px) {
+  .impact-steps {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .impact-clock,.impact-epoch {flex-wrap:wrap}
+  #impact-comparison {font-size:10px}
+  #impact-phase {font-size:16px}
+}
+#surface-dialog.observing-impact .dialog-heading {padding:30px 4vw}
+#surface-dialog.observing-impact #surface-name {font-size:clamp(24px,3.4vw,48px); letter-spacing:-.04em; margin:8px 0; overflow-wrap:anywhere}
+#surface-dialog.observing-impact :is(.surface-hint,.cinema-facts,.cinema-category,#surface-description,#surface-next,#surface-prev,#surface-tour,.divider) {display:none}
+#surface-dialog.observing-impact .cinema-controls {bottom:20px; left:63.5%}
+#surface-dialog.observing-impact #impact-report {
+  position:absolute; top:clamp(116px,15vh,160px); left:4vw; z-index:3; width:min(310px,29vw);
+  max-height:calc(100dvh - clamp(116px,15vh,160px) - 30px); padding:18px; overflow:auto;
+  background:#0b1825ef; border:1px solid #abcbe042; border-radius:12px; box-shadow:0 8px 36px #020b1840;
+  scrollbar-width:thin; overscroll-behavior:contain
+}
+@media(max-width:760px) and (orientation:portrait) {
+  #surface-dialog.observing-impact .dialog-heading {padding:16px}
+  #surface-dialog.observing-impact .cinema-controls {bottom:6px; left:50%; padding:4px}
+  #surface-dialog.observing-impact #impact-report {
+    top:auto; left:12px; bottom:64px; width:calc(100% - 24px); max-height:34dvh; padding:12px 15px
+  }
+  #impact-report :is(button,select) {min-height:36px}
+}
+@media(max-height:600px) and (orientation:landscape) {
+  #surface-dialog.observing-impact .dialog-heading {padding:8px 3vw}
+  #surface-dialog.observing-impact .eyebrow {display:none}
+  #surface-dialog.observing-impact .cinema-controls {bottom:6px; padding:4px}
+  #surface-dialog.observing-impact #impact-report {top:57px; left:3vw; max-height:calc(100dvh - 70px); width:32vw; padding:10px}
+}
+#impact-report #impact-undo {margin-top:5px; width:100%; font-size:11px; background:none; border:0; color:#c1dff6}
+#impact-report #impact-focus {margin-bottom:10px}
+#impact-details {border-bottom:0; margin:4px 0 0; padding-bottom:0}
+#surface-dialog.observing-impact .dialog-heading>div {text-shadow:0 1px 5px #060f19,0 1px 17px #060f19}
+#surface-dialog.observing-impact #surface-name {text-shadow:inherit}
+#lab-dialog .lab-planet-overview:has(#impact-report:not([hidden])) {
+  top:185px; max-height:calc(100dvh - 345px); scrollbar-width:thin; overscroll-behavior:contain
+}
+#lab-dialog .lab-planet-overview:has(#impact-report:not([hidden]))>.eyebrow {display:none}
+#lab-dialog .lab-planet-overview:has(#impact-report:not([hidden]))>h3 {margin:0 0 10px}
+@media(min-width:761px) and (max-width:1300px) {
+  #lab-dialog .lab-planet-overview:has(#impact-report:not([hidden])) {width:clamp(204px,20vw,260px); padding:12px}
+  #lab-dialog[data-area=""].lab-overlay .lab-interactions {top:192px; width:202px}
+}
+@media(max-width:760px) {
+  /* With a narrow display the center of the planet is also the aiming area. */
+  #lab-dialog.lab-overlay .lab-interactions {
+    top:140px; left:12px; right:12px; width:auto; max-height:calc(100dvh - 300px); z-index:2
+  }
+  #lab-dialog .lab-tabs {grid-template-columns:auto 1fr 1fr; gap:4px}
+  #lab-dialog .lab-tabs>button {grid-row:1; font-size:clamp(10px,2.9vw,13px); padding:9px 4px; gap:4px; justify-content:center}
+  #lab-dialog .lab-tabs>button::before {display:none}
+  #lab-dialog .lab-tabs>button[aria-expanded=true] {color:#ffd29c; border-color:#ffd29c}
+  #lab-dialog .lab-workspace:not([hidden]) {grid-row:2; grid-column:1/-1; max-height:calc(100dvh - 400px)}
+  #lab-dialog .lab-planet-overview:has(#impact-report:not([hidden])) {
+    left:12px; width:calc(100vw - 24px); top:auto; bottom:196px; max-height:clamp(110px,21dvh,210px); padding:10px 14px
+  }
+  #lab-dialog .lab-planet-overview:has(#impact-report:not([hidden]))>h3 {display:none}
+  #lab-dialog #impact-report {padding-top:0; border-top:none}
+  #lab-dialog #impact-focus {position:absolute; top:0; right:0; font-size:11px; width:110px; min-height:32px}
+  #lab-dialog .impact-epoch {margin-right:118px; min-height:32px; justify-content:start}
+  #lab-dialog .impact-epoch strong {font-size:9px; letter-spacing:1px}
+  #lab-dialog #impact-source {margin:4px 0}
+  #surface-dialog.observing-impact #impact-phase {font-size:16px}
+  #surface-dialog.observing-impact #impact-report p {margin:3px 0; font-size:11px}
+  #surface-dialog.observing-impact :is(#impact-source,.impact-reading,.impact-steps) {margin-top:4px}
+  #surface-dialog.observing-impact #impact-meter {margin-bottom:5px}
+  #surface-dialog.observing-impact #impact-focus {min-height:28px; padding:4px; margin-bottom:4px}
+}
+@media(max-height:540px) {
+  #lab-dialog .lab-planet-overview:has(#impact-report:not([hidden])) {
+    top:auto; bottom:12px; left:12px; width:min(300px,45vw); max-height:36dvh; padding:10px
+  }
+  #lab-dialog.lab-overlay .lab-interactions {max-height:calc(100dvh - 155px)}
+}
+
+/* The same orbital canvas stays live behind the optional collision camera. */
+body.genesis-active > :not(#universe,#genesis,#webgl-required) {display:none!important}
+#genesis:not([hidden]) {
+  --amber:#ffcf94; --gutter:clamp(22px,4vw,76px);
+  position:fixed; inset:0; z-index:80; display:flex; flex-direction:column;
+  padding:clamp(22px,4vh,52px) var(--gutter) max(26px,4.5vh);
+  color:#f1f6ff; cursor:grab; touch-action:none; user-select:none; outline:none;
+  font-variant-numeric:tabular-nums; text-shadow:0 1px 8px #040a15
+}
+#genesis:active {cursor:grabbing}
+#genesis > * {pointer-events:none}
+#genesis button {
+  pointer-events:auto; cursor:pointer; min-height:40px; padding:8px 17px;
+  background:#0d192bdf; border:1px solid #b7d7f044; color:#e1eefc;
+  border-radius:24px; font-size:13px; font-weight:550; white-space:nowrap
+}
+#genesis button:hover:enabled,#genesis button:focus-visible {border-color:var(--amber)}
+#genesis button:focus-visible {outline:2px solid var(--amber); outline-offset:3px}
+#genesis button:disabled {cursor:default; opacity:.7}
+#genesis button.primary:enabled {background:var(--amber); color:#271a10; border-color:var(--amber); font-weight:700}
+#genesis button.primary:hover:enabled {background:#ffe5bf}
+.genesis-head,.genesis-head>div,.genesis-track,.genesis-footer,.genesis-data,.genesis-stages {display:flex; align-items:center}
+.genesis-head,.genesis-footer {justify-content:space-between; gap:24px}
+.genesis-head>div {gap:18px; min-width:0}
+.genesis-kicker {font-size:12px; font-weight:700; color:var(--amber); letter-spacing:.28em}
+#genesis-title {font-size:clamp(15px,1.4vw,21px); font-weight:500; border-left:1px solid #b6d3ee50; padding-left:18px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.genesis-track {gap:14px; margin-top:13px; color:#c6d8ed; font-size:12px; letter-spacing:.05em}
+.genesis-stages {gap:4px}
+.genesis-stages i {height:3px; width:22px; background:#8bacc250; border-radius:2px}
+.genesis-stages i[data-active="true"] {background:var(--amber)}
+.genesis-footer {margin-top:auto; align-items:flex-end}
+.genesis-caption {max-width:510px; min-width:0}
+#genesis-phase {font-size:clamp(23px,2.4vw,42px); font-weight:480; line-height:1.13; letter-spacing:-.035em; margin:0; color:#fff7ed}
+#genesis-description {margin:8px 0 12px; font-size:14px; color:#c1d2e6; line-height:1.5}
+.genesis-data {flex-wrap:wrap; gap:6px 20px; font-size:12px; color:#c9d9ea}
+.genesis-data b,#genesis-speed {font-weight:600; color:var(--amber)}
+#genesis-progress {display:none}
+#genesis[data-phase="04"] #genesis-progress {display:block; margin-top:12px; width:100%; height:3px; accent-color:var(--amber)}
+.genesis-actions {display:grid; grid-template-columns:1fr 1fr; gap:8px; width:300px; flex:none}
+#genesis-evolve,#genesis-timescale {grid-column:1/-1}
+#genesis-timescale {text-align:center; color:#c1d2e6; font-size:11px; line-height:1.4}
+#genesis[data-phase="01"] #genesis-evolve,#genesis[data-phase="rasante"] #genesis-evolve {display:none}
+#genesis-camera[aria-pressed="true"] {color:var(--amber)}
+@media(max-width:760px) {
+  #genesis:not([hidden]) {--gutter:18px; padding-block:max(18px,env(safe-area-inset-top)) max(18px,env(safe-area-inset-bottom))}
+  .genesis-head,.genesis-head>div {gap:10px}
+  .genesis-kicker {font-size:10px; letter-spacing:.18em}
+  #genesis-title {padding-left:10px}
+  #genesis-exit span {display:none}
+  #genesis button {font-size:12px; min-height:38px; padding:8px 12px}
+  .genesis-track {font-size:11px; gap:9px}
+  .genesis-stages i {width:14px}
+  .genesis-footer {flex-direction:column; align-items:stretch; gap:15px}
+  .genesis-actions {width:100%; gap:6px}
+  .genesis-data {gap:4px 12px; font-size:11px}
+  #genesis-description {font-size:12px; line-height:1.4; margin:6px 0 9px}
+}
+@media(max-height:620px) {
+  #genesis:not([hidden]) {--gutter:16px; padding-block:12px}
+  .genesis-footer {flex-direction:row; gap:10px; align-items:flex-end}
+  .genesis-actions {width:245px; gap:5px}
+  #genesis button {font-size:11px; padding:6px 9px; min-height:32px}
+  #genesis-phase {font-size:19px; margin-bottom:7px}
+  #genesis-description,#genesis-timescale,.genesis-data span:not(:first-child) {display:none}
+  .genesis-track {margin-top:3px}
+}
+@media(max-width:545px) and (max-height:620px) {
+  .genesis-footer {flex-direction:column; align-items:stretch}
+  .genesis-actions {width:100%}
+  #genesis-timescale {display:block}
+}

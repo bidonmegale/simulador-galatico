@@ -21,11 +21,13 @@ for (const name of ['initial-state.js','comet-presets.js','lab-profiles.js','lab
 module.exports=(async()=>{
  await new Promise(setImmediate);
  // The explicit requirement notice follows context loss and recovery.
- vm.runInContext('updateGraphicsStatus()',sandbox);assert.equal(element('webgl-required').hidden,false);
+ assert.equal(vm.runInContext('planetRenderer.graphicsDeferred',sandbox),true);
+ vm.runInContext('updateGraphicsStatus()',sandbox);assert.equal(element('webgl-required').hidden,true);
  vm.runInContext('planetRenderer.available=true;updateGraphicsStatus()',sandbox);assert.equal(element('webgl-required').hidden,true);
  vm.runInContext('galaxyRenderer.starLayer={available:false};updateGraphicsStatus()',sandbox);assert.equal(element('webgl-required').hidden,false);
  vm.runInContext('galaxyRenderer.starLayer.available=true;updateGraphicsStatus()',sandbox);assert.equal(element('webgl-required').hidden,true);
- vm.runInContext('delete galaxyRenderer.starLayer;planetRenderer.available=false;updateGraphicsStatus()',sandbox);assert.equal(element('webgl-required').hidden,false);
+ vm.runInContext("viewMode='solar';planetRenderer.available=false;updateGraphicsStatus()",sandbox);assert.equal(element('webgl-required').hidden,false);
+ vm.runInContext("viewMode='galaxy';delete galaxyRenderer.starLayer",sandbox);
  assert.equal(element('body-list').children.length,14);
  assert.equal(element('count').textContent,'469 corpos');
  assert.equal(vm.runInContext('state.speed',sandbox),35);
@@ -307,6 +309,18 @@ module.exports=(async()=>{
  element('surface-next').onclick();assert.notEqual(element('surface-name').textContent,'Terra');
  assert(!vm.runInContext('planetRenderer.rotationLocks.has("earth")',sandbox),'Changing worlds releases the previous visual lock.');
  element('surface-prev').onclick();assert.equal(element('surface-name').textContent,'Terra');
+ // Reopen on another body before the browser delivers the previous close.
+ const observer=element('surface-dialog');
+ observer.open=false;
+ vm.runInContext("selected='sun'",sandbox);
+ await element('surface-view').onclick();
+ observer.dispatchEvent(new Event('close'));
+ assert.equal(vm.runInContext('surfaceBody',sandbox),'sun');
+ assert(!vm.runInContext('planetRenderer.rotationLocks.has('+JSON.stringify(visualEarth)+')',sandbox));
+ assert(element('surface-description').textContent.includes('plasma'));
+ vm.runInContext('selected='+JSON.stringify(visualEarth),sandbox);
+ await element('surface-view').onclick();
+ assert(!vm.runInContext('planetRenderer.rotationLocks.has("sun")',sandbox));
  element('focus-interface').onclick();assert(vm.runInContext('focusInterface',sandbox));element('focus-interface').onclick();assert(!vm.runInContext('focusInterface',sandbox));
 
  assert.equal(vm.runInContext('state.paused',sandbox),false);
@@ -357,7 +371,28 @@ module.exports=(async()=>{
  assert.equal(sandbox.window.cinemaOptions.pitch,vm.runInContext('pitch',sandbox));
  vm.runInContext('planetRenderer.draw=savedDraw;planetRenderer.available=savedAvailable;',sandbox);
 
+ assert.equal(element('impact-report').hidden,false);
+ element('impact-focus').onclick();
+ assert(element('surface-dialog').open);
+ const centered=()=>vm.runInContext(`(()=>{
+  const b=state.bodies.find(b=>b.id===surfaceBody),site=b.environment.craters.at(-1),R=window.OrbitaPlanetRenderer;
+  const p=R.surfaceCoordinates(b,site.normal,site.time);
+  return R.surfaceProjection(b,p.latitude,p.longitude,{rotationTime:impactRotation,yaw:surfaceYaw,pitch:surfacePitch})[2]>.99999;
+ })()`,sandbox);
+ assert(centered());
+ const arrival=vm.runInContext('state.time',sandbox);
+ element('impact-details').open=true;
+ await element('impact-hour').onclick();
+ assert(centered()&&Math.abs(vm.runInContext('state.time',sandbox)-arrival-1/24)<1e-8);
+ assert(element('impact-changes').children.length>=3);
+ assert.equal(element('impact-undo').hidden,false);
+ await element('impact-undo').onclick();
+ assert.equal(vm.runInContext('state.time',sandbox),arrival);
+ element('impact-details').open=false;
+ element('surface-dialog').close();await new Promise(setImmediate);
+ console.log('Impact observer OK: real contact, shared clock, comparison, hour skip and undo.');
  await element('lab-undo').onclick();
+ assert.equal(element('impact-report').hidden,true);
  assert(!vm.runInContext('state.bodies.some(b=>b.id==='+JSON.stringify(pendingProjectile)+')',sandbox));
  assert(!vm.runInContext('planetRenderer.hasActiveEffects(state.bodies.find(b=>b.name==="Terra").id)',sandbox));
  // Finishing a selection restores running time, and preserves a manual pause.
@@ -954,3 +989,25 @@ module.exports=Promise.resolve(module.exports).then(async()=>{
  console.log('Time replay UI OK: minutes, fallback, progress, skip, preserved pause/speed, undo and direct option.');
 
 }).catch(error=>{console.error(error);process.exitCode=1;});
+
+module.exports=Promise.resolve(module.exports).then(()=>{
+ const evaluate=code=>vm.runInContext(code,sandbox);
+ for(const [w,h,dpr] of [[1280,800,1],[390,844,1.5],[768,1024,1],[1920,1080,1.5]]){
+  for(const [name,outer] of [['Sol',1.38],['Terra',1],['Saturno',2.34],['Urano',1.82],['J1407b',6.1]]){
+   const body={kind:name==='Sol'?'star':'planet',name,exoplanet_class:name==='J1407b'?'gas':undefined};
+   const {cx,cy,radius}=evaluate(`observatoryFrame(${JSON.stringify(body)},${w*dpr},${h*dpr},${dpr})`);
+   const span=radius*outer;
+   assert(span>0&&cx-span>0&&cx+span<w*dpr&&cy-span>0,`${name} must fit at 1×`);
+   assert(cy+span<(h-140)*dpr,`${name} must clear the controls at 1×`);
+  }
+ }
+ const items=['Sol','Terra','Marte','Vênus','Mercúrio'].map((label,i)=>({id:i,label,kind:i?'planet':'star',r:i?4:17,x:230+i*7,y:150+i*4}));
+ const boxes=evaluate(`placeBodyLabels(${JSON.stringify(items)},480,320,1,item=>item.label.length*7)`);
+ assert.equal(boxes[0].item.id,1);
+ assert(boxes.length>=4,'Keep labels for crowded inner planets');
+ for(const [i,a] of boxes.entries()){
+  for(const b of boxes.slice(i+1))assert(a.x+a.w<=b.x||a.y+a.h<=b.y||b.x+b.w<=a.x||b.y+b.h<=a.y,'Labels must not overlap');
+  for(const {x,y,r} of items)assert(x+r<a.x||x-r>a.x+a.w||y+r<a.y||y-r>a.y+a.h,'Labels must not cover disks');
+ }
+ console.log('Observer framing and orbital labels OK: corona, full ring extents, mobile, DPR, controls and crowded bodies.');
+});

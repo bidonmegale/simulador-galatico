@@ -40,18 +40,43 @@ fn(G,'glTexImage2D',None,[U,I,I,I,I,I,U,U,P])(0x0DE1,0,0x1908,earth['width'],ear
 for param,value in [(0x2801,0x2601),(0x2800,0x2601),(0x2802,0x2901),(0x2803,0x812F)]:fn(G,'glTexParameteri',None,[U,U,I])(0x0DE1,param,value)
 # Keep albedo on texture unit 1; the geographic Earth mask stays on unit 0.
 surface_texture=U();fn(G,'glGenTextures',None,[I,P])(1,C.byref(surface_texture))
+cloud_texture=U();fn(G,'glGenTextures',None,[I,P])(1,C.byref(cloud_texture))
+fn(G,'glActiveTexture',None,[U])(0x84C4)
+fn(G,'glBindTexture',None,[U,U])(0x0DE1,cloud_texture)
+clouds=source.get('clouds',{'width':1,'height':1,'pixels':'AAAA/w=='})
+fn(G,'glTexImage2D',None,[U,I,I,I,I,I,U,U,P])(0x0DE1,0,0x1908,clouds['width'],clouds['height'],0,0x1908,0x1401,base64.b64decode(clouds['pixels']))
+for param,value in [(0x2801,0x2703),(0x2800,0x2601),(0x2802,0x2901),(0x2803,0x812F)]:fn(G,'glTexParameteri',None,[U,U,I])(0x0DE1,param,value)
+fn(G,'glGenerateMipmap',None,[U])(0x0DE1)
+# Named albedos are immutable. Reuse their mip chains across the catalogue,
+# but always upload inline test textures (which can differ per frame).
+albedo_textures={}
 results=[]
 for frame in source['frames']:
  edge=frame['size'];height=frame.get('height',edge)
+ if 'clouds' in frame:
+  fn(G,'glActiveTexture',None,[U])(0x84C4)
+  fn(G,'glBindTexture',None,[U,U])(0x0DE1,cloud_texture)
+  atlas=frame['clouds']
+  fn(G,'glTexImage2D',None,[U,I,I,I,I,I,U,U,P])(0x0DE1,0,0x1908,atlas['width'],atlas['height'],0,0x1908,0x1401,base64.b64decode(atlas['pixels']))
+  fn(G,'glGenerateMipmap',None,[U])(0x0DE1)
  fn(G,'glActiveTexture',None,[U])(0x84C1)
- fn(G,'glBindTexture',None,[U,U])(0x0DE1,surface_texture)
- albedo=frame.get('surface')
- if isinstance(albedo,str):albedo=source['surfaces'][albedo]
- albedo=albedo or {'width':1,'height':1,'pixels':'AAAA/w=='}
- albedo_pixels=base64.b64decode(albedo['pixels'])
- fn(G,'glTexImage2D',None,[U,I,I,I,I,I,U,U,P])(0x0DE1,0,0x1908,albedo['width'],albedo['height'],0,0x1908,0x1401,albedo_pixels)
- for param,value in [(0x2801,0x2703),(0x2800,0x2601),(0x2802,0x2901),(0x2803,0x812F)]:fn(G,'glTexParameteri',None,[U,U,I])(0x0DE1,param,value)
- fn(G,'glGenerateMipmap',None,[U])(0x0DE1)
+ key=frame.get('surface')
+ named=isinstance(key,str)
+ if named and key in albedo_textures:
+  fn(G,'glBindTexture',None,[U,U])(0x0DE1,albedo_textures[key])
+ else:
+  target=surface_texture
+  if named:
+   target=U()
+   fn(G,'glGenTextures',None,[I,P])(1,C.byref(target))
+   albedo_textures[key]=target
+  fn(G,'glBindTexture',None,[U,U])(0x0DE1,target)
+  albedo=source['surfaces'][key] if named else key
+  albedo=albedo or {'width':1,'height':1,'pixels':'AAAA/w=='}
+  albedo_pixels=base64.b64decode(albedo['pixels'])
+  fn(G,'glTexImage2D',None,[U,I,I,I,I,I,U,U,P])(0x0DE1,0,0x1908,albedo['width'],albedo['height'],0,0x1908,0x1401,albedo_pixels)
+  for param,value in [(0x2801,0x2703),(0x2800,0x2601),(0x2802,0x2901),(0x2803,0x812F)]:fn(G,'glTexParameteri',None,[U,U,I])(0x0DE1,param,value)
+  fn(G,'glGenerateMipmap',None,[U])(0x0DE1)
  fn(G,'glActiveTexture',None,[U])(0x84C0)
  for uniform in frame['uniforms']:
   loc=fn(G,'glGetUniformLocation',I,[U,C.c_char_p])(program,uniform['name'].encode());value=uniform['value'];kind=uniform['kind']

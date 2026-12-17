@@ -1,0 +1,3 @@
+{
+  "mudancas": "Mercúrio recebeu crateras menores agrupadas. Os planetas rochosos genéricos ganharam províncias minerais guiadas pela cor do corpo e pelo albedo original. Vênus recebeu filamentos ocres oblíquos, a Terra teve o reflexo oceânico reduzido e Marte ganhou duas ramificações de cânion. Júpiter recebeu um oval setentrional com filetes curvos, Saturno ganhou zonas cremes mais largas, o anel de Urano ficou mais visível e Netuno ganhou uma nuvem afilada. Uma faixa ondulada com filamentos quebra a regularidade dos gigantes extrassolares sem anéis. O sistema de J1407b ganhou grupos de anéis com intervalos mais largos. O prefixo de materialShader foi comparado byte a byte e os testes de planet-renderer.cjs passaram com a cópia temporária."
+}

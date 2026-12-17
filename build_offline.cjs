@@ -24,7 +24,7 @@ write('comet-presets.js','window.ORBITA_COMETS = '+JSON.stringify(JSON.parse(rea
 const earth=earthImage.toString('base64');
 const materials=JSON.parse(read('static/assets/surfaces/manifest.json')),surfaces={};
 for(const [name,filename] of Object.entries(materials.maps))surfaces[name]='data:image/png;base64,'+fs.readFileSync(path.join(staticDir,'assets/surfaces',filename)).toString('base64');
-write('planet-assets.js','window.ORBITA_PLANET_ASSETS = '+JSON.stringify({earth:'data:image/png;base64,'+earth,surfaces})+';\n');
+write('planet-assets.js','window.ORBITA_PLANET_ASSETS = '+JSON.stringify({earthClouds:'data:image/png;base64,'+fs.readFileSync(path.join(staticDir,'assets/earth-clouds.png')).toString('base64'),earth:'data:image/png;base64,'+earth,surfaces})+';\n');
 const worker='self.window=self;\n'+['lab-profiles.js','lab.js','collisions.js','local-engine.js','comparison-worker.js'].map(name=>read('static/'+name)).join('\n');
 write('comparison-worker-source.js','window.ORBITA_COMPARISON_WORKER = '+JSON.stringify(worker)+';\n');
 const timeWorker='self.window=self;\n'+['lab-profiles.js','lab.js','collisions.js','local-engine.js','time-worker.js'].map(name=>read('static/'+name)).join('\n');
@@ -34,7 +34,7 @@ html=html.replace('datetime="2000-01-01T12:00:00Z">01/01/2000','datetime="'+init
 html=html.replace('12:00:00 UTC aprox.</span>','00:00:00 UTC aprox.</span>');
 html=html.replace('<link rel="stylesheet" href="style.css">','<style>'+read('static/style.css')+'</style>');
 html=html.replace('class="brand" href="index.html"','class="brand" href="#"');
-const scripts=['initial-state.js','comet-presets.js','lab-profiles.js','lab.js','collisions.js','local-engine.js','comparison-worker.js','comparison-worker-source.js','comparison.js','planet-assets.js','planet-renderer.js','lab-ui.js','time-worker-source.js','star-catalog.js','galaxy-renderer.js','time-playback.js','app.js'];
+const scripts=['initial-state.js','comet-presets.js','lab-profiles.js','lab.js','collisions.js','local-engine.js','comparison-worker.js','comparison-worker-source.js','comparison.js','planet-assets.js','planet-renderer.js','lab-ui.js','time-worker-source.js','star-catalog.js','galaxy-renderer.js','genesis.js','time-playback.js','app.js'];
 for(const name of scripts){
  const source=read('static/'+name).replace(/<\/script/gi,'<\\/script');
  const tag='<script src="'+name+'"></script>';
@@ -43,5 +43,5 @@ for(const name of scripts){
  html=html.replace(tag,()=>'<script>'+source+'</script>');
 }
 if(/<script[^>]+src=|<link[^>]+href=/i.test(html))throw new Error('O standalone ainda contém recursos externos.');
-fs.writeFileSync(path.join(root,'Abrir Orbita.html'),html);
-console.log('Criado: '+path.join(root,'Abrir Orbita.html'));
+fs.writeFileSync(path.join(root,'Abrir Galaxy Simulator.html'),html);
+console.log('Criado: '+path.join(root,'Abrir Galaxy Simulator.html'));

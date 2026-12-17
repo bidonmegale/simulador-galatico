@@ -24,7 +24,7 @@ for(const planetary of [false,true]){
   assert.equal(front.event.ejecta_budget.orbit.mass,0);
   assert(grazing.event.ejecta_budget.orbit.mass>0);
   const arm=study.encounter(true,25);
-  assert.equal(front.effect.armPaths,undefined);
+  assert(front.effect.armPaths.every(path=>path.kind==='escape'||path.kind==='fallback'),'Frontal ejection follows recorded streams without an orbital arm');
   const orbit=arm.effect.armPaths.find(p=>p.kind==='orbit');
   assert(orbit&&orbit.points.every(q=>q.every(Number.isFinite)));
   assert(distance(orbit.points[0],arm.effect.point)<.03);

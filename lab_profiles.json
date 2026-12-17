@@ -25,6 +25,7 @@
     "Vênus": {
       "temperature_k": 737.15,
       "dry_pressure_bar": 92,
+      "native_co2_bar": 89.9,
       "greenhouse_k": 560,
       "albedo": 0.75,
       "water_liters": 0

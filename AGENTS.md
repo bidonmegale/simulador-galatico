@@ -9,4 +9,4 @@ Esta instrução vale também para futuros experimentos em que uma IA tenha auto
 - Preservar cores e contrastes próprios dos materiais, texturas, crateras e efeitos de impacto; não confundir essas características com um hemisfério artificialmente escurecido.
 - Somente uma solicitação explícita posterior do usuário pode alterar esta decisão.
 
-Ao alterar a renderização, reconstruir `Abrir Orbita.html` e executar os testes pertinentes. Manter README e prévias coerentes com a iluminação sem sombras.
+Ao alterar a renderização, reconstruir `Abrir Galaxy Simulator.html` e executar os testes pertinentes. Manter README e prévias coerentes com a iluminação sem sombras.

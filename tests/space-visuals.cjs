@@ -30,6 +30,18 @@ for(const radius of [1,100]){
  assert(mirrorPanels(.01,radius)>0);
  assert(mirrorPanels(400,radius)>mirrorPanels(.01,radius));
 }
+function sunshade(blocked,radius,options={}){
+ const g=recorder();
+ ctx.window.OrbitaPlanetRenderer.prototype.drawOrbitalSunshade(g,{environment:{sunshade_percent:blocked}},100,100,radius,options);
+ return g.result();
+}
+assert.equal(sunshade(0,100),'');
+for(const radius of [1,100]){
+ const deployed=sunshade(99,radius);
+ assert(deployed.includes('#ffda83'));
+ assert.notEqual(deployed,sunshade(10,radius));
+ assert.notEqual(deployed,sunshade(99,radius,{yaw:1}));
+}
 const projects={satellites:1,orbital:1};
 const first=render(projects),moving=render(projects,{now:5000});assert.notEqual(first,moving,'Animation must move even with unchanged simulation time.');
 assert.equal(render(projects,{now:0,comparison:true}),render(projects,{now:5000,comparison:true}));

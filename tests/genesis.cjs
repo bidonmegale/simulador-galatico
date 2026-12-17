@@ -30,14 +30,52 @@ module.exports=(async()=>{
   return seeds>1&&seeds<8;
  }),'Cinematic evolution shows intermediate mergers');
  assert(sawGather);assert.equal(element('genesis-moons').textContent,'1 / 1');
+ const encounters=samples.filter(o=>o.lunarSequence?.flash);
+ assert.equal(new Set(encounters.map(o=>o.lunarSequence.flash.id)).size,7,'Every recorded conjunction plays once');
+ const volume=o=>o.disk.filter(p=>p.group).reduce((n,p)=>n+p.chunk_radius**3,0);
+ for(const o of encounters)assert(Math.abs(volume(o)-volume(encounters[0]))<1e-10,'Continuous volume transfer');
+ assert.equal(samples.at(-1).disk.filter(p=>p.group).length,1);
  const finaleTime=sim.state.time;for(let i=0;i<50;i++){frame();await Promise.resolve();}
  assert.equal(sim.state.time,finaleTime,'The finale cannot advance the physical calendar');assert(sim.state.paused);
  assert(Math.abs(sim.state.bodies.reduce((n,b)=>n+b.mass,0)-mass)<1e-14);
  assert.equal(sim.state.bodies.filter(b=>b.debris).length,0);
+ const last=frames.at(-1),finalMoon=sim.state.bodies.find(b=>b.impact_origin?.birth_a);
+ assert.equal(last.options.newborn.body.id,finalMoon.id);
+ assert.equal(last.options.newborn.blend,1);assert.equal(last.options.newborn.push,1);
+ assert.equal(last.options.newborn.body.environment.temperature_k,finalMoon.environment.temperature_k);
+ assert(last.r>240&&last.y-last.r>100,'Final camera has room for the clock and caption');
  const end=samples.at(-1).orbitTime;frame();assert.equal(samples.at(-1).orbitTime,end,'Completed observation remains still');
  sim.request('load',sim.request('state'));assert.equal(sim.state.bodies.filter(b=>b.name.startsWith('Lua de impacto')).length,1);
  element('genesis-exit').onclick();assert(!director.active);assert.equal(director.rate(sim.state),null);
  console.log('Genesis OK: approach pacing, actual contact, paused choreography, accelerated whole-system evolution, one moon, mass conservation, persistence and exit.');
+ // Mars at this angle returns the condensations to Earth. It must
+ // never keep jumping the calendar in search of a nonexistent satellite.
+ const marsSim=new env.window.OrbitaLocalSimulation();
+ const [host,source]=['Terra','Marte'].map(name=>marsSim.state.bodies.find(b=>b.name===name));
+ marsSim.request('collision-launch',{source:source.id,target:host.id,speed:12,angle:25});
+ const marsDirector=env.window.createOrbitaGenesis({getState:()=>marsSim.state,api:async(path,data)=>marsSim.request(path,data),renderer});
+ marsDirector.start(host.id,source.id);
+ while(!marsSim.state.collision_count)marsSim.advance(.01);
+ const marsFrame=()=>marsDirector.render({},1440,960,now+=100);
+ for(let i=0;i<155;i++)marsFrame();
+ await element('genesis-evolve').onclick();
+ let pausedPair=false,sawReturn=false;
+ for(let i=0;i<900;i++){
+  marsFrame();await Promise.resolve();await Promise.resolve();await Promise.resolve();
+  const shot=samples.at(-1).lunarSequence;
+  if(shot?.flash&&!pausedPair){
+   marsSim.state.paused=true;marsFrame();marsFrame();
+   assert.deepEqual(samples.at(-1).lunarSequence,samples.at(-2).lunarSequence);
+   marsSim.state.paused=false;pausedPair=true;
+  }
+  if(shot?.returning)sawReturn=true;
+  if(element('genesis-evolve').textContent==='Sem lua em órbita')break;
+ }
+ assert(pausedPair&&sawReturn);
+ assert.equal(element('genesis-phase').textContent,'O material retorna ao planeta');
+ assert.equal(samples.at(-1).disk.length,0);
+ assert(marsSim.state.time<30);
+ console.log('Mars fallback OK: paused pair, return to Earth and finite ending without a satellite.');
  // The shared giant overlay must render finite geometry throughout its lifetime.
  const g=new Proxy({}, {get:(_,key)=>key.startsWith('create')?()=>({addColorStop(){}}):(...args)=>{for(const a of args)if(typeof a==='number')assert(Number.isFinite(a),key);},set:()=>true});
  renderer.available=true;

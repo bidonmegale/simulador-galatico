@@ -30,6 +30,7 @@
   sim.advance(1e-7);
   const after=sim.state.bodies[0],event=sim.state.events[0];
   const effect=window.OrbitaPlanetRenderer.impactEffect(after,event,0);
+  if(planetary)effect.crustTint=source.color;
   // Small-impact visuals include a short synthetic lead on the normal game clock.
   // Here the approach is already sampled and zero on the slider means contact.
   const lead=window.OrbitaPlanetRenderer.IMPACT_LEAD*1000;

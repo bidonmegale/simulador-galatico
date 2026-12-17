@@ -37,12 +37,21 @@
     const radial=normal.reduce((sum,n,k)=>sum+n*velocity[k],0);
     return velocity.map((v,k)=>(v-radial*normal[k])/speed);
   }
+  // Pressure-supported silicate vapor sits above the radius implied by
+  // angular momentum alone. Denser, lower layers rain out first.
+  const torusRadius=rain=>1.32+.57*(rain-1);
+  const rainDuration=p=>p.settle*(p.rain||1)*Math.log(2.6);
   function eject(state,host,projectile,energy,normal,time,oldMass,oldRadius,incoming){
     if(!['planet','moon'].includes(host.kind)||projectile.mass<=0||oldMass<=0||
       !(projectile.disruptive||(projectile.mass>1e-9&&projectile.mass/oldMass>.001)))return 0;
     const count=24;if(state.bodies.length+count+2>1000)return 0;
     const escape2=2*6.6743e-11*oldMass*SOLAR/(oldRadius*1000);
-    const mass=Math.min(host.mass*.35,projectile.mass*.8+energy/(escape2*SOLAR)*.6);
+    // For a uniform launch-speed distribution the mean kinetic energy is
+    // m v_max² / 6. Keep a share for heating, deformation and vaporization.
+    // Otherwise fast impacts could launch several times the energy supplied.
+    const speedRatio=1.35,reducedMass=oldMass*projectile.mass/host.mass;
+    const kineticLimit=3*.82*reducedMass/speedRatio**2;
+    const mass=Math.min(host.mass*.35,kineticLimit,projectile.mass*.8+energy/(escape2*SOLAR)*.6);
     if(mass<=0)return 0;
     const total=host.mass;host.mass-=mass;host.radius*=Math.cbrt(host.mass/total);
     const u=normal,axis=Math.abs(u[2])<.9?[0,0,1]:[0,1,0];
@@ -56,7 +65,7 @@
     // Uniform mass per launch speed. Bound material can dissipate radial
     // motion into a disk only if its angular momentum supports an exterior orbit.
     const tangentFraction=.68+.30*obliquity,radialFraction=Math.sqrt(1-tangentFraction**2);
-    const ceiling=1.35*Math.hypot(...incoming);
+    const ceiling=speedRatio*Math.hypot(...incoming);
     if(!ceiling){host.radius*=Math.cbrt(total/host.mass);host.mass=total;return 0;}
     const escapeStart=Math.min(ceiling,Math.SQRT2*circular);
     const diskStart=Math.min(escapeStart,circular/tangentFraction);
@@ -71,7 +80,10 @@
         // Sample launch speeds across the bound band.
         const speed=low+(high-low)*(fate==='orbit'?(band+.5)/3:.5);
         const side=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
-        const angle=phase*(1-obliquity),tangent=v.map((x,k)=>x*Math.cos(angle)+side[k]*Math.sin(angle));
+        // Pair the two sides of the fan. A single-sided launch gives the
+        // remnant an artificial kick perpendicular to the collision plane.
+        const angle=fate==='orbit'?Math.sin(phase)*(.18+.60*(1-obliquity)):0;
+        const tangent=v.map((x,k)=>x*Math.cos(angle)+side[k]*Math.sin(angle));
         const launch=u.map((x,k)=>speed*(radialFraction*x+tangentFraction*tangent[k]));
         const packet={id:`${batch}-${fate==='orbit'?i:fate}`,name:{orbit:group?'Detritos em acreção':'Detritos do anel',fallback:'Detritos em retorno',escape:'Detritos em fuga'}[fate],
           kind:'moon',parent:host.id,catalog:true,mass:bandMass/samples,radius:Math.cbrt(bandMass/samples*SOLAR/(4/3*Math.PI*silicateDensity))/1000,color:'#ffc38a',
@@ -85,10 +97,15 @@
           // An impact arm has an azimuthal overdensity. Differential rotation
           // brings neighboring condensates into contact at distinct epochs.
           const diskPhase=phase+.65*obliquity*Math.sin(phase);
-          const a=group?outerRadius:innerJ**2/mu,period=2*Math.PI*Math.sqrt(a**3/mu);
+          const rain=1+(i%8+band*.5)/8;
+          const a=group?outerRadius:innerJ**2/mu;
+          // P = 2 pi r² / j. The hot inner stream retains its specific
+          // angular momentum instead of racing around an orbit inside the rock.
+          const period=group?2*Math.PI*Math.sqrt(a**3/mu):
+            2*Math.PI*(radius*torusRadius(rain))**2/Math.max(Math.abs(innerJ),.25*radius*circular);
           packet.rotation_period_days=period;
-          packet.kepler={a,e:0,mean:diskPhase-2*Math.PI*time/period,period,u:[...u],v:[...v]};
-          packet.debris={rain:1+(i%8)/8,lunar:true,batch,group,obliquity,born:time,settle:Math.max(2,period*12),condense:Math.max(30*365.25,period*80)*(group||1),
+          packet.kepler={a,e:0,mean:diskPhase-2*Math.PI*(time%period)/period,period,u:[...u],v:[...v]};
+          packet.debris={rain,lunar:true,batch,group,obliquity,born:time,settle:group?Math.max(2,period*12):2,condense:Math.max(30*365.25,period*80),
             launch:launch.map(x=>x/radius),launch_radius:radius};
         }else{
           packet.stream={batch,fate,born:time,start,launch,mu};
@@ -108,35 +125,58 @@
     // Report inertial launch momenta in solar masses times AU/day.
     for(const band of Object.values(budget))band.momentum=band.momentum.map((v,k)=>v+band.mass*host.velocity[k]);
     state.bodies.push(...packets);
-    return {mass,budget};
+    return {mass,budget,batch};
   }
   function diskMotion(packet,time,offset=0){
-    const n=2*Math.PI/packet.period,age=Math.max(0,time-packet.born),tau=.12*packet.period;
-    const phase=packet.mean+n*packet.born+offset,clock=packet.orbitTime??time;
-    const theta=phase+n*(clock-packet.born),decay=Math.exp(-age/tau),position=[],velocity=[];
-    const cosine=Math.cos(phase),sine=Math.sin(phase),orbitalCos=Math.cos(theta),orbitalSin=Math.sin(theta);
-    for(let k=0;k<3;k++){
-      const u=packet.u[k],v=packet.v[k],a=packet.a;
-      const delta=u-a*(u*cosine+v*sine);
-      const rate=packet.launch[k]-n*a*(-u*sine+v*cosine)+delta/tau;
-      position.push(a*(u*orbitalCos+v*orbitalSin)+(delta+rate*age)*decay);
-      velocity.push(n*a*(-u*orbitalSin+v*orbitalCos)+(rate-(delta+rate*age)/tau)*decay);
+    const {u,v,period,born,launch}=packet,n=2*Math.PI/period,age=Math.max(0,time-born);
+    const clock=packet.orbitTime??time,inner=packet.lunar&&!packet.group;
+    // Damped expansion in cylindrical coordinates. Blending Cartesian
+    // positions used to take chords through the host and out the other side.
+    // The outward, transverse and vertical launch velocities are matched
+    // separately. The returned velocity is the derivative in simulation days.
+    const tau=period*(inner?.080:.094),x=age/tau,decay=Math.exp(-x);
+    const spread=1-(1+x)*decay,ds=x*decay/tau,flight=age*decay,df=(1-x)*decay;
+    const vr=launch[0]*u[0]+launch[1]*u[1]+launch[2]*u[2];
+    const vt=launch[0]*v[0]+launch[1]*v[1]+launch[2]*v[2];
+    const angle=packet.mean+n*(born%period);
+    // Unwrap the phase before adding neighboring grains, keeping a continuous arm.
+    const phase=angle-2*Math.PI*Math.floor((angle+.55)/(2*Math.PI))+offset;
+    const theta=n*(clock-born)+phase*spread+(vt-n)*flight;
+    const omega=n+phase*ds+(vt-n)*df;
+    let target=packet.a,drift=0;
+    if(inner){
+      const duration=rainDuration(packet),t=Math.min(1,age/duration);
+      const surface=1/(packet.radius_scale||1),thickness=torusRadius(packet.rain||1)-1;
+      target=surface*(1+thickness*(1-t**3));
+      drift=t<1?-3*surface*thickness*t*t/duration:0;
     }
-    if(packet.lunar&&!packet.group){
-      // Pressure support in the hot torus fades as silicate vapor condenses.
-      const lifetime=packet.settle*(packet.rain||1),t=Math.min(1,age/lifetime);
-      const rise=1-Math.exp(-((age/packet.period)**2));
-      const lift=(1.7-packet.a)*rise*(1-t*t);
-      const slope=(1.7-packet.a)*(2*age/packet.period**2*(1-rise)*(1-t*t)-2*t*rise/lifetime);
-      for(let k=0;k<3;k++){
-        const radial=packet.u[k]*orbitalCos+packet.v[k]*orbitalSin;
-        position[k]+=lift*radial;
-        velocity[k]+=slope*radial+lift*n*(-packet.u[k]*orbitalSin+packet.v[k]*orbitalCos);
-      }
+    const r=1+(target-1)*spread+vr*flight,dr=(target-1)*ds+drift*spread+vr*df;
+    const c=Math.cos(theta),s=Math.sin(theta),position=[],velocity=[];
+    for(let k=0;k<3;k++){
+      const radial=c*u[k]+s*v[k],transverse=c*v[k]-s*u[k];
+      const vertical=launch[k]-vr*u[k]-vt*v[k];
+      position.push(r*radial+vertical*flight);
+      velocity.push(dr*radial+omega*r*transverse+vertical*df);
     }
     return {position,velocity};
   }
-  function evolve(state){
+  // Both playback and the integrator use the same prediction. Only evolve()
+  // can actually consume a packet and write the contact to the catalogue.
+  function nextConjunction(outer){
+    let hit=null;
+    for(let i=0;i<outer.length;i++)for(let j=i+1;j<outer.length;j++){
+      const a=outer[i],b=outer[j],x=a.kepler,y=b.kepler;
+      const start=Math.max(a.debris.ready??a.debris.born+a.debris.settle*2,b.debris.ready??b.debris.born+b.debris.settle*2);
+      const nx=2*Math.PI/x.period,ny=2*Math.PI/y.period,dn=nx-ny;
+      if(!dn||Math.abs(x.a-y.a)>(a.radius+b.radius)/AU)continue;
+      if(Math.abs(nx*x.a-ny*y.a)>Math.sqrt(2*G*(a.mass+b.mass)*AU/(a.radius+b.radius)))continue;
+      const turn=(y.mean-x.mean-dn*start)*Math.sign(dn);
+      const at=start+((turn%(2*Math.PI)+2*Math.PI)%(2*Math.PI))/Math.abs(dn);
+      if(!hit||at<hit.at)hit={a,b,at};
+    }
+    return hit;
+  }
+  function evolve(state,landings){
     const batches=new Map(),removed=new Set();
     for(const b of state.bodies){
       if(!b.debris?.lunar)continue;
@@ -150,29 +190,20 @@
       const outer=[];
       for(const b of packets){
         const d=b.debris;
-        if(b.kepler.a>=rocheDistance(host)){outer.push(b);continue;}
-        const temperature=900+2600*Math.exp(-(state.time-d.born)/(d.settle*(d.rain||1)));
-        if(temperature>1900)continue;
+        if(d.group&&b.kepler.a>=rocheDistance(host)){outer.push(b);continue;}
+        const condensed=d.born+rainDuration(d);
+        if(state.time<condensed)continue;
+        landings?.push({host,packet:b,time:condensed});
         host.mass+=b.mass;host.radius=Math.cbrt(host.radius**3+b.radius**3);removed.add(b.id);
       }
       // Advance to exact conjunctions so a time jump cannot skip encounters.
       while(outer.length>1){
-        let hit=null;
-        for(let i=0;i<outer.length;i++)for(let j=i+1;j<outer.length;j++){
-          const a=outer[i],b=outer[j],x=a.kepler,y=b.kepler;
-          const start=Math.max(a.debris.ready??a.debris.born+a.debris.settle*2,b.debris.ready??b.debris.born+b.debris.settle*2);
-          const nx=2*Math.PI/x.period,ny=2*Math.PI/y.period,dn=nx-ny;
-          if(!dn||Math.abs(x.a-y.a)>(a.radius+b.radius)/AU)continue;
-          if(Math.abs(nx*x.a-ny*y.a)>Math.sqrt(2*G*(a.mass+b.mass)*AU/(a.radius+b.radius)))continue;
-          const turn=(y.mean-x.mean-dn*start)*Math.sign(dn);
-          const at=start+((turn%(2*Math.PI)+2*Math.PI)%(2*Math.PI))/Math.abs(dn);
-          if(at<=state.time&&(!hit||at<hit.at))hit={a,b,at};
-        }
-        if(!hit)break;
+        const hit=nextConjunction(outer);
+        if(!hit||hit.at>state.time)break;
         const {at}=hit;
         const [a,b]=hit.a.mass>=hit.b.mass?[hit.a,hit.b]:[hit.b,hit.a];
         const x=a.kepler,y=b.kepler,m=a.mass+b.mass;
-        const angle=x.mean+2*Math.PI*at/x.period;
+        const angle=x.mean+2*Math.PI*(at%x.period)/x.period;
         const distance=(x.a*a.mass+y.a*b.mass)/m*AU/host.radius;
         const position=x.u.map((v,k)=>distance*(v*Math.cos(angle)+x.v[k]*Math.sin(angle)));
         const tangent=x.u.map((v,k)=>-v*Math.sin(angle)+x.v[k]*Math.cos(angle));
@@ -182,7 +213,7 @@
         if(host.lunar_contacts.length>32)host.lunar_contacts.shift();
         // Mass-weighted tangential momenta at contact set the circularized orbit.
         const specificJ=(a.mass*2*Math.PI*x.a**2/x.period+b.mass*2*Math.PI*y.a**2/y.period)/m;
-        x.a=specificJ**2/(G*host.mass);x.period=2*Math.PI*Math.sqrt(x.a**3/(G*host.mass));x.mean=angle-2*Math.PI*at/x.period;
+        x.a=specificJ**2/(G*host.mass);x.period=2*Math.PI*Math.sqrt(x.a**3/(G*host.mass));x.mean=(angle-2*Math.PI*(at%x.period)/x.period)%(2*Math.PI);
         a.mass=m;a.radius=Math.cbrt(a.radius**3+b.radius**3);a.debris.ready=at;
         removed.add(b.id);outer.splice(outer.indexOf(b),1);
         if(x.a<rocheDistance(host)){
@@ -190,6 +221,7 @@
           outer.splice(outer.indexOf(a),1);
           a.debris.group=0;delete a.debris.ready;
           if(state.time>=a.debris.born+a.debris.settle*(a.debris.rain||1)){
+            landings?.push({host,packet:a,time:at});
             host.mass+=a.mass;host.radius=Math.cbrt(host.radius**3+a.radius**3);
             removed.add(a.id);
           }
@@ -275,8 +307,8 @@
     }return fields;
   }
   function bodyRecord(body){
-    const record={mass_solar:body.mass,radius_km:body.radius};
-    if(body.composition)record.composition={...body.composition};
+    const record={kind:body.kind,mass_solar:body.mass,radius_km:body.radius};
+    if(body.composition||body.kind==='comet'||body.kind==='asteroid')record.composition=window.OrbitaLab.projectileComposition(body.composition,body.kind);
     else if(body.environment?.composition)record.composition=body.environment.composition;
     else if(body.exoplanet_class)record.composition=body.exoplanet_class;
     return record;
@@ -296,7 +328,11 @@
       const x=Math.min(map.width-1,Math.floor((longitude/(2*Math.PI)+.5)*map.width));
       const y=Math.min(map.height-1,Math.floor((.5-latitude/Math.PI)*map.height));
       const pixel=y*map.width+x;
-      return (parseInt(map.hex[pixel>>2],16)&(8>>(pixel%4)))?'water':'rock';
+      if(parseInt(map.hex[pixel>>2],16)&(8>>(pixel%4))){
+        if(metrics.ice_liters>0)return 'ice';
+        if(metrics.liquid_liters>0||metrics.pending)return 'water';
+      }
+      return 'rock';
     }
     if(metrics.ice_coverage>=1)return 'ice';
     if(body.composition?.metal===100)return 'metal';
@@ -308,6 +344,10 @@
     if(!record||!Number.isFinite(record.mass_solar)||record.mass_solar<0||
       !Number.isFinite(record.radius_km)||record.radius_km<=0)throw new Error('Corpo pré-contato inválido.');
     const result={mass_solar:record.mass_solar,radius_km:record.radius_km};
+    if(record.kind!=null){
+      if(!['star','planet','moon','comet','asteroid','neutron_star','black_hole','pulsar','magnetar'].includes(record.kind))throw new Error('Tipo pré-contato inválido.');
+      result.kind=record.kind;
+    }
     if(record.composition!=null){
       if(typeof record.composition==='string'){
         if(record.composition.length>160)throw new Error('Composição pré-contato inválida.');
@@ -339,7 +379,7 @@
     if(b.parent===a.id)delete b.parent;
     if(a.parent===b.id)delete a.parent;
   }
-  function fuse(state,starts,dt){
+  function fuse(state,starts,dt,beforeContact,afterContact){
     const events=[];let floorFraction=0;
     for(;;){
       const bodies=state.bodies.filter(b=>!b.catalog);let best=null;
@@ -352,6 +392,9 @@
       if(!best)break;
       let {a,b,f}=best;floorFraction=f;
       if(b.id==='sun'||(a.id!=='sun'&&(b.mass>a.mass||(b.mass===a.mass&&b.radius>a.radius))))[a,b]=[b,a];
+      // Finish the preceding climate interval while both worlds still have
+      // their original dimensions, reservoirs and gravity.
+      beforeContact?.(state.time+f*dt);
       delete a.tidal_heating;delete b.tidal_heating;
       const oldMass=a.mass,oldRadius=a.radius;
       const total=a.mass+b.mass,wa=total?a.mass/total:.5,wb=1-wa;
@@ -365,6 +408,7 @@
       const grazing=norm>0&&grazingContact(a,b,normal,incoming);
       let ejected=0;
       if(grazing){
+        pre_contact.second_material=contactMaterial(b,normal.map(v=>-v),state.time+f*dt,state);
         separateWorlds(a,b,ca,cb,normal,grazing.impulse,starts,f,dt);
       }else{
         a.position=a.position.map((v,k)=>wa*v+wb*b.position[k]);a.velocity=a.velocity.map((v,k)=>wa*v+wb*b.velocity[k]);
@@ -381,9 +425,13 @@
         state.bodies=state.bodies.filter(body=>!removed.has(body.id));
         ejected=eject(state,a,b,energy,normal,state.time+f*dt,oldMass,oldRadius,incoming);
       }
-      events.push({pre_contact,ejected_mass_solar:ejected.mass||0,...(ejected.budget?{ejecta_budget:ejected.budget}:{}),id:globalThis.crypto?.randomUUID?.()||`impact-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      const water=typeof pre_contact.projectile.composition==='object'
+        ?b.mass*SOLAR*pre_contact.projectile.composition.water/100:b.environment?.water_liters||0;
+      events.push({pre_contact,ejected_mass_solar:ejected.mass||0,...(ejected.budget?{ejecta_budget:ejected.budget,ejecta_batch:ejected.batch}:{}),id:globalThis.crypto?.randomUUID?.()||`impact-${Date.now()}-${Math.random().toString(36).slice(2)}`,
         type:'collision',number:state.collision_count+events.length+1,time:state.time+f*dt,position,velocity:[...a.velocity],
-        delivered_water_kg:grazing?0:b.mass*1.98847e30*(b.composition?.water||0)/100,names,energy_j:grazing?energy*grazing.lossFraction:energy,impactor_radius_km:impactorRadius,impactor_density:density,incoming_kms:incoming.map(v=>v*AU/86400),normal,survivor:a.id,...(grazing?{second_survivor:b.id,removed:''}:{removed:b.id}),speed_kms:speed,color:a.color});
+        delivered_water_kg:grazing?0:water,names,energy_j:grazing?energy*grazing.lossFraction:energy,impactor_radius_km:impactorRadius,impactor_density:density,incoming_kms:incoming.map(v=>v*AU/86400),normal,survivor:a.id,...(grazing?{second_survivor:b.id,removed:''}:{removed:b.id}),speed_kms:speed,color:a.color});
+      // Resolve this hit before searching the remainder of the swept step.
+      afterContact?.(events.at(-1),a,grazing?b:null);
     }return events;
   }
   function validate(data){
@@ -396,6 +444,7 @@
       const number=e.number??index+1;if(!Number.isInteger(number)||number<0||number>1e9)throw new Error('Número do impacto inválido.');
       const physics={};for(const key of ['ejected_mass_solar','delivered_water_kg','energy_j','impactor_radius_km','impactor_density','crater_km'])if(e[key]!=null){if(typeof e[key]!=='number'||!Number.isFinite(e[key])||e[key]<0||e[key]>1e50)throw new Error('Dados físicos do impacto inválidos.');physics[key]=e[key];}
       if(e.ejecta_budget!=null){
+        if(e.ejecta_batch!=null)physics.ejecta_batch=String(e.ejecta_batch).slice(0,80);
         physics.ejecta_budget={};
         for(const fate of ['fallback','orbit','escape']){
           const band=e.ejecta_budget[fate];
@@ -409,8 +458,10 @@
       }
       if(e.pre_contact!==undefined){
         const record=e.pre_contact;
-        if(!record||!['rock','ice','water','gas','plasma','metal','mixed','unknown'].includes(record.material))throw new Error('Material do contato inválido.');
+        const materials=['rock','ice','water','gas','plasma','metal','mixed','unknown'];
+        if(!record||!materials.includes(record.material)||record.second_material!=null&&!materials.includes(record.second_material))throw new Error('Material do contato inválido.');
         physics.pre_contact={target:validateRecord(record.target),projectile:validateRecord(record.projectile),material:record.material};
+        if(record.second_material!=null)physics.pre_contact.second_material=record.second_material;
       }
       if(e.incoming_kms!=null){
         if(!Array.isArray(e.incoming_kms)||e.incoming_kms.length!==3||e.incoming_kms.some(v=>!Number.isFinite(v)||Math.abs(v)>1e12))throw new Error('Velocidade de chegada inválida.');
@@ -420,5 +471,5 @@
       return {...physics,id:String(e.id||'').slice(0,80),type:'collision',number,time:e.time,speed_kms:e.speed_kms,position:[...e.position],velocity:[...e.velocity],names:e.names.map(n=>String(n).slice(0,40)),survivor:String(e.survivor||'').slice(0,80),removed:String(e.removed||'').slice(0,80),color:e.color};
     });return {events,collision_count:count};
   }
-  window.OrbitaCollisions={tideSettings,tideStress,heatAfterTide,contact,downrange,diskMotion,fuse,validate,evolve,validateBody};
+  window.OrbitaCollisions={tideSettings,tideStress,heatAfterTide,contact,downrange,rocheDistance,rainDuration,nextConjunction,diskMotion,fuse,validate,evolve,validateBody};
 })();

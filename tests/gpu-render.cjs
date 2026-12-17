@@ -6,7 +6,11 @@ const root=path.resolve(__dirname,'..');
 const {decode}=require('../tools/png.cjs');
 function decodeEarth(){const image=decode(fs.readFileSync(path.join(root,'static/assets/earth-geography.png')),true);return {...image,pixels:image.pixels.toString('base64')};}
 const materials=JSON.parse(fs.readFileSync(path.join(root,'static/assets/surfaces/manifest.json')));
-const surfaceImages=Object.fromEntries(Object.entries(materials.maps).map(([name,filename])=>{const image=decode(fs.readFileSync(path.join(root,'static/assets/surfaces',filename)),true);return [name,{...image,pixels:image.pixels.toString('base64')}];}));
+function loadSurface(name){
+ const file=path.join(root,'static/assets/surfaces',materials.maps[name]);
+ const image=decode(fs.readFileSync(file),true);
+ return {...image,pixels:image.pixels.toString('base64')};
+}
 function pngImage(width,height,pixels){
  const crc=buffer=>{let n=0xffffffff;for(const byte of buffer){n^=byte;for(let i=0;i<8;i++)n=(n>>>1)^((n&1)?0xedb88320:0);}return (n^0xffffffff)>>>0;};
  const chunk=(type,data)=>{const body=Buffer.concat([Buffer.from(type),data]),out=Buffer.alloc(body.length+8);out.writeUInt32BE(data.length);body.copy(out,4);out.writeUInt32BE(crc(body),body.length+4);return out;};
@@ -25,22 +29,81 @@ const gl=new Proxy({}, {get:(_,key)=>{
  if(String(key).startsWith('uniform'))return (name,...args)=>recorded.push({name,kind:key,value:ArrayBuffer.isView(args.at(-1))?Array.from(args.at(-1)):args.at(-1)});
  return ()=>{};
 }});
-const canvas={width:0,height:0,getContext:()=>gl,addEventListener(){}};
-const env={window:{devicePixelRatio:1,ORBITA_PLANET_ASSETS:{surfaces:Object.fromEntries(Object.keys(materials.maps).map(name=>[name,'baked-material']))}},document:{createElement:()=>canvas},WebGLRenderingContext:function(){},Image:class{set src(v){this.onload();}},performance:{now:()=>1000}};
+const atlasContext={createImageData(w,h){return {data:new Uint8ClampedArray(w*h*4)};},putImageData(){}};
+const canvas={width:0,height:0,getContext:kind=>kind==='2d'?atlasContext:gl,addEventListener(){}};
+const target=new Proxy({},{get:()=>()=>{}});
+const env={window:{devicePixelRatio:1,ORBITA_PLANET_ASSETS:{surfaces:Object.fromEntries(Object.keys(materials.maps).map(name=>[name,'baked-material']))}},document:{createElement:()=>({...canvas})},WebGLRenderingContext:function(){},Image:class{set src(v){this.onload();}},performance:{now:()=>1000}};
 vm.createContext(env);for(const file of ['initial-state','lab-profiles','lab','collisions','local-engine','star-catalog','galaxy-renderer','planet-renderer'])vm.runInContext(fs.readFileSync(path.join(root,`static/${file}.js`),'utf8'),env);
 const R=env.window.OrbitaPlanetRenderer,renderer=new R(),frames=[];
 for(const name of Object.keys(materials.maps))renderer.surfaceTextures.set(name,{ready:true,texture:{}});
 const earthTexture=decodeEarth(),flipped=Buffer.from(earthTexture.pixels,'base64'),geography=Buffer.alloc(flipped.length);
 for(let y=0;y<earthTexture.height;y++)flipped.copy(geography,y*earthTexture.width*4,(earthTexture.height-1-y)*earthTexture.width*4,(earthTexture.height-y)*earthTexture.width*4);
 renderer.earthPixels={width:earthTexture.width,height:earthTexture.height,data:geography};
-const capture=(name,body,options={})=>{recorded=[];assert(renderer.draw({drawImage(){}},body,0,0,200,{time:0,yaw:.35,pitch:.75,light:[.52,.72,.46],now:3000,...options}));frames.push({name,size:frameResolution,surface:bodyTexture(body),uniforms:recorded});};
+const capture=(name,body,options={})=>{recorded=[];assert(renderer.draw(target,body,0,0,200,{time:0,yaw:.35,pitch:.75,light:[.52,.72,.46],now:3000,...options}));frames.push({name,size:frameResolution,surface:bodyTexture(body),uniforms:recorded});};
 function bodyTexture(body){
  const key=materials.maps[body.name]?body.name:['Lua','Mercúrio','Callisto','Ganymede'][Math.floor(R.profile(body).seed*16)%4];
- return body.exoplanet_class==='gas'||body.name==='Terra'||['Vênus','Titan'].includes(body.name)?null:surfaceImages[key]?key:null;
+ return body.exoplanet_class==='gas'||body.name==='Terra'||['Vênus','Titan'].includes(body.name)?null:materials.maps[key]?key:null;
 }
+// Fast focused cloud render avoids traversing the exoplanet catalog.
+if(process.argv[2]==='earth-clouds'){
+ const earth=env.window.ORBITA_INITIAL.bodies.find(b=>b.name==='Terra');
+ for(const [name,opts] of [['Terra',{}],['Pacifico',{yaw:3.5}],['polo-norte',{pitch:1.5}],['polo-sul',{pitch:-1.5}],['emenda',{yaw:Math.PI}],['tempo-30',{now:30000}]] )capture(name,earth,opts);
+ const base=frames[0],solid=value=>({width:1,height:1,pixels:Buffer.from([0,value,0,255]).toString('base64')});
+ for(const [name,air,green] of [['limpa',1,0],['densa',1,255],['vacuo',0,255],['vacuo-limpa',0,0]])frames.push({...base,name,clouds:solid(green),uniforms:base.uniforms.map(u=>u.name==='uAir'?{...u,value:air}:u)});
+ const a=decode(fs.readFileSync(path.join(root,'static/assets/earth-clouds.png')),true);
+ fs.writeFileSync(path.join(process.argv[3],'input.json'),JSON.stringify({vertex:R.vertexShader,fragment:R.fragmentShader,earth:earthTexture,clouds:{...a,pixels:a.pixels.toString('base64')},surfaces:{},frames}));
+ return;
+}
+const aftermathOnly=process.env.ORBITA_AFTERMATH_ONLY==='1';
+if(aftermathOnly&&process.argv[2]==='check'){
+ const output=JSON.parse(fs.readFileSync(path.join(process.argv[3],'output.json'),'utf8'));
+ const destination=path.resolve(process.argv[4]||'/tmp/orbita-renders'),images=new Map();
+ fs.mkdirSync(destination,{recursive:true});
+ for(const {name,size,pixels} of output.frames){
+  const data=Buffer.from(pixels,'base64');
+  assert.equal(data.length,size*size*4);
+  images.set(name,{pixels:data,size});
+  fs.writeFileSync(path.join(destination,name+'.png'),pngImage(size,size,data));
+ }
+ require('./gpu-aftermath.cjs').check(images);
+ return;
+}
+if(aftermathOnly||process.argv[2]==='planet-catalog'){
+ const directory=process.argv[3];
+ if(aftermathOnly){
+  require('./gpu-aftermath.cjs').scenes(env.window,capture);
+  for(const frame of frames)frame.size=512;
+ }else{
+  const initial=env.window.ORBITA_INITIAL.bodies;
+  const bodies=initial.filter(body=>body.kind==='planet');
+  for(const system of env.window.ORBITA_STAR_CATALOG.planetary_systems){
+   const scenario=env.window.OrbitaExoplanets.create(system.star_id,'2026-11-03T00:00:00Z');
+   for(const body of scenario.bodies.filter(body=>body.kind==='planet')){
+    const category=body.name==='J1407b'?'J1407b':body.exoplanet_class;
+    if(!bodies.some(entry=>entry.category===category))bodies.push({...body,category});
+   }
+   if(bodies.some(b=>b.category==='gas')&&bodies.some(b=>b.category==='rock')&&bodies.some(b=>b.category==='J1407b'))break;
+  }
+  assert.deepEqual(new Set(bodies.map(b=>b.category).filter(Boolean)),new Set(['rock','gas','J1407b']));
+  bodies.push({id:'custom-planet',kind:'planet',name:'Novo planeta',color:'#b9a2ff',mass:3.003e-6,radius:6371});
+  for(const body of bodies)capture(body.name,body);
+ }
+ const used=new Set(frames.filter(frame=>frame.uniforms.some(u=>u.name==='uSurfaceReady'&&u.value===1)).map(frame=>frame.surface));
+ // For the aftermath scenes, leave an existing mipmapped texture bound
+ // when uSurfaceReady is zero. This avoids recompiling the entire program
+ // on software GLES just to swap an unused sampler for a 1 × 1 texture.
+ for(const frame of frames)if(!used.has(frame.surface))frame.surface=aftermathOnly?'Lua':null;
+ const surfaces=Object.fromEntries([...used].map(name=>[name,loadSurface(name)]));
+ fs.writeFileSync(path.join(directory,'input.json'),JSON.stringify({vertex:R.vertexShader,fragment:R.fragmentShader,earth:earthTexture,clouds:(()=>{const a=decode(fs.readFileSync(path.join(root,"static/assets/earth-clouds.png")),true);return {...a,pixels:a.pixels.toString("base64")};})(),surfaces,frames}));
+ return;
+}
+const surfaceImages=Object.fromEntries(Object.keys(materials.maps).map(name=>[name,loadSurface(name)]));
 const sun=env.window.ORBITA_INITIAL.bodies.find(b=>b.name==='Sol');
 for(const seconds of [0,12])capture('Sol-'+seconds,sun,{now:seconds*1000});
 capture('estrela-azul',{...sun,color:'#9bbcff'},{now:0});
+capture('estrela-rubra',{...sun,color:'#ff845b'},{now:0});
+capture('Sol-orbital',sun,{now:0,pixelRatio:.1});
+capture('Sol-girado',sun,{now:0,roll:Math.PI/2});
 renderer.reducedMotion=true;capture('Sol-reduzido-0',sun,{now:0});capture('Sol-reduzido-12',sun,{now:12000});renderer.reducedMotion=false;
 const stellarPoint=R.worldToSurface(sun,R.viewMatrix(.35,.75).slice(6,9),0);
 renderer.impactVisuals.set('stellar-test',{born:1000,point:stellarPoint,power:1,scale:.045,duration:20000,gravity:274,event:{survivor:sun.id,time:0,energy_j:1e25}});
@@ -79,6 +142,15 @@ for(const [name,material,yaw,pitch] of [['Terra','rock',.35,.75],['Terra','water
   capture((material==='rock'?'pluma-':'pluma-'+material+'-')+age,body,{yaw,pitch,now,zoom:3,center:[.60,.08]});
   // Freeze weather so the sequence shows the blast, not ordinary wind.
   frames.at(-1).uniforms=frames.at(-1).uniforms.map(u=>u.name==='uWeatherTime'?{...u,value:0}:u);
+ }
+ if(material==='rock'){
+  for(const [id,composition] of [['cometa',{water:70,rock:25,metal:5}],['metal',{metal:90,rock:10,water:0}]]){
+   renderer.impactVisuals.get('gpu-impact').event.pre_contact={material,projectile:{composition}};
+   for(const age of [.4,2]){
+    capture('pluma-'+id+'-'+age,body,{yaw,pitch,now:1550+age*19450/19,zoom:3,center:[.60,.08]});
+    frames.at(-1).uniforms=frames.at(-1).uniforms.map(u=>u.name==='uWeatherTime'?{...u,value:0}:u);
+   }
+  }
  }
  renderer.impactVisuals.clear();
 }
@@ -125,14 +197,14 @@ renderer.observeImpacts(repeated.state,true);
 const repeatedBody=repeated.state.bodies.find(b=>b.name==='Marte');
 renderer.freezeRotation(repeatedBody,0,'lab');
 for(let i=0;i<3;i++){
- repeated.request('lab-action',{target:repeatedBody.id,action:'meteor',diameter_km:10,density:3000,speed_kms:20,latitude_deg:-20+i*20,longitude_deg:-50+i*30});
+ repeated.request('lab-action',{target:repeatedBody.id,action:'meteor',diameter_km:i===2?100:10,density:3000,speed_kms:20,latitude_deg:-20+i*20,longitude_deg:-50+i*30});
  const projectile=repeated.state.bodies.at(-1).id;renderer.observeImpacts(repeated.state);
  repeated.advance(.5);renderer.observeImpacts(repeated.state);
  assert(repeated.state.events.some(e=>e.removed===projectile));assert.equal(repeatedBody.environment.craters.length,i+1);
  const view=renderer.impactView(repeatedBody,3000,projectile);assert(view);
  capture('cratera-sucessiva-'+(i+1),repeatedBody,{...view,time:repeated.state.time,comparison:true});
- const saved=repeatedBody.environment.craters;repeatedBody.environment.craters=[];
- capture('sem-crateras-'+(i+1),repeatedBody,{...view,time:repeated.state.time,comparison:true});
+ const saved=repeatedBody.environment.craters;repeatedBody.environment.craters=saved.slice(0,-1);
+ capture('sem-ultima-cratera-'+(i+1),repeatedBody,{...view,time:repeated.state.time,comparison:true});
  repeatedBody.environment.craters=saved;
 }
 for(const name of ['Terra','Júpiter','Saturno','Vênus','Titan','Lua']){
@@ -146,10 +218,19 @@ for(const seconds of [0,600,3600,14400]){
  capture('nuvens-terra-'+seconds,body,{now:seconds*1000});
  frames.push({name:'limpa-terra-'+seconds,size:frameResolution,surface:null,uniforms:recorded.map(u=>u.name==='uAir'?{...u,value:0}:u)});
 }
-for(const name of ['Júpiter','Saturno']){
+for(const name of ['Júpiter','Saturno','Urano','Netuno','Vênus','Titan']){
  const body=env.window.ORBITA_INITIAL.bodies.find(b=>b.name===name);
  capture('cinema-0-'+name,body,{...R.homeView(body,0),now:0});
  capture('cinema-3-'+name,body,{...R.homeView(body,0),now:3000});
+ if(['Urano','Netuno','Vênus','Titan'].includes(name)){
+  const home=R.homeView(body,0);
+  capture('cinema-3600-'+name,body,{...home,now:3600000});
+  capture('sem-sol-'+name,body,{...home,now:0,light:null});
+  capture('comparacao-'+name,body,{...home,now:26000,comparison:true});
+  renderer.reducedMotion=true;
+  capture('movimento-reduzido-'+name,body,{...home,now:26000});
+  renderer.reducedMotion=false;
+ }
 }
 // Long-running weather must not shear apart or relocate the persistent storm.
 const stormTimes=[0,3,30,120,600,3600];
@@ -222,6 +303,21 @@ for(const [name,ms,view] of [['borda',0,{}],['comprimida',950,{}],['oculta',500,
  frame.size=512;frame.surface='Lua';
  frame.uniforms=frame.uniforms.map(u=>u.name==='uImpactorMap'?{...u,value:1}:u);
  frames.push({...frame,name:frame.name+'-base',uniforms:frame.uniforms.map(u=>u.name==='uImpactorShape'?{...u,value:[0,0,0,0]}:u)});
+}
+// Sample a real tracked plate while the shared Canvas copy is emerging.
+{
+ const effect=renderer.impactVisuals.get(collision.id);
+ const path=effect.armPaths.find(p=>p.plate?.slot===0);
+ const seconds=.12+path.plate.rank*6.2+.80;
+ capture('vapor-placa',impactGlobe,{time:collision.time,rotationTime:collision.time,now:effect.born+seconds*1000,yaw:sideYaw+.33,pitch:1.48});
+ const frame=frames.at(-1),atlas=renderer.uploadedCrust;
+ assert(frame.uniforms.find(u=>u.name==='uCrustCount').value>0);
+ frame.size=512;frame.surface={width:atlas.canvas.width,height:atlas.canvas.height,pixels:Buffer.from(atlas.pixels).toString('base64')};
+ frame.uniforms=frame.uniforms.map(u=>u.name==='uCrustMap'?{...u,value:1}:u);
+ frames.push({...frame,name:'vapor-placa-base',uniforms:frame.uniforms.map(u=>{
+  if(u.name!=='uEjectaSlabs[0]')return u;
+  const values=u.value.slice();values.fill(0,0,8);return {...u,value:values};
+ })});
 }
 // Use the launch and observation paths for Mars on both sides of a collision.
 for(const launched of [false,true]){
@@ -324,7 +420,12 @@ if(process.argv[2]==='prepare'){
  // Optional smaller framebuffer for software GLES on constrained machines.
  const sizeLimit=Number(process.env.ORBITA_GPU_SIZE);
  if(sizeLimit>=256)for(const frame of frames)frame.size=Math.min(frame.size,sizeLimit);
- fs.writeFileSync(path.join(directory,'input.json'),JSON.stringify({vertex:R.vertexShader,fragment:R.fragmentShader,earth:earthTexture,surfaces:surfaceImages,frames:tideOnly?frames.filter(f=>f.name.startsWith('mare-')):magmaOnly?frames.filter(f=>/^magma-/.test(f.name)):contactOnly?frames.filter(f=>/^(contato-|vapor-)/.test(f.name)):fragmentOnly?frames.filter(f=>/^fragmento-/.test(f.name)):fractureOnly?frames.filter(f=>/^fratura-/.test(f.name)):j1407Only?frames.filter(f=>/^J1407b/.test(f.name)||['Saturno','Saturno-Sol-oposto','Urano','Urano-Sol-oposto'].includes(f.name)):impactOnly?frames.filter(f=>/^(impacto-|referencia-|pluma-)/.test(f.name)):frames}));
+ // The catalogue smoke check measures nonempty area as a fraction of the
+ // frame. Keep all systems when their full-size RGBA output exceeds Node's
+ // JSON string limit, independently of the resolution of impact comparisons.
+ const catalogLimit=Number(process.env.ORBITA_GPU_CATALOG_SIZE);
+ if(catalogLimit>=32)for(const frame of frames)if(frame.name.startsWith('exoplaneta-'))frame.size=Math.min(frame.size,catalogLimit);
+ fs.writeFileSync(path.join(directory,'input.json'),JSON.stringify({vertex:R.vertexShader,fragment:R.fragmentShader,earth:earthTexture,clouds:(()=>{const a=decode(fs.readFileSync(path.join(root,"static/assets/earth-clouds.png")),true);return {...a,pixels:a.pixels.toString("base64")};})(),surfaces:surfaceImages,frames:tideOnly?frames.filter(f=>f.name.startsWith('mare-')):magmaOnly?frames.filter(f=>/^magma-/.test(f.name)):contactOnly?frames.filter(f=>/^(contato-|vapor-)/.test(f.name)):fragmentOnly?frames.filter(f=>/^fragmento-/.test(f.name)):fractureOnly?frames.filter(f=>/^fratura-/.test(f.name)):j1407Only?frames.filter(f=>/^J1407b/.test(f.name)||['Saturno','Saturno-Sol-oposto','Urano','Urano-Sol-oposto'].includes(f.name)):impactOnly?frames.filter(f=>/^(impacto-|referencia-|pluma-)/.test(f.name)):frames}));
 }else{
  assert.equal(process.argv[2],'check','Use bash tests/gpu-render.sh [output-directory].');
  const output=JSON.parse(fs.readFileSync(path.join(directory,'output.json'),'utf8'));
@@ -335,6 +436,12 @@ if(process.argv[2]==='prepare'){
   const pixels=Buffer.from(frame.pixels,'base64');let visible=0;for(let i=3;i<pixels.length;i+=4)if(pixels[i]>100)visible++;
   assert(visible>frame.size**2*.03,frame.name+' empty render');images.set(frame.name,{pixels,size:frame.size});
   fs.writeFileSync(path.join(destination,frame.name+'.png'),pngImage(frame.size,frame.size,pixels));
+ }
+ if(images.has('vapor-placa')){
+  const plate=images.get('vapor-placa').pixels,base=images.get('vapor-placa-base').pixels;
+  let visible=0;
+  for(let i=0;i<base.length;i+=4)if(Math.abs(plate[i]-base[i])+Math.abs(plate[i+1]-base[i+1])+Math.abs(plate[i+2]-base[i+2])>20)visible++;
+  assert(visible>2,'The recorded slab is visible through the volume during handoff');
  }
  if(tideOnly||images.has('mare-Lua-fria')){
   for(const world of ['Terra','Lua']){
@@ -516,6 +623,19 @@ if(process.argv[2]==='prepare'){
     assert.notDeepEqual(images.get(prefix+earlier).pixels,images.get(prefix+later).pixels,material+' must evolve through every stage');
    }
   }
+  for(const age of [.4,2]){
+   const baseline=images.get('pluma-'+age).pixels;
+   for(const type of ['cometa','metal']){
+    const pixels=images.get('pluma-'+type+'-'+age).pixels;
+    let changed=0,blue=0;
+    for(let i=0;i<pixels.length;i+=4){
+     const delta=pixels[i+2]-baseline[i+2];
+     if(Math.abs(delta)>2)changed++;
+     blue+=delta;
+    }
+    assert(changed>30&&blue>0,type+' must affect the plume at '+age);
+   }
+  }
   console.log(`Impact GLSL OK: ${output.frames.length} real renders, four materials, five stages, finite volumes and changing pixels.`);
   process.exit(0);
  }
@@ -530,7 +650,26 @@ if(process.argv[2]==='prepare'){
  }
  assert(activity>firstSun.size**2*.03,'Stellar convection must animate');
  assert(corona>firstSun.size**2*.01,'Stellar corona must extend beyond the photosphere');
- assert.notDeepEqual(firstSun.pixels,images.get('estrela-azul').pixels,'Stellar colors must retain their identity');
+ // A quarter turn of the camera must rotate the plasma loops along with the disk.
+ const rolled=images.get('Sol-girado'),blue=images.get('estrela-azul'),red=images.get('estrela-rubra');
+ let rotatedError=0,coronalFlux=0,warmth=0,coolness=0,samples=0;
+ for(let y=0,n=firstSun.size;y<n;y++)for(let x=0;x<n;x++){
+  const r=Math.hypot(x+.5-n/2,y+.5-n/2)*2.8/n,at=(y*n+x)*4;
+  if(r>1.02&&r<1.35){
+   const rotated=((n-1-x)*n+y)*4;
+   rotatedError+=Math.abs(rolled.pixels[at+3]-firstSun.pixels[rotated+3]);
+   coronalFlux+=firstSun.pixels[rotated+3];
+  }
+  if(r<.9){
+   warmth+=red.pixels[at]-red.pixels[at+2];
+   coolness+=blue.pixels[at+2]-blue.pixels[at];
+   samples++;
+  }
+ }
+ assert(rotatedError<coronalFlux*.025,'Coronal loops must not be fixed to the screen');
+ assert(warmth>samples*35&&coolness>samples*25,'Stellar colors must retain their identity');
+ const orbital=images.get('Sol-orbital');
+ assert(orbital.size<=64&&orbital.pixels[(orbital.size/2*orbital.size+orbital.size/2)*4+3]===255,'Small stars need an opaque disk');
  assert.notDeepEqual(images.get('Sol-impacto').pixels,images.get('Sol-impacto-referencia').pixels,'Stellar finish must retain volumetric impact effects');
  // Atmosphere extends outside the solid limb and vanishes when removed.
  for(const name of ['Titan','Vênus']){
@@ -571,7 +710,7 @@ if(process.argv[2]==='prepare'){
   assert(difference/(a.size*a.size*3)>.05,material+' impact did not affect the rendered pixels');
  }
  for(let i=1;i<=3;i++){
-  const a=images.get('cratera-sucessiva-'+i),b=images.get('sem-crateras-'+i);let changed=0;
+  const a=images.get('cratera-sucessiva-'+i),b=images.get('sem-ultima-cratera-'+i);let changed=0;
   for(let p=0;p<a.pixels.length;p+=4)if([0,1,2].some(c=>Math.abs(a.pixels[p+c]-b.pixels[p+c])>5))changed++;
   assert(changed>20,'Permanent crater '+i+' must remain visible after consecutive impacts.');
  }
@@ -585,6 +724,43 @@ if(process.argv[2]==='prepare'){
   for(let i=0;i<a.pixels.length;i+=4){if(a.pixels[i+3]>200)visible++;if(Math.abs(a.pixels[i]-b.pixels[i])>3)changed++;}
   assert(changed>visible*.03,name+' atmospheric movement must be perceptible within three seconds, with a locked globe.');
  }
+ for(const name of ['Netuno','Urano','Titan','Vênus']){
+  const first=images.get('cinema-0-'+name),later=images.get('cinema-3600-'+name);
+  for(const prefix of ['sem-sol-','comparacao-','movimento-reduzido-']){
+   assert(first.pixels.equals(images.get(prefix+name).pixels),prefix+name+' must keep the fully lit, fixed-time appearance');
+  }
+  // Unbounded shear creates high-frequency horizontal stripes. Measure
+  // adjacent rows inside the globe, avoiding the limb, rings and backdrop.
+  const n=first.size,radius=n/(name==='Urano'?5.1:2.24);
+  let start=0,end=0,moving=0,count=0;
+  const soon=images.get('cinema-3-'+name);
+  for(let y=1;y<n;y++)for(let x=0;x<n;x++){
+   if(Math.hypot(x+.5-n/2,y+.5-n/2)>radius*.88)continue;
+   const at=(y*n+x)*4;
+   start+=Math.abs(first.pixels[at]-first.pixels[at-4*n]);
+   end+=Math.abs(later.pixels[at]-later.pixels[at-4*n]);
+   if(Math.abs(first.pixels[at]-soon.pixels[at])>2)moving++;
+   count++;
+  }
+  assert(moving>count*.025,name+' cloud structures must move within three seconds');
+  assert(end>start*.4&&end<start*1.9,name+' cloud detail must stay coherent after one hour');
+ }
+ // The bright companion clouds should still skirt the Neptune vortex after
+ // an hour, even though the texture within the storm keeps circulating.
+ const neptune=env.window.ORBITA_INITIAL.bodies.find(b=>b.name==='Netuno');
+ const spot=R.surfaceProjection(neptune,-.35*180/Math.PI,.9*180/Math.PI,{...R.homeView(neptune,0),time:0});
+ for(const seconds of [0,3,3600]){
+  const {pixels,size}=images.get('cinema-'+seconds+'-Netuno');
+  let bright=0,core=0,total=0;
+  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+   const dx=((x+.5)/size-.5)*2.24-spot[0],dy=((y+.5)/size-.5)*2.24-spot[1];
+   const at=(y*size+x)*4;
+   if(Math.abs(dx)<.31&&dy>.055&&dy<.21&&pixels[at]>158)bright++;
+   if(Math.hypot(dx,dy)<.05){core+=pixels[at+2]-pixels[at];total++;}
+  }
+  assert(bright>size*size*.00032&&core>total*60,'Neptune vortex lost at '+seconds+' seconds');
+ }
+ console.log('Stellar rotation, spectral colors, ice giant storms and long-term atmospheric motion OK.');
  // Compare cloud coverage and spatial variation inside the disk, excluding its halo.
  let initialCloudRoughness;
  for(const seconds of [0,600,3600,14400]){

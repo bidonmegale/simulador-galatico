@@ -130,3 +130,20 @@ renderer.impactVisuals.set('limb',{...effect,point:behindLimb});
 commands.length=0;
 renderer.drawImpactOverlay(graphics,earth,0,0,300,{now:effect.born+1550});
 assert(commands.some(([op,x,y])=>op==='arc'&&Math.hypot(x,y)>300),'Lofted debris can clear the horizon while its contact point remains hidden');
+
+// The laboratory launches all three mixtures as asteroids. Their visible
+// differences must follow composition, including before plasma ignition.
+function entryPalette(composition,strength){
+ const colors=[];
+ const brush=new Proxy(graphics,{get:(g,k)=>k==='createLinearGradient'||k==='createRadialGradient'
+  ?()=>({addColorStop:(t,color)=>colors.push(color)}):g[k]});
+ R.drawMeteorHead(brush,90,50,1,1,5,300,false,strength,{kind:'asteroid',composition});
+ return colors;
+}
+const icyMix={water:70,metal:5,rock:25},metalMix={metal:90,rock:10,water:0};
+assert.equal(entryPalette(metalMix,0).length,0);
+assert(entryPalette(icyMix,0).length>0);
+assert.notDeepEqual(entryPalette(icyMix,1),entryPalette(metalMix,1));
+assert.notDeepEqual(entryPalette(metalMix,1),entryPalette({rock:100},1));
+assert.deepEqual(entryPalette(icyMix,1),entryPalette(icyMix,1));
+console.log('Entry palettes OK: icy coma above the atmosphere and distinct plasma colors.');

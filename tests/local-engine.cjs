@@ -37,7 +37,7 @@ engine.request('add',{name:'Escape',kind:'asteroid',mass:0,radius:1,mode:'cartes
 assert.equal(engine.state.bodies.length,471);
 engine.request('reset');assert.equal(engine.state.bodies.length,469);assert.equal(engine.state.time,0);
 engine.request('remove',{id:engine.state.bodies.find(b=>b.name==='Terra').id});assert(!engine.state.bodies.some(b=>b.parent===moon.parent));
-const html=fs.readFileSync('Abrir Orbita.html','utf8');
+const html=fs.readFileSync('Abrir Galaxy Simulator.html','utf8');
 assert(!/<script[^>]+src=|<link[^>]+href=/i.test(html),'Offline artifact must have no external scripts or stylesheets.');
 assert(html.includes('const localSimulation = new window.OrbitaLocalSimulation();'));
 assert(!html.includes("fetch('/api/"),'The standalone must never call a backend.');

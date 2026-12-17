@@ -2,7 +2,7 @@
 (() => {
 const vertex=`attribute vec2 aPosition; varying vec2 vPosition;
 void main(){vPosition=aPosition;gl_Position=vec4(aPosition,0.0,1.0);}`;
-const fragment=`precision highp float;
+const sharedShader=`precision highp float;
 varying vec2 vPosition;
 uniform float uExtent,uType,uRotation,uTilt,uHasSun,uDetail,uEarthReady;
 uniform float uZoom,uAir,uVolumeQuality;uniform vec2 uViewOffset;
@@ -22,7 +22,8 @@ uniform vec4 uCraterSites[8];uniform float uCraterHeat[8];
 uniform vec3 uBlastPoint;uniform float uGiantImpact,uBlastAge,uBlastPower,uAtmosphericImpact,uBlastScale,uBlastMaterial;
 uniform vec3 uLight,uTint;
 uniform mat3 uViewToWorld;
-uniform sampler2D uEarth,uSurface;
+uniform sampler2D uEarth,uSurface,uEarthClouds;
+uniform float uEarthCloudsReady;
 uniform float uSurfaceReady;
 const float PI=3.141592653589793;
 float hash(float n){return fract(sin(n)*43758.5453);}
@@ -121,8 +122,10 @@ vec3 weatherCoordinate(vec3 p){
  float latitude=asin(clamp(p.z,-1.,1.));
  float speed=(uType==3.||uType==4.)?.045:.018;
  float jets=sin(latitude*9.)*.55+sin(latitude*21.)*.12;
- // Earth weather deforms gently instead of accumulating latitude shear forever.
- float drift=uType==1.?uWeatherTime*.012+jets*.10*sin(uWeatherTime*.025):uWeatherTime*speed*(1.+jets);
+ // The mean wind keeps circulating. Bound the displacement between latitude
+ // bands so hours of observing cannot stretch a cloud into subpixel stripes.
+ float travel=uWeatherTime*speed;
+ float drift=uType==1.?uWeatherTime*.012+jets*.10*sin(uWeatherTime*.025):travel+jets*.19*sin(travel/.19);
  return rotateZ(p,drift);
 }
 vec3 shockCloudCoordinate(vec3 point,out float compression,out float clearing){
@@ -171,8 +174,175 @@ void applySurfaceClimate(inout vec3 color,inout float landMask,out float freeze,
   else color=mix(color,vec3(.10,.28,.10)*(.7+.6*detail),greenery*vegetation*.85);
  }
 }
+// Orthographic camera rays share the terrain's view, tilt and spin transforms.
+vec3 earthCloudShell(vec2 q,float height){
+ float blend=smoothstep(900.,2400.,2./max(.00001,uPixelSize))*step(.75,uVolumeQuality);
+ float radius=1.+height/6371.*blend;
+ return bodyNormal(uViewToWorld*normalize(vec3(q,sqrt(max(0.,radius*radius-dot(q,q))))));
+}
+// The second set of UVs moves the wrap by half a turn. Both reads use
+// REPEAT, so the sampled texels match, but only the continuous coordinates
+// provide correct implicit mip derivatives in a quad crossing longitude 180.
+vec3 cloudTexels(vec3 p){
+ vec2 uv=vec2(atan(p.y,p.x)/(2.*PI)+.5,asin(clamp(p.z,-1.,1.))/PI+.5);
+ vec2 wrapped=vec2(fract(uv.x+.5)-.5,uv.y);
+ vec3 primary=texture2D(uEarthClouds,uv).rgb;
+ vec3 alternate=texture2D(uEarthClouds,wrapped).rgb;
+ return abs(uv.x-.5)>.25?alternate:primary;
+}
+vec3 earthCloudAtlas(vec3 cloudPoint){
+ vec3 density=cloudTexels(cloudPoint);
+ vec3 high=rotateZ(cloudPoint,.025*sin(uWeatherTime*.018)*(1.-cloudPoint.z*cloudPoint.z));
+ density.b=cloudTexels(high).b;
+ return density;
+}
+// Optical depths compose after the coastal finish; never depend on sunlight.
+vec3 earthCloudDensity(vec3 b,out float response){
+ float compression,clearing;vec3 cloudPoint=weatherCoordinate(shockCloudCoordinate(b,compression,clearing));
+ response=max(0.,uAir)*(1.+1.8*compression)*(1.-clamp(clearing,0.,1.));
+ if(uEarthCloudsReady>.5){
+  return earthCloudAtlas(cloudPoint);
+ }
+  vec3 cloudFlow=rotateZ(cloudPoint,.04+.06*sin(cloudPoint.z*5.));
+  vec3 curl=vec3(fbm(cloudFlow*5.),fbm(cloudFlow*5.+vec3(5.,2.,1.)),fbm(cloudFlow*5.+vec3(1.,7.,3.)))-.5;
+  vec3 flow=cloudFlow*vec3(10.,10.,16.)+curl*2.8;
+  float systems=smoothstep(.40,.64,fbm(cloudFlow*3.7+vec3(4.,1.,7.)));
+  float cloudBase=fbm(flow+vec3(2.,0.,.1));
+  float wisps=fbm(flow*3.8+curl*2.);
+  // A meandering midlatitude front on the sphere, broken into weather systems.
+  float frontLat=.50+.22*(cloudFlow.x*cloudFlow.x-cloudFlow.y*cloudFlow.y)+.17*cloudFlow.y+.13*curl.z;
+  float across=(abs(cloudFlow.z)-frontLat)/(.062+.028*systems);
+  float frontal=exp(-across*across)*smoothstep(.29,.58,cloudBase+systems*.17);
+  float threads=.5+.5*sin(across*11.+curl.x*6.+wisps*3.);
+  float cloud=pow(smoothstep(.54,.74,cloudBase+(wisps-.5)*.12),1.35)*systems*.72;
+  cloud+=frontal*(.44+.30*threads+.23*wisps)*1.;
+
+ return vec3(cloud*.5,cloud*.5,cloud*.12);
+}
+vec3 earthCloudCompose(vec3 color,vec3 density,float response){
+ vec3 tau=density*vec3(1.2,3.5,.45)*response,alpha=vec3(1.)-exp(-tau);
+ color=mix(color,vec3(.90,.94,.97),alpha.r);
+ color=mix(color,vec3(.99,.99,.98),alpha.g);
+ return mix(color,vec3(.95,.97,1.),alpha.b);
+}
+
 vec3 exposedImpactMaterial(vec3 p,float heat,vec4 site);
-vec4 planet(vec2 q){
+// Zonal jets on extrasolar giants. Two long-lived vortices bend the cloud
+// lanes locally. The longitude delta wraps, including across the map seam.
+vec3 extrasolarWeather(vec3 b){
+ float compression,clearing;
+ vec3 air=shockCloudCoordinate(b,compression,clearing);
+ vec3 wind=weatherCoordinate(air);
+ vec3 traits=fract(uSurfaceSeed*vec3(.7548777,.5698403,.438579));
+ float lat=asin(clamp(air.z,-1.,1.)),lon=atan(air.y,air.x);
+ float phase=traits.x*2.*PI;
+ float waves=9.+29.*traits.y;
+ float frequency=3.+floor(5.*traits.z);
+ float wave=sin(frequency*atan(wind.y,wind.x)+lat*7.+phase);
+ float jet=lat+(.012+.046*traits.x)*wave*(1.-air.z*air.z);
+ float eye=0.,crest=0.;
+ for(int i=0;i<2;i++){
+  float side=1.-2.*float(i);
+  float dl=lon-phase-float(i)*PI;
+  float size=(.16+.17*traits.z)*(1.-.28*float(i));
+  float center=side*(.21+.38*traits.x);
+  vec2 d=vec2(atan(sin(dl),cos(dl)),(lat-center)*1.93)/size;
+  float radius=length(d);
+  if(radius<3.){
+   float twist=side*(3.6+.24*sin(uWeatherTime*.31+phase))*exp(-radius*radius*.56);
+   vec3 swirl=rotateZ(vec3(d,0.),twist);
+   jet+=(swirl.y-d.y)*size*.52*(1.-smoothstep(2.,3.,radius));
+   vec3 spun=rotateZ(swirl,side*(radius*1.7-uWeatherTime*.19));
+   float curl=fbm(spun*vec3(3.,5.,1.)+phase);
+   float ring=radius+.22*(curl-.5);
+   float bands=.5+.5*sin(23.*ring+curl*4.);
+   eye+=(1.-smoothstep(.58,1.12,ring))*(.41+.52*curl);
+   crest+=(1.-smoothstep(.025,.36,abs(ring-1.04)))*(.35+.6*bands);
+  }
+ }
+ vec3 p=rotateZ(wind,phase+.24*sin(jet*13.+phase));
+ p.z=sin(jet);
+ float fold=fbm(p*vec3(9.,9.,19.)+phase);
+ float fine=fbm(p*vec3(23.,23.,72.)+3.2*fold+uWeatherTime*.022);
+ float front=jet+.046*(fold-.5)+.018*(fine-.5);
+ float belt=sin(waves*front+phase+1.6*sin(front*6.+phase));
+ float filament=.5+.5*sin(front*(92.+83.*traits.x)+fine*4.);
+ float opacity=smoothstep(-.38,.84,belt+.51*(fine-.5)+.43*(traits.y-.5));
+ vec3 pearl=mix(uTint,vec3(1.,.99,.95),.56+.26*traits.x);
+ vec3 pigment=mix(uTint,vec3(.97,.57,.32),smoothstep(.04,.28,uTint.r-uTint.b)*.47);
+ // Secondary pigments follow the storm tracks, not the viewing angle.
+ vec3 trace=mix(vec3(.28,.69,.87),vec3(1.,.65,.29),traits.z);
+ pigment=mix(pigment,trace,.38*smoothstep(.32,.67,fold));
+ vec3 clouds=mix(pigment,pearl,opacity*(.65+.32*fold));
+ clouds=mix(clouds,pigment,eye);
+ float detail=1.-smoothstep(.008,.047,uPixelSize);
+ float streaks=(.076*(filament-.38)+.14*(fine-.5))*detail;
+ float froth=crest*(.58+.52*fine)+smoothstep(.49,.79,fine)*.18;
+ return mix(clouds+streaks,vec3(1.,.99,.96),clamp(froth*(1.-clearing),0.,1.));
+}
+`;
+// Runtime materials stay separate from the baked albedo and share its
+// body-space coordinate system. The simulation supplies all long-term ages.
+const aftermathShader=`
+uniform vec4 uDeposit[8]; // medium, ice fraction, metal fraction, strength
+uniform vec4 uWeathering[8]; // age, wave angle, wave strength, suspended vapor
+uniform vec4 uReturnPlane; // orbital pole and recent rain of molten rock
+uniform vec3 uWaterPhase; // retained surface water, cold trapping, vapor fraction
+uniform float uActiveSite;
+
+// Condensate streaks rotate in the local tangent plane and shear into zonal bands.
+// The stain vanishes in physical time even when the impact animation was skipped.
+vec3 stormMaterial(vec3 color,vec2 p,float age,float strength,float ice){
+ float t=1.-exp(-age*1.7);
+ p.x=(p.x-p.y*t*2.)/(1.+3.3*t);
+ p.y*=1.12+.23*t;
+ float r=length(p);
+ if(r>1.65)return color;
+ float turn=2.3*exp(-r*r*.85)*(1.+t*1.7);
+ vec2 v=rotateZ(vec3(p,0.),turn).xy;
+ float fold=fbm(vec3(v*3.,t*2.));
+ float bands=fbm(vec3(v.x*6.,v.y*18.,fold*3.));
+ float swirl=length(v)+.32*(fold-.5)+.18*(bands-.5);
+ float mask=1.-smoothstep(.48,1.40,swirl);
+ float bow=exp(-pow(abs(swirl-.85)/.14,2.))*(.35+.65*bands);
+ float filaments=smoothstep(.37,.74,bands+.12*sin(24.*swirl-4.*fold));
+ vec3 mineral=mix(vec3(.66,.33,.20),vec3(.54,.62,.82),ice);
+ vec3 vapor=mix(vec3(1.,.82,.54),vec3(.81,.97,1.),ice);
+ vec3 deck=mix(mineral,vapor,filaments);
+ return mix(color,deck,strength*mask*.93)+vapor*bow*strength*.35;
+}
+
+// The water depth changes the travel time. Irregular, separated wave crests
+// follow geodesic distance, so even a front spanning an ocean hugs the globe.
+vec3 returningWater(vec3 color,vec3 p,float angle,float radius,vec4 weather,float mask){
+ float width=max(max(.005,uPixelSize*1.35),min(.034,radius*.6));
+ float delta=angle-weather.y;
+ if(abs(delta)<width*12.&&weather.z>.001){
+  float spray=fbm(p*88.);
+  float x=delta/width+(spray-.5)*1.6;
+  float crest=exp(-x*x)+.65*exp(-pow(abs(x+3.2)*.80,2.))+.37*exp(-pow(abs(x+7.1)*.63,2.));
+  float train=(1.-smoothstep(.0,2.,x))*smoothstep(-12.,-4.,x);
+  vec3 turquoise=vec3(.08,.64,.74);
+  color=mix(color,turquoise,weather.z*mask*train*.48);
+  color=mix(color,vec3(.86,.99,1.),crest*(.42+spray*.55)*weather.z*mask);
+ }
+ return color;
+}
+
+// Narrow glassy swaths remain on both worlds after a grazing encounter.
+vec3 grazingTrack(vec3 color,vec2 p,float heat,float opacity){
+ float edge=fbm(vec3(p*6.,2.));
+ float cut=p.y+.10*sin(p.x*3.)+.16*(edge-.5);
+ float footprint=length(vec2((p.x-.44)*.60,cut*2.4));
+ float width=1.-smoothstep(.62,1.16,footprint+.24*(edge-.5));
+ float fibers=abs(sin(49.*cut+edge*3.));
+ float glass=smoothstep(.56,.91,fibers);
+ vec3 mineral=mix(vec3(.53,.37,.29),vec3(.84,.68,.49),edge*.6+.4*glass);
+ vec3 melt=mix(vec3(.94,.22,.035),vec3(1.,.85,.36),glass);
+ return mix(color,mix(mineral,melt,heat)*(.85+edge*.3),opacity*width);
+}
+`;
+const terrainShader=`vec4 planet(vec2 q){
  float edge;vec4 hit=relaxedSurface(q,edge);
  vec3 n=hit.xyz,world=uViewToWorld*n,b=bodyNormal(world);
  if(uTide.w>0.){
@@ -219,6 +389,14 @@ vec4 planet(vec2 q){
   cachedAlbedo=texture2D(uSurface,mapUV,abs(mapUV.x-.5)>.49?-12.:0.).rgb;
  }
  if(hit.w< -90.){
+  if(uType==1.&&uEarthCloudsReady>.5&&uVolumeQuality>.75&&uPixelSize<.0022){
+   float blend=smoothstep(900.,2400.,2./max(.00001,uPixelSize)),r=1.+11./6371.*blend;
+   if(dot(q,q)<r*r){
+    float compression,clearing;vec3 point=shockCloudCoordinate(earthCloudShell(q,11.),compression,clearing);float response=max(0.,uAir)*(1.+compression*1.8)*(1.-clearing);vec3 density=earthCloudAtlas(weatherCoordinate(point));
+    float alpha=1.-exp(-dot(density,vec3(1.2,3.5,.45))*response);
+    return vec4(earthCloudCompose(vec3(.90,.94,.97),density,response),alpha);
+   }
+  }
   if(uAir>0.||localAir.x>0.){
    float altitude=-edge;
    // Two optical scales, softly fading before the allocated sprite boundary.
@@ -265,30 +443,15 @@ vec4 planet(vec2 q){
   // Keep Greenland and Antarctica from the geographic ice mask.
   float geographicIce=smoothstep(.58,.82,min(earth.r,min(earth.g,earth.b)));
   ground=mix(ground,vec3(.84,.89,.88),geographicIce);
-  color=mix(earth.rgb*(.89+.21*detail),ground,land);
+  // Feather the geographic silhouette without moving the binary mask
+  // used by the simulation for impacts, water and settlements.
+  float coverage=uEarthReady>.5?smoothstep(-.065,.065,earth.g*1.18-earth.b):land;
+  color=mix(earth.rgb*(.89+.21*detail),ground,coverage);
   float soil=fbm(b*65.0);color*=1.0-land*.10*(1.-soil);
-  float compression,clearing;vec3 cloudPoint=weatherCoordinate(shockCloudCoordinate(b,compression,clearing));
-  // Sparse weather systems with broken edges and translucent filaments.
-  // All detail follows the same moving coordinates, independently of terrain.
-  vec3 cloudFlow=rotateZ(cloudPoint,.04+.06*sin(cloudPoint.z*5.));
-  vec3 curl=vec3(fbm(cloudFlow*5.),fbm(cloudFlow*5.+vec3(5.,2.,1.)),fbm(cloudFlow*5.+vec3(1.,7.,3.)))-.5;
-  vec3 flow=cloudFlow*vec3(10.,10.,16.)+curl*2.8;
-  float systems=smoothstep(.40,.64,fbm(cloudFlow*3.7+vec3(4.,1.,7.)));
-  float cloudBase=fbm(flow+vec3(2.,0.,.1));
-  float wisps=fbm(flow*3.8+curl*2.);
-  // A meandering midlatitude front on the sphere, broken into weather systems.
-  float frontLat=.50+.22*(cloudFlow.x*cloudFlow.x-cloudFlow.y*cloudFlow.y)+.17*cloudFlow.y+.13*curl.z;
-  float across=(abs(cloudFlow.z)-frontLat)/(.062+.028*systems);
-  float frontal=exp(-across*across)*smoothstep(.29,.58,cloudBase+systems*.17);
-  float threads=.5+.5*sin(across*11.+curl.x*6.+wisps*3.);
-  float cloud=pow(smoothstep(.54,.74,cloudBase+(wisps-.5)*.12),1.35)*systems*.72;
-  cloud+=frontal*(.44+.30*threads+.23*wisps)*(1.-.22*land);
-  cloud=cloud*(1.+compression*1.8)*(1.-clearing)+compression*.22*systems;
-  cloud*=uAir;
   float polar=smoothstep(1.30,1.53,abs(latitude));color=mix(color,vec3(.82,.91,.94),polar*.92);
-  color=mix(color,vec3(.94,.97,1.0),min(1.,cloud)*.88);
+
   vec3 lightView=vec3(dot(uLight,uViewToWorld[0]),dot(uLight,uViewToWorld[1]),dot(uLight,uViewToWorld[2]));
-  specular=pow(max(0.0,dot(reflect(-lightView,n),vec3(0.,0.,1.))),52.0)*(1.0-land)*(1.0-cloud)*.55;
+  specular=pow(max(0.0,dot(reflect(-lightView,n),vec3(0.,0.,1.))),52.0)*(1.0-land)*.55;
  }else if(uType==2.0||uType==16.0){
   vec3 warp=vec3(noise(stonePoint*5.),noise(stonePoint*5.+3.),noise(stonePoint*5.+7.))-.5;
   float maria=smoothstep(.51,.60,fbm(stonePoint*3.8+warp*.9+vec3(5.,9.,1.)));
@@ -313,11 +476,13 @@ vec4 planet(vec2 q){
   color=mix(color,highlands*(.80+.12*detail),clamp(craters.z*.28,0.,.42));
   color+=vec3(craters.x+stoneGrain(stonePoint)+(fbm(stonePoint*95.)-.5)*.085)+vec3(1.,.97,.90)*craters.y;
   color=mix(color,vec3(.57,.54,.49),smoothstep(.61,.77,fbm(stonePoint*7.))* .08);
+ }else if(uType==3.&&uSurfaceStyle< -1.5){
+  color=extrasolarWeather(b);
  }else if(uType==3.0||uType==4.0){
   float compression,clearing;vec3 weather=weatherCoordinate(shockCloudCoordinate(b,compression,clearing));float weatherLat=asin(clamp(weather.z,-1.,1.)),weatherLon=atan(weather.y,weather.x);
   float stormLon=atan(sin(longitude+1.),cos(longitude+1.));
   float stormLat=latitude+.37;
-  if(uType==3.&&uSurfaceStyle> -1.5){
+  if(uType==3.){
    // Backtrace the jets around the fixed oval. A train of smaller eddies
    // folds the same cloud texture into a wake on its downstream side.
    vec2 oval=vec2(stormLon/.32,stormLat/.17);
@@ -369,8 +534,7 @@ vec4 planet(vec2 q){
    float ovals=pow(max(0.,cos(weatherLon*11.+sin(weatherLon*3.)*.8+weatherLat*5.)),18.)*exp(-pow((weatherLat-.32)/.045,2.));
    color=mix(color,vec3(.98,.93,.82),ovals*.7);
    // Keep passing filaments outside the coherent oval; its interior still swirls.
-   if(uSurfaceStyle> -1.5)color=mix(color,vortex,1.0-smoothstep(.88,1.15,spot));
-   if(uSurfaceStyle< -1.5)color=uTint*(.88+.13*bands+.09*(turbulence-.5))+filaments*.35;
+   color=mix(color,vortex,1.0-smoothstep(.88,1.15,spot));
   }else {
    color=mix(vec3(.70,.59,.41),vec3(.96,.88,.69),.55+.23*bands)+filaments*.5;
    color+=vec3(.065,.048,.028)*(turbulence-.5);
@@ -407,7 +571,10 @@ vec4 planet(vec2 q){
   vec3 rock=mix(vec3(.25,.19,.14),vec3(.53,.36,.23),macro)*(.85+.22*detail);
   color=mix(rock,veil,uAir);
  }else if(uType==7.0||uType==8.0){
-  float compression,clearing;vec3 weather=weatherCoordinate(shockCloudCoordinate(b,compression,clearing));float weatherLat=asin(clamp(weather.z,-1.,1.)),weatherLon=atan(weather.y,weather.x);
+  float compression,clearing;
+  vec3 air=shockCloudCoordinate(b,compression,clearing);
+  vec3 weather=weatherCoordinate(air);
+  float weatherLat=asin(clamp(air.z,-1.,1.)),weatherLon=atan(air.y,air.x);
   // Visible-light palettes: Neptune is only modestly bluer than Uranus.
   vec3 base=uType==7.0?vec3(.57,.77,.79):vec3(.42,.66,.76);
   float contrast=uType==7.0?.018:.045;
@@ -506,21 +673,288 @@ vec4 planet(vec2 q){
   float arrivalDistance=distance*(1.-.65*uObliquity*dot(b,uBlastTangent));
   thermalSpread=smoothstep(0.,1.8,uBlastAge-arrivalDistance*2.2);
  }
- // Environmental overlays remain dynamic after the cached albedo.
+`;
+const fragment=sharedShader+aftermathShader+terrainShader+` // Environmental overlays remain dynamic after the cached albedo.
+ // Surface finishes use body coordinates and the existing terrain samples.
+ if(uType==16.){
+  vec3 cell=stonePoint*23.,index=floor(cell);
+  vec3 grain=hash3(index);
+  float radius=.10+.12*grain.y;
+  float distance=length(fract(cell)-(.3+.4*grain))-radius;
+  float rim=1.-smoothstep(.018,.058,abs(distance));
+  float cluster=smoothstep(.48,.62,macro)*smoothstep(.19,.47,grain.z);
+  color+=vec3(.15,.14,.12)*rim*cluster;
+  vec3 center=normalize(vec3(.40,.89,.20));
+  float r=length(b-center);
+  if(r<.32){
+   vec3 tangent=normalize(vec3(-center.y,center.x,0.));
+   float azimuth=atan(dot(b,cross(center,tangent)),dot(b,tangent)+.000001);
+   float direction=azimuth+sin(azimuth*3.)*.10+sin(azimuth*5.)*.034;
+   float ray=pow(.5+.5*cos(direction*9.+detail*1.4),16.);
+   float reach=.17+.11*sin(azimuth*4.+.6);
+   float breaks=smoothstep(.34,.57,detail+.15*sin(83.*r+azimuth*3.));
+   float ejecta=smoothstep(.050,.080,r)*(1.-smoothstep(reach,reach+.045,r))*ray*breaks;
+   float lip=(1.-smoothstep(.004,.016,abs(r-.061)))*(.42+.55*detail);
+   color+=vec3(.24,.22,.19)*(lip+ejecta*.90);
+  }
+ }else if(uType==10.&&uSurfaceStyle< -2.5){
+  // Grow mineral provinces in body space over the cached crater map.
+  // Only the simulation below paints actual ice, vegetation or flooding.
+  vec3 traits=fract(uSurfaceSeed*vec3(.7548777,.5698403,.438579));
+  vec3 p=stonePoint*(2.1+traits.x*3.4);
+  vec3 fold=vec3(fbm(p),fbm(p.yzx+8.),fbm(p.zxy-3.))-.5;
+  float terrain=fbm(p+1.28*fold)+.15*(detail-.5);
+  float province=smoothstep(.42,.57,terrain);
+  float boundary=1.-smoothstep(.005,.042,abs(terrain-.486));
+  float drift=fbm(p*4.+fold*2.);
+  float veins=abs(noise(p*2.+fold*1.5+drift*.27)-.5);
+  float cracks=(1.-smoothstep(.003,.02+.02*traits.z,veins))*smoothstep(.41,.62,drift);
+  float ledges=.5+.5*cos(terrain*(88.+traits.y*56.)+drift*5.);
+  vec3 ore=mix(vec3(.87,.55,.31),vec3(.49,.78,.81),smoothstep(.26,.74,traits.y));
+  vec3 strata=mix(uTint,ore,.56*province);
+  float albedo=dot(color,vec3(.30,.58,.12));
+  color=mix(color,strata*(.42+.88*albedo),.32+.41*province);
+  float resolved=1.-smoothstep(.005,.027,uPixelSize/max(.18,n.z));
+  vec3 salt=mix(vec3(1.,.83,.55),vec3(.78,.92,.99),traits.y);
+  color+=salt*(boundary*(.05+.12*ledges)*drift+resolved*(.18*cracks+.054*ledges*province));
+  // A fractured basin with annular deposits, at a different site per globe.
+  float dist=length(stonePoint-normalize(vec3(.51,.82,.26)))+.028*(detail-.5);
+  float radius=.09+.21*traits.z;
+  float rings=abs(dist-radius);
+  float lip=1.-smoothstep(.003,.023,rings);
+  float apron=exp(-rings*19.)*(.5+.5*cos(201.*rings+drift*2.));
+  color+=salt*(.18*lip+.12*apron*resolved)*smoothstep(.21,.62,drift);
+ }else if(uType==10.){
+  float outcrop=smoothstep(.44,.57,macro+.12*(detail-.5));
+  vec3 deposit=mix(uTint,vec3(.77,.52,.37),smoothstep(.015,.11,uTint.r-uTint.b)*.54);
+  float albedo=dot(color,vec3(.30,.58,.12));
+  color=mix(color,deposit*(.35+.91*albedo),outcrop*.55);
+  float warm=smoothstep(.015,.11,uTint.r-uTint.b);
+  float contact=4.*outcrop*(1.-outcrop)*smoothstep(.42,.63,detail);
+  color+=vec3(.09,.075,.064)*contact*warm*(noise(stonePoint*185.)-.5);
+  float basin=length(b-normalize(vec3(.51,.82,.26)));
+  float lip=1.-smoothstep(.004,.017,abs(basin-.082+.007*(detail-.5)));
+  float arc=smoothstep(-.15,.75,(b.z-.258)*11.+.23*sin(b.y*45.));
+  color=mix(color,vec3(.84,.72,.94),(1.-warm)*lip*arc*.64);
+ }else if(uType==6.){
+  vec3 air=weatherCoordinate(b);
+  float shear=air.z*21.+air.x*4.+3.*air.y*air.x+1.7*sin(air.y*6.);
+  float streak=smoothstep(.34,.94,sin(shear))*smoothstep(-.28,.62,air.x+.35*air.y);
+  color=mix(color,vec3(.84,.67,.42),streak*.27*uAir);
+  float arc=air.z+.19+.17*sin(air.y*4.)+.09*air.x+.032*(detail-.5);
+  float fork=.095*smoothstep(-.45,.18,air.x);
+  float wisps=1.-smoothstep(.009,.040,min(abs(arc),abs(arc-fork)));
+  float span=1.-smoothstep(.24,.62,abs(air.x+.11));
+  color=mix(color,vec3(.99,.90,.70),wisps*span*(.18+.23*detail)*uAir);
+ }else if(uType==1.){
+  specular*=.44;
+  vec3 flow=weatherCoordinate(b);
+  float openings=smoothstep(.59,.93,sin(atan(flow.y,flow.x)*9.+flow.z*3.+detail*2.));
+  float front=smoothstep(.26,.48,-flow.z)*(1.-smoothstep(.73,.85,-flow.z));
+  vec3 sea=uEarthReady>.5?texture2D(uEarth,uv).rgb:vec3(.025,.16,.36);
+  color=mix(color,sea,openings*front*(1.-landMask)*.83);
+ }else if(uType==5.){
+  float x=longitude-.55;
+  float y=latitude+.16+.028*sin(x*7.)+.018*sin(x*17.)+.037*(detail-.5);
+  float forks=min(marsChasma(x,y,.08,.18,.085,.068,.022,.012),
+                  marsChasma(x,y,-.40,.15,-.09,-.065,.018,.011));
+  color=mix(color,vec3(.81,.49,.31),(1.-smoothstep(.64,1.9,forks))*.65);
+  float ledge=1.-smoothstep(.30,1.35,abs(forks-1.4));
+  float patches=smoothstep(.45,.63,detail+.09*sin(x*22.));
+  color=mix(color,vec3(.88,.61,.38),ledge*patches*.51);
+ }else if(uType==3.&&uSurfaceStyle> -1.5){
+  float dx=atan(sin(longitude-1.35),cos(longitude-1.35))/.24;
+  float dy=(latitude-.39)/.093;
+  float oval=length(vec2(dx,dy));
+  float bend=1.12*exp(-.74*dx*dx);
+  float ribbon=1.-smoothstep(.07,.42,abs(dy-.45-bend-.08*sin(dx*3.)));
+  color=mix(color,vec3(.98,.86,.69),ribbon*exp(-.35*(dx-1.)*(dx-1.))*.65);
+  float thread=.5+.5*cos(oval*16.+2.*detail);
+  float edge=(1.-smoothstep(1.,1.65,oval))*thread;
+  color=mix(color,vec3(.94,.83,.67),edge*.66);
+  vec3 cloud=mix(vec3(.69,.43,.30),vec3(.87,.67,.48),.34+.4*thread+.17*detail);
+  color=mix(color,cloud,(1.-smoothstep(.64,.99,oval))*.92);
+ }else if(uType==4.){
+  float zone=1.-smoothstep(.07,.19,abs(abs(b.z)-.31));
+  color=mix(color,vec3(.91,.83,.66),zone*.60);
+ }else if(uType==8.){
+  color+=vec3(-.040,-.014,.081)*(.78+.21*sin(b.z*22.+macro));
+ }
+ // Fine deposits are locked to the terrain. Limit their spatial frequency
+ // toward the limb, where a single pixel spans a long arc of the globe.
+ float footprint=uPixelSize/max(.16,n.z);
+ float fine=1.-smoothstep(.003,.012,footprint);
+ if(fine>0.&&(uType==1.||uType==2.||uType==5.||uType==10.||uType==11.||uType==12.||uType==13.||uType==15.||uType==16.)){
+  vec3 seam=stonePoint*43.+3.*(detail-.5);
+  float rock=fbm(seam);
+  float veins=1.-smoothstep(.016,.11,abs(rock-.5));
+  float broken=smoothstep(.42,.70,noise(seam*3.1+rock));
+  float grain=noise(seam*6.)*(1.-smoothstep(.001,.005,footprint));
+  if(uType==1.){
+   float highland=smoothstep(.48,.69,detail+.24*(macro-.5));
+   color+=landMask*fine*vec3(.25,.21,.16)*highland*(.62*veins+.48*broken+.29*grain);
+  }else if(uType==12.||uType==13.){
+   color+=vec3(.12,.16,.18)*veins*(.17+.62*broken)*fine;
+  }else{
+   float mineral=smoothstep(.36,.62,detail);
+   color+=fine*mix(vec3(.10,.09,.08),vec3(.14,.11,.07),step(4.,uType))*
+     (.53*veins*mineral+broken*.37+grain*.35);
+  }
+ }
+ // Sheared cirrus in the upper decks. Animate the air, never the solid map.
+ if(uAir>.01&&footprint<.035&&(uType==3.||uType==4.||uType==6.||uType==7.||uType==8.||uType==14.)){
+  float compression,clearing;
+  vec3 air=shockCloudCoordinate(b,compression,clearing);
+  vec3 wind=weatherCoordinate(air);
+  float billow=fbm(wind*vec3(10.,10.,27.)+vec3(0.,0.,uWeatherTime*.022));
+  vec3 cirrus=wind*vec3(32.,32.,180.);
+  cirrus.z+=billow*8.;
+  float ribbons=smoothstep(.50,.78,fbm(cirrus));
+  float resolved=1.-smoothstep(.006,.035,footprint);
+  float haze=smoothstep(.32,.66,billow)*uAir*resolved;
+  if(uType==7.||uType==8.){
+   float jets=sin(48.*wind.z+2.*billow);
+   float cap=smoothstep(.68,.92,abs(wind.z));
+   float bands=smoothstep(.36,.94,jets)*.25;
+   color+=vec3(.16,.16,.17)*(haze*(.58*ribbons+bands)+.46*cap*resolved);
+   // High methane clouds in finite banks instead of unbroken parallels.
+   float lat=asin(clamp(air.z,-1.,1.));
+   float wisps=fbm(wind*vec3(15.,15.,79.)+vec3(0.,0.,billow*3.));
+   float jet=lat+.028*(billow-.5)+.012*(wisps-.5);
+   float convection=smoothstep(.46,.73,billow*.48+.52*wisps+.10*ribbons);
+   float iceCloud=0.;
+   if(uType==7.){
+    // Uranus: a broad opalescent cap, curled polar cloud decks and a
+    // thin, broken collar where the polar flow meets the zonal wind.
+    float pole=length(wind.xy);
+    vec3 curl=rotateZ(wind,3.7*pole+.23*sin(uWeatherTime*.12+8.*pole));
+    float swirl=fbm(curl*vec3(14.,14.,6.)+1.24*billow);
+    float belt=pole+.030*(swirl-.5)+.014*(wisps-.5);
+    float collar=1.-smoothstep(.008,.039+footprint,abs(belt-.68));
+    float hood=(1.-smoothstep(.43,.67,belt))*smoothstep(.012,.15,belt);
+    float crest=.5+.5*cos(belt*91.+swirl*5.);
+    color+=vec3(.126,.083,.053)*hood*(.60+.44*swirl+.26*crest)*resolved;
+    color+=vec3(.072,.112,.125)*collar*(.48+.72*swirl)*resolved;
+    float cirrusBelt=1.-smoothstep(.013,.066,abs(abs(jet)-.56));
+    iceCloud=convection*(.14+cirrusBelt*.68+collar*.38);
+   }else{
+    // Neptune: the oval turns with the planet. Ice streams around its
+    // rim and breaks up into a pair of plumes on the downwind side.
+    float dl=atan(air.y,air.x)-.9;
+    vec2 d=vec2(atan(sin(dl),cos(dl))/.27,(lat+.35)/.12);
+    float oval=length(d);
+    float jetBelt=1.-smoothstep(.012,.080,abs(abs(jet)-.64));
+    iceCloud=convection*(.13+.53*jetBelt);
+    if(oval<4.){
+     vec3 spin=rotateZ(vec3(d,0.),1.6*oval-uWeatherTime*.23);
+     float cloud=fbm(spin*vec3(3.6,6.8,1.)+billow);
+     float edge=oval+.15*(cloud-.5)+.08*(wisps-.5);
+     float rim=1.-smoothstep(.025,.23,abs(edge-1.14));
+     float arc=smoothstep(-.22,.63,d.y-.31*d.x);
+     float lanes=.5+.5*sin(oval*22.+cloud*8.);
+     color+=vec3(.03,.09,.17)*(1.-smoothstep(.3,1.32,oval))*cloud*(.35+.91*lanes)*resolved;
+     float lift=1.14*exp(-d.x*d.x*.42)+.15*sin(3.*d.x);
+     float across=(jet+.35)/.12-lift;
+     float split=.40*smoothstep(1.,2.8,d.x);
+     float plume=1.-smoothstep(.035,.32,abs(abs(across)-split));
+     plume*=smoothstep(-.67,.52,d.x)*(1.-smoothstep(1.68,3.48,d.x));
+     iceCloud+=rim*(.14+.54*arc)*(.23+.63*cloud+.38*lanes)+plume*(.29+.72*convection);
+    }
+   }
+   color=mix(color,max(color,vec3(.91,.96,1.)),clamp(iceCloud,0.,.92)*resolved*uAir*(1.-clearing));
+  }else if(uType==6.||uType==14.){
+   color+=vec3(.09,.10,.12)*haze*(.72*ribbons+.25*billow);
+   float veil=uAir*resolved*(1.-clearing);
+   if(uType==6.){
+    // Venus: long forked cloud fronts sweep into paired polar curls.
+    float latitudeBand=abs(wind.z);
+    vec3 vortex=rotateZ(wind,latitudeBand*latitudeBand*4.2+.18*billow);
+    float flow=fbm(vortex*vec3(6.,6.,24.)+billow*1.6);
+    float branch=wind.z+.10*wind.x+.05*(flow-.5);
+    float span=.58*smoothstep(-.65,.94,wind.y+.16*wind.x);
+    float axis=abs(branch)-span;
+    float forks=1.-smoothstep(.015,.165,abs(axis));
+    float threads=.5+.5*sin(axis*126.+flow*6.+billow*3.);
+    float polar=smoothstep(.56,.92,latitudeBand);
+    float spiral=.5+.5*sin(9.*(vortex.x*vortex.y*3.+length(vortex.xy))+.96*flow);
+    float crest=forks*(.38+.26*threads+.35*flow)+polar*spiral*.7;
+    color+=vec3(.145,.125,.093)*veil*(crest+.34*smoothstep(.51,.72,flow));
+   }else{
+    // Titan: amber haze, a pale polar hood and broken methane cloud banks.
+    float latitudeBand=abs(wind.z+.026*(billow-.5));
+    float hood=smoothstep(.76,.92,latitudeBand);
+    float collar=1.-smoothstep(.012,.052,abs(latitudeBand-.79));
+    float patch=smoothstep(.49,.72,billow+.20*ribbons);
+    float banks=1.-smoothstep(.015,.092,abs(latitudeBand-.55-.045*wind.x));
+    color+=veil*(vec3(.084,.13,.19)*hood+vec3(.10,.082,.05)*collar);
+    color+=veil*vec3(.18,.20,.21)*patch*(banks+.17);
+   }
+  }else{
+   color+=vec3(.096,.107,.126)*haze*ribbons;
+   if(uType==4.&&b.z>.84){
+    // Six-sided polar jet, with finer streamlines following its perimeter.
+    float theta=mod(longitude+PI/6.,PI/3.)-PI/6.;
+    float polar=length(b.xy)*cos(theta)+.012*(billow-.5);
+    float boundary=1.-smoothstep(.003,.022+footprint,abs(polar-.237));
+    float core=1.-smoothstep(.14,.247,polar);
+    float curl=sin(81.*polar+billow*4.-uWeatherTime*.24);
+    color+=vec3(.10,.14,.17)*boundary+vec3(.035,.083,.124)*core*(.78+.22*curl);
+   }
+  }
+ }
  vec3 currentClimate=vec3(uLabWater,uLabIce,uBiosphere);
  vec3 priorClimate=uContactClimate.w>0.?uContactClimate.xyz:vec3(currentClimate.xy,uType==1.?1.:uBiosphere);
  vec3 climate=mix(priorClimate,currentClimate,thermalSpread);
  float freeze;
  applySurfaceClimate(color,landMask,freeze,b,detail,uType,climate.x,climate.y,climate.z);
+ // Let flooded basins refill as steam condenses. The original ocean mask
+ // remains registered to the ground even after the last drop has boiled.
+ if(uType==1.&&uWaterPhase.x<.999){
+  float dry=(1.-uWaterPhase.x)*(1.-landMask)*thermalSpread;
+  color=mix(color,vec3(.55,.45,.34)+vec3(.19*(fbm(b*23.)-.5)),dry);
+  landMask+=dry;
+ }
  if(localAir.y>.001)color=mix(color,vec3(.83,.85,.88),smoothstep(.3,.7,fbm(b*8.0))*localAir.y*.8);
- float craterGlow=0.0,citySurvival=1.0;
+ float craterGlow=0.0,citySurvival=1.0,scarExposure=0.,cloudGap=0.;
  for(int i=0;i<8;i++){
   vec4 site=uCraterSites[i];
-  if(site.w>0.0&&dot(b,site.xyz)>cos(min(3.14,site.w*5.))){
-   float angle=acos(clamp(dot(b,site.xyz),-1.0,1.0)),d=angle/site.w;
+  if(site.w<=0.)break;
+  vec4 deposit=uDeposit[i],weather=uWeathering[i];
+  float cosine=clamp(dot(b,site.xyz),-1.,1.);
+  float newest=1.-step(.5,abs(float(i)-uActiveSite));
+  float later=mix(1.,smoothstep(1.5,9.,uBlastAge),newest);
+  if(deposit.x==3.){
+   if(cosine>cos(min(1.54,site.w*9.))&&uCraterHeat[i]>.002){
+    vec3 east=normalize(cross(abs(site.z)<.999?vec3(0.,0.,1.):vec3(0.,1.,0.),site.xyz));
+    vec2 local=vec2(dot(b,east),dot(b,cross(site.xyz,east)))/site.w;
+    color=stormMaterial(color,local,weather.x,uCraterHeat[i]*later,deposit.y);
+   }
+   continue;
+  }
+  if(deposit.x==2.){
+   float water=(1.-landMask)*(1.-freeze)*later;
+   float front=abs(acos(cosine)-weather.y);
+   cloudGap=max(cloudGap,water*weather.z*(1.-smoothstep(.04,.21,front)));
+   if(water>0.&&weather.z>.001)color=returningWater(color,b,acos(cosine),site.w,weather,water);
+   if(water>0.&&weather.w>.002&&cosine>cos(min(1.5,site.w*10.))){
+    float froth=fbm(b/max(site.w,.004)*.78+vec3(weather.x*.12));
+    float reach=site.w*(3.+3.*(1.-weather.w));
+    float mist=1.-smoothstep(.25,1.,acos(cosine)/reach+.46*(froth-.5));
+    color=mix(color,vec3(.67,.93,.98),water*mist*weather.w*(.32+.62*froth));
+   }
+   continue;
+  }
+  if(cosine>cos(min(3.14,site.w*5.))){
+   float angle=acos(cosine),d=angle/site.w;
+   if(deposit.x==4.){
+    vec3 along=normalize(uCraterDrift[i]+vec3(.000001));
+    vec2 local=vec2(dot(b,along),dot(b,cross(site.xyz,along)))/site.w;
+    color=grazingTrack(color,local,uCraterHeat[i],(1.-freeze)*(.3+.7*landMask));
+    scarExposure=max(scarExposure,1.-smoothstep(.65,1.26,length(vec2((local.x-.44)*.60,local.y*2.4))));
+    continue;
+   }
    citySurvival*=1.-uCivilDamage*(1.-smoothstep(.8,2.8,d));
    // Suppress the new scar during the slow-motion approach, then excavate it.
-   float newest=step(.99999,dot(site.xyz,normalize(uBlastPoint)))*step(.001,uBlastPower);
    float opening=.7*min(d,1.);
    float excavation=mix(1.0,smoothstep(opening,opening+.32,uBlastAge),newest);
    float rough=.94+.10*noise(b*230.0),basin=1.0-smoothstep(.72,1.02,d*rough);
@@ -530,26 +964,28 @@ vec4 planet(vec2 q){
 
    float ridge=exp(-pow((d*rough-1.0)/.11,2.0));
    float terraces=sin(d*48.+noise(b*90.)*2.)*exp(-pow((d-.72)/.22,2.))*.035;
-   vec3 radial=normalize(b-site.xyz*dot(b,site.xyz)+vec3(.000001));
-   vec3 lamp=bodyNormal(normalize(uLight+vec3(.35,.4,.7)));
-   float slope=dot(radial,lamp),wall=exp(-pow((d-.78)/.20,2.0));
-   float relief=clamp(.64+slope*.65,.13,1.25);
+   float wall=exp(-pow(abs(d-.78)/.20,2.0));
+   float mineral=noise(b*59.+site.xyz*13.);
+   float relief=.9+.36*mineral;
    vec3 floorColor=mix(vec3(.065,.054,.047),vec3(.18,.15,.12),noise(b*170.0));
-   vec3 wallColor=vec3(.32,.27,.22)*(relief+terraces);
-   float ocean=1.0-landMask;
+   vec3 rim=mix(vec3(.53,.45,.35),vec3(.77,.82,.85),deposit.z);
+   vec3 wallColor=rim*(relief+terraces)*.65;
+   float ocean=(1.0-landMask)*(1.-freeze);
    // Water refills the cavity; no permanent orange hole painted over the ocean.
    float scar=excavation*(1.0-ocean);
+   if(deposit.x>0.)cloudGap=max(cloudGap,scar*(1.-smoothstep(1.2,3.8,d))*max(uCraterHeat[i],smoothstep(1.,4.,uZoom)));
+   scarExposure=max(scarExposure,(1.-smoothstep(.9,1.7,d))*scar);
    color=mix(color,floorColor,basin*scar*.9);
    color=mix(color,wallColor,wall*scar*.65);
-   float peak=exp(-d*d/ .035)*smoothstep(.008,.02,site.w);color=mix(color,vec3(.31,.27,.22)*clamp(.8+slope*.3,.4,1.2),peak*scar*.75);
-   color+=vec3(.19,.16,.12)*ridge*scar*(.6+.5*slope);
+   float peak=exp(-d*d/ .035)*smoothstep(.008,.02,site.w);color=mix(color,rim*.78*relief,peak*scar*.75);
+   color+=rim*ridge*scar*(.22+.14*mineral);
    float deposition=dot(b-site.xyz,uCraterDrift[i])/max(.001,sin(angle));
    float rayReach=max(.35,1.+deposition*.9);
    float ejecta=smoothstep(.8,1.03,d)*exp(-max(0.,d-1.)/rayReach)*(1.-smoothstep(3.,5.,d));
    // Near-rim ejecta settle first. Oblique deposits travel farther downrange.
    float returnAge=.9+max(0.,d-1.)/rayReach;
    float settled=mix(1.,smoothstep(returnAge,returnAge+.8,uBlastAge),newest);
-   color=mix(color,vec3(.47,.40,.32),ejecta*(.12+rays*.42)*scar*settled);
+   color=mix(color,rim,ejecta*(.12+rays*.42)*scar*settled);
    float fracture=pow(1.0-abs(sin(azimuth*17.0+noise(b*140.0)*4.0)),8.0);
    float melt=(basin*.32+fracture*(1.0-smoothstep(.35,.85,d))*.5);
    // Resolve a local patch in crater radii, fixed to the recorded contact.
@@ -576,6 +1012,36 @@ vec4 planet(vec2 q){
     float channel=(1.-smoothstep(.10,.42,stream))*smoothstep(.10,.29,d)*(1.-smoothstep(.77,1.,d));
     color=mix(color,vec3(.25,.21,.18),detailMask*fineMask*channel*.8);
     melt+=channel*detailMask*fineMask*.95;
+   }
+   if(deposit.x>0.&&d<4.9){
+    // Mineral fans, strings of secondary pits and a cooling network of
+    // melt channels. Scale the grain with the basin instead of globe size.
+    vec2 patch=vec2(dot(b,axis),dot(b,across))/sin(site.w);
+    vec3 rock=vec3(patch,0.)+site.xyz*19.;
+    float granules=fbm(rock*12.);
+    float shards=noise(rock*4.+granules);
+    float spokes=fbm(vec3(normalize(patch+vec2(.00001))*26.,d*.72+granules*.55));
+    float spray=smoothstep(.45,.73,spokes)*ejecta*scar*settled;
+    color=mix(color,rim+vec3(.21*granules),spray*(.7+.2*deposit.z));
+    if(pixelsPerRadius>6.&&d>1.1){
+     vec2 tile=patch*4.;
+     vec3 chip=hash3(vec3(floor(tile),site.z));
+     float range=length(fract(tile)-(.30+chip.xy*.4))+.03*(granules-.5);
+     float pits=exp(-pow(abs(range-.15)/.046,2.))*smoothstep(.49,.78,chip.z);
+     color+=rim*pits*spray*smoothstep(6.,26.,pixelsPerRadius)*1.6;
+    }
+    float hot=uCraterHeat[i];
+    float vein=1.-smoothstep(.014,.06+.10*hot,abs(shards-.5));
+    float pool=smoothstep(.88-.68*hot,1.14-.68*hot,granules+.25*vein);
+    float lava=scar*later*hot*(basin*(.28+.58*pool)+vein*spray*.64);
+    vec3 glowing=mix(vec3(.96,.19,.025),vec3(1.,.87,.34),vein*hot);
+    color=mix(color,glowing,lava);
+    float frost=max(deposit.y,step(4.5,deposit.x))*uWaterPhase.y;
+    vec3 powder=mix(vec3(.83,.96,1.),vec3(.67,.83,.91),granules);
+    float cover=(1.-hot)*(.4*ejecta+.55*spray+.75*basin*shards);
+    color=mix(color,powder,clamp(frost*cover*scar*later,0.,.95));
+    float vapor=weather.w*(.23+.65*granules)*(1.-smoothstep(.45,3.9,d+.8*shards));
+    color=mix(color,powder,vapor*later);
    }
    craterGlow+=melt*uCraterHeat[i]*scar;
   }
@@ -645,10 +1111,14 @@ vec4 planet(vec2 q){
   vec3 west=texture2D(uEarth,uv-vec2(coastStep.x,0.)).rgb;
   vec3 north=texture2D(uEarth,vec2(uv.x,clamp(uv.y+coastStep.y,0.,1.))).rgb;
   vec3 south=texture2D(uEarth,vec2(uv.x,clamp(uv.y-coastStep.y,0.,1.))).rgb;
-  float coast=max(max(step(east.b,east.g*1.18),step(west.b,west.g*1.18)),max(step(north.b,north.g*1.18),step(south.b,south.g*1.18)));
+  vec4 shelf=smoothstep(vec4(-.075),vec4(.045),1.18*vec4(east.g,west.g,north.g,south.g)-vec4(east.b,west.b,north.b,south.b));
+  float coast=dot(shelf,vec4(.25));
   float openWater=(1.-landMask)*(1.-smoothstep(.12,.32,color.r))*smoothstep(.06,.18,color.b-color.r);
-  float shoals=coast*(.55+.45*fbm(b*65.))*(1.-smoothstep(.9,1.3,abs(latitude)));
-  color=mix(color,vec3(.035,.31,.46),shoals*openWater*.65);
+  float tropical=1.-smoothstep(.76,1.26,abs(latitude));
+  float banks=fbm(b*74.);
+  float shoals=(smoothstep(.0,.7,coast)+.25*smoothstep(.57,.74,banks)*tropical)*(.52+.56*banks);
+  color+=vec3(.013,.235,.192)*shoals*openWater*tropical;
+  specular*=.75+.48*banks+.26*fine*noise(b*310.);
   float ripples=noise(b*180.+vec3(uWeatherTime*.04,0.,0.))-.5;
   color+=vec3(.008,.018,.024)*ripples*openWater*(1.-smoothstep(.002,.008,uPixelSize));
  }
@@ -656,6 +1126,7 @@ vec4 planet(vec2 q){
  // User preference: fully visible worlds, without a solar terminator or cast shadows.
  // Preserve material detail; autonomous visual polish must not restore dark sides.
  color=color*bump+vec3(specular)*uHasSun;
+
  float night=mix(1.,1.-smoothstep(-.15,.18,dot(world,uLight)),uHasSun);
  float settlements=smoothstep(.50,.70,fbm(b*17.))*smoothstep(.76,.94,noise(b*230.));
  float cityLand=(uType==3.0||uType==4.0||uType==6.0||uType==7.0||uType==8.0)?1.:landMask;
@@ -683,20 +1154,41 @@ vec4 planet(vec2 q){
  // All directions emit equally. Cooling exposes solid islands and then seams.
  if(uResurfaced>0.){
   float melt=uMelt*thermalSpread;
-  float drift=uWeatherTime*.012*melt;
-  vec3 flow=b*9.+vec3(sin(drift),cos(drift*.7),sin(drift*.4))*.18;
-  float cells=fbm(flow+(fbm(b*5.)-.5)*1.7);
-  float veins=1.-smoothstep(.012,.045,abs(noise(flow*1.7)-.5));
-  float pools=smoothstep(1.-melt-.12,1.-melt+.12,cells);
-  float liquid=clamp(pools+veins*smoothstep(.02,.4,melt)*.7,0.,1.);
-  vec3 basalt=mix(vec3(.25,.27,.29),vec3(.48,.43,.37),cells);
-  basalt+=(noise(b*170.)-.5)*.055;
-  vec3 lava=mix(vec3(.72,.065,.008),vec3(1.,.62,.12),smoothstep(.25,.75,cells)*(.65+.35*melt));
-  lava=mix(lava,vec3(1.,.88,.43),veins*melt*.4);
+  // Advect the hot material across a fixed, fractured mineral crust.
+  // As the melt fraction falls, plate interiors solidify before their seams.
+  float drift=uWeatherTime*.043*melt;
+  vec3 province=stonePoint*6.1;
+  vec3 folds=vec3(fbm(province+7.),fbm(province+24.),fbm(province+47.))-.5;
+  vec3 warped=province+folds*1.6;
+  vec3 flow=warped*1.55+vec3(sin(drift),cos(drift*.7),sin(drift*.4))*.32*melt;
+  float cells=fbm(flow);
+  float grain=fbm(stonePoint*93.);
+  float edge1=abs(noise(warped*1.67)-.50);
+  float edge2=abs(noise(warped*4.1+(grain-.5)*.36)-.50);
+  float seams=min(edge1,edge2*2.3+.014);
+  float veins=1.-smoothstep(.006,.012+.066*melt,seams);
+  float pools=smoothstep(.87-melt*.79,1.04-melt*.76,cells+.09*(grain-.5));
+  float residual=clamp(uLabHeat*3.4,0.,1.);
+  float liquid=clamp(pools+veins*(.74+.26*grain)*residual,0.,1.);
+  vec3 basalt=mix(vec3(.31,.32,.36),vec3(.62,.51,.42),smoothstep(.17,.84,cells));
+  basalt+=vec3(.13,.11,.09)*(grain-.5+veins*.56);
+  float heat=smoothstep(.20,.82,cells+grain*.18+veins*.12);
+  vec3 lava=mix(vec3(.86,.105,.012),vec3(1.,.69,.16),heat*(.60+.40*melt));
+  lava=mix(lava,vec3(1.,.94,.56),veins*melt*.87);
   vec3 surface=mix(basalt,lava,liquid);
+  // New impacts in the settling disk arrive in its own orbital plane.
+  if(uReturnPlane.w>0.){
+   float belt=abs(dot(b,uReturnPlane.xyz)+.21*(cells-.5));
+   float rain=(1.-smoothstep(.03,.34,belt))*uReturnPlane.w;
+   vec3 stream=rotateZ(b,drift*.42);
+   float droplets=smoothstep(.54,.76,fbm(stream*45.+folds*2.));
+   surface=mix(surface,vec3(1.,.90,.52),rain*(.22+.77*droplets));
+  }
   float renewal=uResurfaced*thermalSpread;
   // After solidification water may flood the new basaltic crust again.
-  renewal*=mix(1.-clamp(uLabWater,0.,1.),1.,smoothstep(.01,.15,uMelt));
+  renewal*=mix(landMask*(1.-freeze),1.,smoothstep(.01,.15,melt));
+  renewal*=1.-(1.-smoothstep(.0,.55,melt))*(.24+.72*scarExposure+.04*uBiosphere);
+  if(uWaterPhase.z>.01)surface=mix(surface,vec3(.99,.79,.59),uWaterPhase.z*(.07+.14*smoothstep(.50,.74,fbm(b*18.))));
   if(uLunarTemp>0.){
    vec3 crust=mix(vec3(.48,.43,.38),color,.55);
    float field=fbm(stonePoint*8.);
@@ -743,8 +1235,48 @@ vec4 planet(vec2 q){
    color+=vec3(.22,.045,.008)*molten;
   }
  }
+ if(uType==1.){
+  float response;vec3 density=earthCloudDensity(b,response);
+  if(uVolumeQuality>.75&&uPixelSize<.0022&&uEarthCloudsReady>.5){
+   float compression,clearing;vec3 displacement=shockCloudCoordinate(b,compression,clearing)-b;
+   density.r=earthCloudAtlas(weatherCoordinate(normalize(earthCloudShell(q,2.)+displacement))).r;
+   density.g=earthCloudAtlas(weatherCoordinate(normalize(earthCloudShell(q,7.)+displacement))).g;
+   density.b=earthCloudAtlas(weatherCoordinate(normalize(earthCloudShell(q,11.)+displacement))).b;
+  }
+  // Break up the translucent edges of the atlas at close range.
+  // Modulate optical depth only where clouds already exist.
+  if(fine>0.&&response>.01){
+   float compression,clearing;
+   vec3 weather=weatherCoordinate(shockCloudCoordinate(b,compression,clearing));
+   float tuft=fbm(weather*256.)-.5;
+   density*=1.+fine*tuft*vec3(.54,.88,.31);
+  }
+  // Thin out diffuse haze between banks, retaining translucent edges and
+  // enough transmission to distinguish a global ocean under convection.
+  float depth=dot(density,vec3(1.2,3.5,.45));
+  float opacity=mix(.09,1.,smoothstep(.105,.54,depth));
+  response*=opacity*(1.-.24*smoothstep(.82,1.,uLabWater))*(1.-.77*uWaterPhase.z*thermalSpread);
+  response*=1.-.97*clamp(cloudGap,0.,1.);
+  color=earthCloudCompose(color,density,response);
+ }
+ // The pressure pulse runs along a great circle, ahead of the much
+ // slower melt. A ragged band of condensed vapor follows the pulse.
+ if(uGiantImpact>.5&&uGiantImpact<1.5&&uBlastAge>0.&&uBlastAge<5.8){
+  float angle=acos(clamp(dot(b,uBlastPoint),-1.,1.));
+  float travel=.91*uBlastAge*(1.+.17*uObliquity*dot(b,uBlastTangent));
+  float grain=noise(stonePoint*29.);
+  float ahead=angle-travel+.023*(grain-.5);
+  float width=max(1.4*uPixelSize,.009+.018*uBlastScale+.006*uBlastAge);
+  float impulse=exp(-abs(ahead)/width);
+  float wake=exp(-abs(ahead+width*2.)/(width*3.8))*smoothstep(.22,.78,grain);
+  float amp=smoothstep(0.,.20,uBlastAge)*(1.-smoothstep(2.7,3.22,travel))*exp(-uBlastAge*.46);
+  amp*=smoothstep(.05,.34,uBlastScale)*min(1.,uBlastPower);
+  color+=amp*(vec3(1.,.64,.29)*impulse*(.33+.42*grain)+vec3(.37,.62,.86)*uAir*wake*.48);
+ }
  // Additive limb scattering preserves every hemisphere's material brightness.
- color+=atmosphereColor()*pow(1.-n.z,4.)*.18*uAir;
+ vec3 airGlow=atmosphereColor()*uAir;
+ color+=airGlow*(.17*pow(1.-n.z,4.)+.12*exp(-n.z*12.));
+ color+=mix(airGlow,vec3(1.)*uAir,.35)*.054*pow(1.-n.z,1.7);
  if(uType==1.0){float fresnel=pow(1.0-n.z,3.0);color+=vec3(.08,.27,.65)*fresnel*(.15+daylight)*uHasSun;}
  float coverage=smoothstep(-uPixelSize,uPixelSize,edge);
  return vec4(clamp(color,0.0,1.0),coverage);
@@ -754,6 +1286,7 @@ vec3 toView(vec3 p){return vec3(dot(p,uViewToWorld[0]),dot(p,uViewToWorld[1]),do
 uniform float uEjectaGravity;
 // Local coordinates are measured in crater radii. Advection and toroidal roll
 // make the cap boil rather than merely scaling a static noise cloud.
+uniform vec2 uProjectileMix; // fractions of ice and metal in the incoming body
 float plumeDensity(vec3 local,float age,float scale,float material){
  vec3 p=local/max(.001,scale);
  float h=p.z,r=length(p.xy),azimuth=atan(p.y,p.x);
@@ -796,7 +1329,14 @@ float plumeDensity(vec3 local,float age,float scale,float material){
  float stem=1.-length(vec2(r/(.32+.22*sqrt(age+.01)),(h-rise*.45)/max(.2,rise*.72)));
  float torus=1.-length(vec2((r-spread*.72)/(spread*.40),(h-rise)/(spread*.53)));
  float breakup=(turbulence-.5)*.65+(detail-.5)*.23;
+ // Roll the underside of the cap back into the column. The thin
+ // entrained sheet wraps more tightly near the centre of each eddy.
+ vec2 eddy=vec2(r/spread-.71,(h-rise)/capHeight+.13)+.18*warp.xz;
+ float winding=age*1.5/(1.+9.*dot(eddy,eddy));
+ float ribbon=abs(eddy.x*sin(winding)+eddy.y*cos(winding)+.09*(detail-.5));
+ float curl=smoothstep(.35,1.7,age)*exp(-dot(eddy,eddy)*4.);
  float shape=max(max(cap,stem*.75),torus*.85);
+ shape+=curl*(.48*exp(-ribbon*16.)-.25)+.11*(warp.x+warp.y);
  float density=smoothstep(.04,.48,shape+breakup);
  // Ground-hugging surge grows while the hot column rises, then settles away.
  float surgeRadius=.7+3.*sqrt(age+.01);
@@ -829,6 +1369,10 @@ float plumeDensity(vec3 local,float age,float scale,float material){
   density+=jet*smoothstep(0.,.65,rebound)*(1.-smoothstep(2.4,3.75,rebound));
  }
  float core=exp(-dot(p-vec3(0.,0.,.45),p-vec3(0.,0.,.45))/(.5+age*3.))*exp(-age*3.8);
+ // Expanding ice vapor outruns the mineral cap and tears into wisps.
+ float frost=length(vec2(r/(spread*1.21),(h-rise*1.13)/capHeight));
+ float veil=exp(-abs(frost-1.+.22*warp.z)*7.)*smoothstep(.25,.72,turbulence+.25*detail);
+ density+=uProjectileMix.x*veil*1.5*exp(-age*.18);
  density=max(density,core);
  // Dissolution is spatial as well as temporal, so the ending never fades a solid blob.
  density*=1.-smoothstep(7.,18.,age)*(.35+.65*turbulence);
@@ -884,6 +1428,10 @@ vec4 impactVolume(vec2 q,float surfaceZ){
    // Backlit spray tips stay pearly while newly excavated rock cools to amber.
    float loft=smoothstep(.6,2.8,local.z/scale)*exp(-age*.54)*(.4+eddies*.6);
    if(material<1.5)color+=mix(vec3(1.55,.46,.07),vec3(.55,.96,1.25),wet)*loft;
+   float ice=uProjectileMix.x,metal=uProjectileMix.y;
+   float frost=ice*smoothstep(.03,.65,age)*(.42+.56*overhead);
+   color=mix(color,vec3(.42,.91,1.44)*(.56+edgeLight*.72+eddies*.46),frost);
+   color+=metal*vec3(.7,.68,.46)*hot;
    color=vec3(1.)-exp(-color*1.25);
    float alpha=1.0-exp(-density*stepSize/max(.001,scale)*2.7*min(1.5,uBlastPower));
    accumulated.rgb+=(1.0-accumulated.a)*color*alpha;
@@ -933,6 +1481,10 @@ vec3 exposedImpactMaterial(vec3 p,float heat,vec4 site){
 }
 
 uniform float uGiantVapor,uSlabCount;
+uniform float uCrustCount;
+uniform vec4 uCrustAxis[2];
+uniform vec3 uCrustCross[2];
+uniform sampler2D uCrustMap;
 uniform vec4 uEjectaSlabs[12]; // surface coordinates and radius relative to host
 void giantSlabs(vec2 q,inout vec4 surface,inout float depth){
  for(int i=0;i<12;i++){
@@ -940,8 +1492,28 @@ void giantSlabs(vec2 q,inout vec4 surface,inout float depth){
   vec4 slab=uEjectaSlabs[i];
   if(slab.w<=0.)continue;
   vec3 center=toView(surfaceWorld(slab.xyz));
+  vec2 delta=q-center.xy;
+  if(float(i)<uCrustCount){
+   if(dot(delta,delta)>2.9*slab.w*slab.w)continue;
+   vec4 axis=i==0?uCrustAxis[0]:uCrustAxis[1];
+   vec3 a=axis.xyz,b=i==0?uCrustCross[0]:uCrustCross[1];
+   float det=a.x*b.y-a.y*b.x;
+   if(abs(det)<1e-9)continue;
+   vec2 uv=vec2(delta.x*b.y-delta.y*b.x,a.x*delta.y-a.y*delta.x)/det;
+   if(max(abs(uv.x),abs(uv.y))>=1.)continue;
+   float z=center.z+uv.x*a.z+uv.y*b.z;
+   if(z<=depth)continue;
+   vec4 crust=texture2D(uCrustMap,vec2((float(i)+(uv.x+1.)*.5)*.5,(uv.y+1.)*.5));
+   // Canvas composites a*t over this pixel. Together the two coverages
+   // equal a, including the translucent perimeter of the shared texture.
+   crust.a*= (1.-axis.w)/max(.00001,1.-crust.a*axis.w);
+   if(crust.a<.01)continue;
+   float alpha=crust.a+surface.a*(1.-crust.a);
+   surface=vec4((crust.rgb*crust.a+surface.rgb*surface.a*(1.-crust.a))/alpha,alpha);
+   depth=z;continue;
+  }
   if(center.z<=depth)continue;
-  vec2 d=(q-center.xy)/slab.w;
+  vec2 d=delta/slab.w;
   if(dot(d,d)>1.6)continue;
   float angle=float(i)*2.4+uBlastAge*(.7+.12*float(i));
   vec2 axis=vec2(cos(angle),sin(angle));
@@ -983,7 +1555,12 @@ void mergingWorld(vec2 q,inout vec4 surface,inout float surfaceZ){
  float depth=(sqrt(disc)-b)/a,z=center.z+depth;
  if(z<=surfaceZ)return;
  vec3 normal=normalize(base+ray*depth);
- vec3 material=rotateZ(rotateX(uViewToWorld*normal,-uImpactorMaterial.x),-uImpactorMaterial.y);
+ // An oblique compression drags the near crust downrange. The displacement
+ // and incandescence both travel across the incoming world's own geography.
+ float facing=clamp(.5-.5*dot(normal,axis),0.,1.);
+ float loading=smoothstep(0.,1.15,uBlastAge)*facing;
+ vec3 rock=normalize(normal-tangent*(.57*uObliquity*loading));
+ vec3 material=rotateZ(rotateX(uViewToWorld*rock,-uImpactorMaterial.x),-uImpactorMaterial.y);
  vec2 uv=vec2(atan(material.y,material.x)/(2.*PI)+.5,asin(clamp(material.z,-1.,1.))/PI+.5);
  vec3 crust=uImpactorMaterial.z>.5?texture2D(uImpactorMap,uv).rgb:uImpactorTint*(.83+.32*fbm(material*10.));
  float sourceType=uImpactorClimate.w;
@@ -999,6 +1576,14 @@ void mergingWorld(vec2 q,inout vec4 surface,inout float surfaceZ){
  float gap=sqrt(max(0.,(dot(point,point)-along*along)*axialHost+along*along/(axialHost*axialHost)))-1.;
  float scale=max(.025,uBlastScale),grain=fbm(material*13.);
  float heat=(1.-smoothstep(.015,.36,max(0.,gap)/scale+.18*(grain-.5)))*smoothstep(0.,.18,uBlastAge);
+ if(sourceType!=3.&&sourceType!=4.&&sourceType!=7.&&sourceType!=8.){
+  float stress=smoothstep(.01,.48,uBlastAge-.79*(1.-facing)+.19*(grain-.5));
+  float fracture=abs(noise(material*7.7+grain*1.6)+.19*noise(material*31.)-.58);
+  float veins=1.-smoothstep(.005,.015+.053*stress,fracture);
+  float pools=smoothstep(.51,.82,grain+loading*.36);
+  heat=max(heat,stress*(.22+.63*veins+.33*pools));
+  crust+=vec3(1.,.33,.06)*stress*veins*.58;
+ }
  vec3 melt=mix(vec3(1.,.29,.055),vec3(1.,.95,.69),smoothstep(.60,.98,heat+.16*(grain-.5)));
  float coverage=smoothstep(0.,max(.0001,2.*uPixelSize/bound),disc/a);
  float alpha=coverage+surface.a*(1.-coverage);
@@ -1010,40 +1595,73 @@ void mergingWorld(vec2 q,inout vec4 surface,inout float surfaceZ){
 vec4 giantEjectaVolume(vec2 q,float surfaceZ){
  if(uGiantVapor<.5||uGiantImpact<.5||uBlastPower<=0.||uBlastAge<=0.||uBlastAge>=14.)return vec4(0.);
  float age=uBlastAge,scale=clamp(uBlastScale,.06,.8);
+ float rock=1.-step(.5,uAtmosphericImpact);
+ float bend=rock*uObliquity*smoothstep(.16,3.2,age);
  float transfer=clamp(uGiantVapor-1.,0.,1.)*smoothstep(1.3,5.5,age);
  // Smaller projectiles start with a narrower fan and need more residual vapor.
  transfer*=smoothstep(.15,.45,scale);
- scale*=1.-.55*transfer;
+ scale*=1.-.38*transfer;
  vec3 normal=surfaceWorld(normalize(uBlastPoint));
  vec3 tangent=surfaceWorld(normalize(uBlastTangent));
  tangent=normalize(tangent-normal*dot(normal,tangent));
  vec3 across=cross(normal,tangent);
  float opening=smoothstep(0.,1.8,age);
  float impulse=smoothstep(.15,1.5,uBlastPower);
- float reach=scale*(.22+2.6*sqrt(age+.02)*mix(.48,1.,opening))*mix(.82,1.,impulse);
- float width=scale*(.16+1.3*sqrt(age+.02)*mix(.62,1.,opening));
+ float reach=scale*(.22+2.38*sqrt(age+.02)*mix(.48,1.,opening))*mix(.68,1.,impulse);
+ float width=scale*(.16+1.19*sqrt(age+.02)*mix(.62,1.,opening));
  vec3 centreWorld=normal*(1.+reach*.38)+tangent*reach*.35*uObliquity;
  vec3 centre=toView(centreWorld);float bound=reach*.85+width*1.2;
  vec2 delta=q-centre.xy;float discriminant=bound*bound-dot(delta,delta);
  if(discriminant<=0.)return vec4(0.);
  float dz=sqrt(discriminant),front=centre.z+dz,back=max(centre.z-dz,surfaceZ);
  if(front<=back)return vec4(0.);
- float samples=mix(16.,48.,uVolumeQuality),stepSize=(front-back)/samples;
+ // Intersect with the plume's height range before ray marching. Bound
+ // empty space on either side of the fan, especially at grazing angles.
+ if(abs(toView(normal).z)>.01){
+  vec3 axis=toView(normal);
+  float origin=dot(q,axis.xy)-1.;
+  float nearZ=(-origin-width*(.15+1.4*bend))/axis.z,farZ=(width*2.65-origin)/axis.z;
+  front=min(front,max(nearZ,farZ));back=max(back,min(nearZ,farZ));
+  if(front<=back)return vec4(0.);
+ }
+ float samples=mix(18.,48.,uVolumeQuality),stepSize=(front-back)/samples;
+ float phase=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
  vec4 sum=vec4(0.);
  for(int j=0;j<48;j++){
   if(float(j)>=samples||sum.a>.97)break;
-  float z=front-(float(j)+.5)*stepSize;
+  // Fixed subpixel phase breaks up coherent sampling bands on thin sheets.
+  float z=front-(float(j)+.17+.66*phase)*stepSize;
   vec3 world=uViewToWorld*vec3(q,z),offset=world-normal;
   if(length(world)<.995)continue;
   vec3 p=vec3(dot(offset,tangent),dot(offset,across),dot(offset,normal));
+  // Fast downrange debris wraps around the limb. Use a curved section
+  // in the collision plane, leaving the base anchored to the surface.
+  float arc=atan(p.x,max(.001,1.+p.z));
+  float above=length(vec2(p.x,p.z+1.))-1.;
+  float curve=bend*smoothstep(-.08,.74,arc);
+  p.xz=mix(p.xz,vec2(arc*(1.+.44*above),above),curve);
   float height=p.z/width;
+  if(height<-.23||height>2.65)continue;
   // Anchor the throat at contact. Only the rising layers drift downrange.
   float lift=smoothstep(0.,1.2,height);
-  vec2 centered=p.xy-vec2(reach*uObliquity*lift*.92,0.);
+  vec2 centered=p.xy-vec2(reach*uObliquity*(.50*lift+.22*max(0.,height)),0.);
+  if(dot(centered,centered)>width*width*12.)continue;
   vec3 flow=vec3(centered/width,height)-vec3(age*.08*uObliquity,0.,age*.15);
+  // Advect the noise around the rising toroidal head. The inner lip
+  // overturns faster than the outer haze, winding the vapor into billows.
+  vec2 fan=centered/width;
+  float span=length(fan);
+  vec2 outward=fan/max(.001,span);
+  float fold=outward.x*outward.y+.23*sin(5.*outward.y+age*.31);
+  vec2 core=vec2(span-.89-.23*fold,height-.83-.28*fold);
+  float turn=opening*(2.1+2.7*(1.-exp(-age*.65)))*exp(-dot(core,core)*3.7);
+  float cs=cos(turn),sn=sin(turn);
+  vec2 rolled=mat2(cs,sn,-sn,cs)*core;
+  flow+=vec3(outward*(rolled.x-core.x),rolled.y-core.y);
   vec3 curl=vec3(noise(flow*2.1),noise(flow*2.1+14.7),noise(flow*2.1+35.2))-.5;
   float coarse=noise(flow*3.1+curl*1.5),fine=noise(flow*10.3+curl*2.4);
-  float texture=coarse*.65+fine*.35;
+  float wisps=noise(flow*23.+curl*4.+vec3(fine*2.));
+  float texture=coarse*.55+fine*.30+wisps*.15;
   // Fast vapor and the denser melt occupy different parts of the expanding fan.
   // In a frontal contact the section is annular. Tangential motion opens it downrange.
   float distanceAlong=clamp(p.x/reach,0.,1.);
@@ -1058,14 +1676,16 @@ vec4 giantEjectaVolume(vec2 q,float surfaceZ){
   float crest=reach*(.22+.34*radius-.20*radius*radius+.26*uObliquity*distanceAlong);
   float vaporHeight=(p.z-crest)/width;
   float vaporShape=radius*radius*.92+vaporHeight*vaporHeight*3.8;
-  float vapor=exp(-vaporShape*1.8)*smoothstep(.23,.72,texture)*exp(-age*.33);
-  float throat=exp(-dot(p.xy,p.xy)/(scale*scale*.19)-abs(p.z)/(scale*.65));
+  float vapor=exp(-vaporShape*1.8)*smoothstep(.26,.76,texture)*exp(-age*.37);
+  float scroll=exp(-abs(rolled.y+.09*(fine-.5))*12.-dot(core,core)*4.);
+  vapor+=scroll*opening*(.25+1.3*texture)*exp(-age*.29);
+  float throat=exp(-dot(p.xy,p.xy)/(scale*scale*.29)-abs(p.z)/(scale*.88));
   vapor+=throat*(.7+.6*coarse)*exp(-age*.36);
 
   // A corrugated, hollow sheet has a dense lip and striations between its folds.
   float lipRadius=.27+.92*height+.11*sin(height*5.+lobes*8.)+.18*lobes+.14*coarse;
-  float offsetFromLip=radius-lipRadius;
-  float sheet=exp(-pow(offsetFromLip/(.15+.045*height*height),2.));
+  float offsetFromLip=radius-lipRadius+opening*(.26*(fine-.5)+.085*(wisps-.5));
+  float sheet=exp(-pow(abs(offsetFromLip/(.15+.045*height*height)),2.));
   float crownTop=.53+.55*lobes+.41*uObliquity*distanceAlong+.14*sector*opening;
   sheet*=smoothstep(-.02,.13,height)*(1.-smoothstep(crownTop,crownTop+.40,height));
   float flutes=noise(vec3(bearing*9.+curl.xy*.9,height*2.4-age*.09));
@@ -1075,64 +1695,263 @@ vec4 giantEjectaVolume(vec2 q,float surfaceZ){
   vec2 lip=vec2(radius-lipRadius,height-crownTop);
   float rollAngle=atan(lip.y,lip.x+.00001);
   float rollRadius=.17+.08*lobes+.055*sin(rollAngle-age*.65+lobes*5.);
-  float rolledLip=exp(-pow((length(lip)-rollRadius)/(.066+.03*fine),2.));
+  float rolledLip=exp(-pow(abs((length(lip)-rollRadius)/(.066+.03*fine)),2.));
   float stretch=clamp((height-crownTop)/(.44+.36*uObliquity*distanceAlong),0.,1.);
-  float threads=exp(-pow((offsetFromLip+.12*stretch)/(.12-.055*stretch),2.));
+  float threads=exp(-pow(abs((offsetFromLip+.12*stretch)/(.12-.055*stretch)),2.));
   threads*=smoothstep(.48,.78,flutes+.22*(fine-.5))*smoothstep(-.10,.10,lip.y)*(1.-smoothstep(.4,1.,stretch));
   float rim=(rolledLip*(.35+.85*flutes)+threads)*smoothstep(.08,.65,age);
-  float melt=(sheet*folds+rim)*exp(-age*mix(.32,.18,sector));
+  float lace=smoothstep(.19,.68,texture+.23*(flutes-.5));
+  float melt=(sheet*folds+rim)*(.14+1.48*lace)*exp(-age*mix(.32,.18,sector));
+  // Strands of liquid rock stretch above the lip, then break into
+  // knots. Bearing follows the fan so each jet stays on its own fold.
+  float braid=flutes+.27*(fine-.5)+.14*(wisps-.5);
+  float peak=crownTop+.28+.87*smoothstep(.34,.83,flutes);
+  float spine=radius-.31-.84*height-.28*lobes-.12*curl.x;
+  float spray=exp(-abs(spine)*10.)*smoothstep(.47,.81,braid);
+  spray*=smoothstep(.1,.52,height)*(1.-smoothstep(peak-.25,peak,height));
+  spray*=opening*exp(-age*.25)*(.5+1.3*wisps);
+  melt+=spray*2.2;
+  // The high-entropy jet cools from the outside in. A lower curtain of
+  // liquid rock lags behind the advancing vapor and falls into the wake.
+  vec2 jetAxis=vec2(.12+.44*height+.37*bend*height*height,.18*(coarse-.5)*height);
+  vec2 jetSection=p.xy/width-jetAxis;
+  float gap=length(jetSection*vec2(.70,1.))-.13-.20*height;
+  float jet=exp(-abs(gap+.18*(fine-.5))*8.)*smoothstep(.18,.71,texture);
+  jet*=smoothstep(-.08,.22,height)*(1.-smoothstep(.78,1.65,height));
+  jet*=uObliquity*exp(-.29*age)*(.26+1.65*flutes);
+  float stream=exp(-abs(height-.18-.38*distanceAlong+.32*distanceAlong*distanceAlong+.16*(texture-.5))*10.);
+  stream*=smoothstep(.04,.39,distanceAlong)*exp(-abs(p.y/width)*3.5-abs(p.x/reach-.54)*3.);
+  stream*=rock*bend*(.36+fine+wisps)*exp(-age*.18);
+  melt+=jet*1.8+stream*2.5;
   float density=(vapor*1.55+melt*1.9)*death*(1.-exp(-age*15.));
   // Thin gaps between dense folds expose only the slabs behind those gaps.
   float gaps=smoothstep(.32,.70,flutes)*smoothstep(.28,.75,radius);
   density*=1.-.74*gaps*opening*(1.-smoothstep(6.,10.,age))*step(.5,uSlabCount);
-  density*=1.-.88*transfer;
+  density*=1.-.82*transfer;
+  density*=smoothstep(-.17,.04,height);
   density*=1.-smoothstep(bound*.72,bound,length(world-centreWorld));
   float moltenFraction=melt/max(.001,melt+vapor*1.55);
-  float heat=exp(-age*.22)*(.56+.74*flutes+.45*fine)*exp(-max(0.,height)*.85);
-  vec3 condensate=mix(vec3(.47,.39,.33),vec3(.89,.78,.63),texture);
-  vec3 molten=mix(vec3(.47,.33,.26),vec3(1.,.47,.15),smoothstep(.09,.48,heat));
+  float heat=(.58+.85*lace)*exp(-age*.22)*(.56+.74*flutes+.45*fine)*exp(-max(0.,height)*.85);
+  heat+=spray*.95+jet*1.5+stream*1.7;
+  vec3 condensate=mix(vec3(.46,.37,.34),vec3(.96,.82,.66),texture);
+  vec3 molten=mix(vec3(.58,.21,.11),vec3(1.,.42,.085),smoothstep(.09,.48,heat));
   molten=mix(molten,vec3(1.,.94,.73),smoothstep(.38,.88,heat));
   molten=mix(molten,vec3(1.,.81,.45),clamp(rim*flutes*exp(-age*.27),0.,.85));
+  condensate=mix(condensate,vec3(1.,.68,.36),exp(-age*.58)*smoothstep(.28,.74,texture));
   vec3 color=mix(condensate,molten,moltenFraction*(uBlastMaterial==2.?.25:1.));
+  color+=vec3(1.,.54,.14)*exp(-age*.51)*(throat*1.9+scroll*.7+spray+jet);
+  color=mix(color,vec3(.84,.90,1.)*(.75+.56*texture),uAtmosphericImpact*.54);
+  color=mix(color,vec3(.68,.91,1.),uProjectileMix.x*(1.-moltenFraction)*.84);
   float alpha=1.-exp(-density*stepSize/max(.01,scale)*2.3*min(1.4,uBlastPower));
   sum.rgb+=(1.-sum.a)*color*alpha;sum.a+=(1.-sum.a)*alpha;
  }
  return sum;
 }
 
-// Emissive stellar material: convection and magnetic activity, no solar lighting.
-// Kept outside the baked geology shader; stellar activity uses the visual clock.
-vec4 stellarSurface(vec2 q){
- float r=length(q),time=uWeatherTime,footprint=max(.0001,uPixelSize);
- vec3 hot=mix(uTint,vec3(1.),.38);
- if(r>1.){
-  float altitude=r-1.,angle=atan(q.y,q.x);
-  vec3 rim=bodyNormal(uViewToWorld*vec3(q/max(r,.001),0.));
-  float stream=pow(fbm(rim*15.+vec3(time*.025,0.,0.)),3.);
-  float corona=exp(-altitude*18.)*(.12+stream*.7)+exp(-altitude*65.)*.4;
-  float arcs=0.;
-  for(int i=0;i<3;i++){
-   float phase=float(i)*2.19+.45+time*.004;
-   float distance=atan(sin(angle-phase),cos(angle-phase));
-   float arch=.035+.15*sqrt(max(0.,1.-pow(distance/.23,2.)));
-   float ribbon=exp(-pow((altitude-arch)/max(.008,footprint),2.));
-   arcs+=ribbon*(1.-smoothstep(.18,.24,abs(distance)))*(.6+.15*sin(time*.24+float(i)));
-  }
-  float alpha=(corona+arcs*.48)*(1.-smoothstep(.26,.38,altitude));
-  return vec4(mix(uTint,hot,clamp(corona,0.,1.)),clamp(alpha,0.,.9));
+// Emissive stellar material, independent of the baked surface maps.
+// Hash the three lattice coordinates separately. Collapsing them onto one
+// linear index repeats the same granules along short diagonals of the globe.
+vec3 plasmaHash(vec3 cell){
+ vec3 h=fract(cell*vec3(.1031,.1030,.0973));
+ h+=dot(h,h.yxz+33.33);
+ return fract((h.xxy+h.yzz)*h.zyx);
+}
+vec4 plasmaPermute(vec4 v){
+ v=mod(v,289.);
+ return mod((v*34.+1.)*v,289.);
+}
+float plasmaNoise(vec3 p){
+ vec3 c=floor(p),f=fract(p);
+ f=f*f*(3.-2.*f);
+ vec4 plane=plasmaPermute(plasmaPermute(c.x+vec4(0.,1.,0.,1.))+c.y+vec4(0.,0.,1.,1.));
+ vec4 a=plasmaPermute(plane+c.z),b=plasmaPermute(plane+c.z+1.);
+ vec4 v=mix(fract(a*.02439),fract(b*.02439),f.z);
+ return mix(mix(v.x,v.y,f.x),mix(v.z,v.w,f.x),f.y);
+}
+// Nearest granule and distance to the surrounding intergranular lanes.
+float granulation(vec3 p){
+ vec3 cell=floor(p),f=fract(p);
+ float first=1.,second=1.;
+ for(int i=0;i<8;i++){
+  vec3 offset=mod(floor(float(i)*vec3(1.,.5,.25)),2.);
+  vec3 delta=f-offset-.62*(plasmaHash(cell+offset)-.5);
+  float d=dot(delta,delta);
+  second=min(second,max(d,first));
+  first=min(first,d);
  }
- vec3 normal=vec3(q,sqrt(max(0.,1.-r*r))),point=bodyNormal(uViewToWorld*normal);
- vec3 flow=point*75.+vec3(time*.09,-time*.055,time*.035);
- float cells=noise(flow),fine=noise(flow*2.7),large=fbm(point*10.+vec3(0.,time*.018,0.));
- float resolved=1.-smoothstep(.006,.025,footprint);
- float convection=mix(large,.68*cells+.32*fine,resolved);
- vec3 color=mix(uTint*.79,hot,smoothstep(.18,.82,convection));
- float belt=1.-smoothstep(.35,.65,abs(point.z));
- float active=smoothstep(.62,.78,fbm(point*12.+vec3(3.,0.,1.)))*belt;
- float umbra=smoothstep(.63,.79,noise(point*45.))*active;
- color=mix(color,uTint*vec3(.35,.24,.17),umbra*.8);
- color+=hot*pow(max(0.,cells-.48)*1.9,3.)*resolved*.16;
- return vec4(clamp(color,0.,1.),smoothstep(-footprint,footprint,1.-r));
+ return smoothstep(.005,.38,second-first)*.64+.36*(1.-smoothstep(.04,.69,first));
+}
+// Cool dwarfs, extended envelopes and hot photospheres blend continuously.
+// These are visual weights, independent of the simulated spin and irradiance.
+uniform vec3 uStellar;
+vec4 stellarSurface(vec2 q){
+ float dwarf=uStellar.x,giant=uStellar.y,blue=uStellar.z;
+ float seed=mod(uSurfaceSeed,73.);
+ float phase=seed*2.39996;
+ float activityScale=.58+.83*fract(seed*.618034);
+ float r=length(q),time=uWeatherTime*(1.+.31*dwarf-.56*giant),pixel=max(.0001,uPixelSize);
+ float warmth=smoothstep(-.12,.28,uTint.r-uTint.b);
+ vec3 tint=mix(uTint,vec3(1.,.33,.16),dwarf*.63);
+ tint=mix(tint,vec3(.59,.79,1.),blue*.64);
+ vec3 ember=tint*mix(vec3(.52,.68,1.),vec3(1.,.47,.19),warmth);
+ vec3 hot=mix(tint,vec3(1.),.64-.21*dwarf);
+ vec3 point=bodyNormal(uViewToWorld*vec3(q/max(1.,r),sqrt(max(0.,1.-r*r))));
+ vec3 origin=point+vec3(seed*.13,seed*.07,-seed*.19);
+ // The orbital overview only resolves large convection cells. Skip the
+ // cellular search and fine coronal loops on a star a few pixels across.
+ if(pixel>.036){
+  float coarse=plasmaNoise(origin*(6.-3.6*giant)+time*.016);
+  if(r>1.){
+   float h=r-1.;
+   return vec4(tint,(.46+.32*coarse)*exp(-h*(14.-4.*dwarf))*(1.-smoothstep(.24,.38,h)));
+  }
+  return vec4(mix(tint,hot,.08+.5*coarse),smoothstep(-pixel,pixel,1.-r));
+ }
+ if(r>1.){
+  float h=r-1.;
+  if(h>=.38)return vec4(0.);
+  float field=plasmaNoise(origin*(9.-5.*giant)+time*.024);
+  vec3 foot=origin+(.018*field+.19*h)*sin(point.zxy*9.+time*.07);
+  float rays=plasmaNoise(foot*63.+time*.09);
+  float strands=plasmaNoise(foot*174.-time*.18+vec3(h*24.,h*9.,0.));
+  float corona=(.14+.72*field*field)*exp(-h*(13.-6.*rays));
+  corona+=(.34+.72*rays+.41*strands)*exp(-h*43.);
+  corona+=.62*smoothstep(.51,.82,strands)*exp(-h*20.);
+  // A broad turbulent fringe on giants, fine radial wind on hot stars.
+  corona+=giant*1.6*field*exp(-h*(9.+8.*rays));
+  corona+=blue*(.3+1.5*pow(rays,3.))*exp(-h*7.);
+  // Fold nested loops back into the limb. The field is sampled in
+  // rotating body coordinates so the prominences follow camera motion.
+  float arc=0.;
+  for(int i=0;i<3;i++){
+   float k=float(i);
+   float angle=2.1*k+.2+phase;
+   vec3 axis=normalize(vec3(cos(angle),sin(angle),.43-k*.28+.33*sin(phase+k)));
+   float along=dot(point,axis);
+   float slope=length(cross(point,axis));
+   float span=(.106+.042*k)*max(.4,slope)*(1.+.4*giant-.22*dwarf);
+   float dx=(along+.19*sin(k*2.4+phase+time*.027)-.27*h)/span;
+   float dy=h/((.15+.062*sin(k*4.+.8+phase+time*.057))*(1.+.44*dwarf-.37*giant));
+   float shell=length(vec2(dx,dy));
+   float curl=.057*(rays-.5)+.17*(field-.5);
+   float dist=abs(shell-1.+curl);
+   float filament=.5+.5*sin(58.*(shell+curl)+strands*2.4-time*.49);
+   float veil=exp(-dist*5.)*(.19+.74*filament*filament);
+   float spine=exp(-dist*25.);
+   float glow=(.23+.77*smoothstep(.32,.83,field+.16*rays))*smoothstep(.26,.69,slope);
+   arc+=(veil+spine*.54)*glow*(.30+.8*strands);
+  }
+  arc*=(1.-smoothstep(.009,.057,pixel))*activityScale*(1.+1.7*dwarf-.78*blue-.55*giant);
+  float alpha=(1.-exp(-corona-1.35*arc))*(1.-smoothstep(.24,.38,h));
+  return vec4(mix(ember,hot,clamp(.37*corona+.54*arc,0.,1.)),alpha);
+ }
+ float footprint=pixel/max(.13,sqrt(1.-r*r));
+ float resolved=1.-smoothstep(.005,.026,footprint);
+ float fine=1.-smoothstep(.002,.009,footprint);
+ float large=plasmaNoise(origin*(7.-4.6*giant)+.43*sin(point.zxy*(10.-6.*giant)+time*.062));
+ float faculae=plasmaNoise(origin*17.+large*1.6);
+ float field=plasmaNoise(origin*32.+vec3(large,faculae,1.)+time*.036);
+ float activity=smoothstep(.56,.84,.43*large+.57*faculae+.13*(activityScale-1.))*(1.-smoothstep(.38,.79,abs(point.z)));
+ float boil=.5,grain=.5;
+ if(resolved>0.){
+  vec3 flow=origin*((91.-65.*giant+26.*dwarf)*(.55+.45*activityScale))+vec3(field,faculae,large)*1.84;
+  flow+=.32*sin(point.yzx*25.+time*.24);
+  grain=plasmaNoise(flow.yzx*1.91+time*.11);
+  if(footprint<.002)grain+=.52*(1.-smoothstep(.0005,.002,footprint))*(plasmaNoise(flow.zxy*6.2-time*.21)-.5);
+  boil=granulation(flow+.35*(grain-.5));
+ }
+ float cells=mix(.5,boil,resolved);
+ float heat=.51+.32*(large-.5)+.34*(field-.5)+.37*(cells-.5)+.52*fine*(grain-.5);
+ heat+=activity*(.15+field*.22);
+ if(giant>.01){
+  // Superposed convection scales break up the huge cells at their borders.
+  vec3 plume=origin*mix(10.,3.2,giant)+.56*vec3(large,faculae,field*.38);
+  float convection=granulation(plume+.16*sin(point.zxy*6.+time*.09));
+  heat+=giant*(.55*(convection-.48)+.38*(large-.5)+.17*(faculae-.5));
+ }
+ if(blue>.01){
+  float stream=plasmaNoise(origin*vec3(7.,7.,40.)+1.2*large+time*.03);
+  heat=mix(heat,.54+.14*(stream-.5)+.22*(field-.5)+.12*(grain-.5),blue);
+ }
+ vec3 color=mix(ember,tint,smoothstep(.03,.56,heat));
+ color=mix(color,hot,smoothstep(.43,.92,heat));
+ float spots=plasmaNoise(origin*(49.-16.*activityScale)+field*.87+vec3(.14*grain,.22*cells,0.));
+ float core=activity*smoothstep(.57,.95,spots)*(1.-smoothstep(.014,.034,footprint));
+ if(dwarf>.01){
+  // Extended magnetic regions, with knots of emission along broken rims.
+  float patch=plasmaNoise(origin*(5.+activityScale)+.38*faculae+.18*field);
+  float flux=.75*patch+.25*faculae+.085*(grain-.5);
+  float zone=smoothstep(.54,.84,flux);
+  float plage=4.*zone*(1.-zone)*smoothstep(.34,.83,field);
+  color+=vec3(1.,.63,.36)*plage*dwarf*.61;
+  core=max(core,zone*dwarf*(.42+.37*spots));
+ }
+ core*=1.-.88*blue;
+ color=mix(color,ember*.68,smoothstep(.14,.60,core));
+ color=mix(color,tint*vec3(.29,.18,.15),smoothstep(.45,.78,core));
+ color+=hot*(.29*exp(-max(0.,1.-r)*72.)+.064*activity);
+ return vec4(clamp(color,0.,1.),smoothstep(-pixel,pixel,1.-r));
+}
+
+// Distances in body space. The two lobes share a smooth neck, so rotating
+// the camera reveals a continuous solid rather than a warped flat outline.
+float nucleusDistance(vec3 p,vec3 traits){
+ vec3 q=p+.046*sin(p.yzx*5.+traits*6.)+.019*sin(p.zxy*11.+traits.zxy*7.);
+ float d;
+ if(uSurfaceStyle>.5){
+  float a=(length((q+vec3(.33,.04,.065))/vec3(.62,.52,.55))-1.)*.52;
+  float b=(length((q-vec3(.51,.02,.21))/vec3(.44,.38,.39))-1.)*.38;
+  float neck=max(.17-abs(a-b),0.);
+  d=min(a,b)-neck*neck/.68;
+ }else{
+  vec3 axes=vec3(.94,.58+.21*traits.y,.49+.29*traits.z);
+  if(uType==18.)axes+=vec3(0.,.07,.09);
+  q.yz*=1.+.15*sin(q.x*4.+traits.x*6.);
+  d=(length(q/axes)-1.)*min(axes.y,axes.z);
+ }
+ return d+.052*(plasmaNoise(p*6.+traits*12.)-.5);
+}
+vec4 smallBody(vec2 q){
+ float pixel=uPixelSize;
+ if(uDetail<.5)return vec4(uTint,1.-smoothstep(.90-pixel,.90+pixel,length(q)));
+ if(dot(q,q)>1.24)return vec4(0.);
+ vec3 traits=fract(uSurfaceSeed*vec3(.7548777,.5698403,.438579));
+ vec3 ray=bodyNormal(uViewToWorld[2]);
+ vec3 origin=bodyNormal(uViewToWorld*vec3(q,0.));
+ float z=sqrt(max(0.,1.24-dot(q,q))),best=2.,depth=z;
+ // A grazing ray can pass over a near ridge before reaching the far lobe.
+ // Keep it moving and refine the first crossing to avoid gaps at the rim.
+ float previous=1.,stepSize=0.;
+ for(int i=0;i<64;i++){
+  float d=nucleusDistance(origin+ray*z,traits);
+  if(d<best){best=d;depth=z;}
+  if(d<=0.){depth=z+stepSize*(-d)/(previous-d);break;}
+  if(z< -1.12)break;
+  previous=d;
+  stepSize=max(.012,.78*d);
+  z-=stepSize;
+ }
+ if(best>pixel)return vec4(0.);
+ vec3 p=origin+ray*depth;
+ vec3 stone=p+traits*5.;
+ float rock=fbm(stone*5.),grain=fbm(stone*42.);
+ float strata=length(p+vec3(.34,.04,.09))+.12*rock+.024*grain;
+ float terraces=smoothstep(.32,.68,.5+.5*sin(strata*96.));
+ float seam=abs(noise(stone*10.+rock)-.5);
+ float pores=smoothstep(.68,.91,noise(stone*32.+grain));
+ float dust=smoothstep(.25,.66,rock+.28*(grain-.5));
+ vec3 basalt=mix(vec3(.31,.29,.28),uTint,.23);
+ vec3 gravel=mix(vec3(.78,.69,.58),uTint,.32);
+ vec3 color=mix(basalt,gravel,.68*dust+.22*grain+.1*terraces);
+ color+=.22*(grain-.5)+.08*(noise(stone*119.)-.5)*(1.-smoothstep(.004,.011,pixel));
+ color=mix(color,basalt,pores*.86);
+ if(uType==17.){
+  float frost=smoothstep(.52,.74,rock+.27*(grain-.5));
+  float vein=1.-smoothstep(.003,.033,seam);
+  color=mix(color,vec3(.83,.94,.99),frost*(.58+.4*vein));
+  color+=vec3(.10,.15,.18)*vein*dust;
+ }
+ return vec4(color,1.-smoothstep(.05*pixel,pixel,best));
 }
 
 uniform float uRingCount;
@@ -1156,17 +1975,40 @@ vec3 grazingEmission(vec3 point){
  return melt*footprint*hot*uGrazing;
 }
 float giantRingDensity(float r,float pixelWidth){
- float stepSize=4.4/uRingCount,t=(r-1.4)/stepSize,index=floor(t),f=fract(t);
- float width=mix(.48,.87,hash(index+7.));
- float aa=min(.24,max(.006,pixelWidth/stepSize));
- float band=smoothstep(.04-aa,.04+aa,f)*(1.-smoothstep(width-aa,width+aa,f));
- float detail=1.+.07*sin(r*420.)*exp(-pixelWidth*pixelWidth*18000.);
- return step(0.,t)*(1.-step(uRingCount,t))*band*mix(.42,.94,hash(index+30.))*detail;
+ // Each annulus stays inside its own cell, including the two narrow
+ // ringlets on either side of the wide gaps. Keep those ringlets visible
+ // even at intermediate zoom, then integrate unresolved bands into haze.
+ float spacing=4.4/uRingCount,t=(r-1.4)/spacing;
+ if(t<0.||t>=uRingCount)return 0.;
+ float index=floor(t),group=mod(index,8.),pixel=pixelWidth/spacing;
+ float width=mix(.45,.71,hash(index+7.));
+ float center=.5;
+ if(group>5.5){
+  width=group>6.5?.32:.39;
+  center=group>6.5?.64:.36;
+ }
+ float feather=clamp(pixel*.66,.007,.18);
+ float d=abs(fract(t)-center);
+ float band=1.-smoothstep(width*.5-feather,width*.5+feather,d);
+ float density=mix(.53,.94,hash(index+30.))*(group>6.5?.80:1.);
+ float detail=1.+.075*sin(r*420.)*exp(-pixelWidth*pixelWidth*18000.);
+ return mix(band*density*detail,.35,smoothstep(.25,.94,pixel));
 }
 
 void main(){
  vec2 q=vPosition*uExtent/max(1.0,uZoom)+uViewOffset;
- vec4 surface=uType==9.?stellarSurface(q):planet(q);
+ vec4 surface=uType==9.?stellarSurface(q):uType>=17.?smallBody(q):planet(q);
+ // Titan's thin upper haze is outside the solid limb. Integrate it across
+ // each pixel at a distance and let it vanish with the atmosphere.
+ if(uType==14.&&uAir>0.&&surface.a<1.){
+  float h=length(q)-1.;
+  float width=max(.014,uPixelSize*.64);
+  float layer=.19*exp(-pow(abs(h-.036)/width,2.))*.014/width;
+  layer+=.23*exp(-abs(h-.016)*38.);
+  layer*=uAir*(1.-surface.a)*(1.-smoothstep(.074,.11,h));
+  float total=surface.a+layer;
+  surface=vec4((surface.rgb*surface.a+layer*vec3(.39,.69,1.))/max(total,.0001),total);
+ }
  if(uGrazing>0.&&dot(q,q)<1.){
   vec3 point=bodyNormal(uViewToWorld*vec3(q,sqrt(1.-dot(q,q))));
   surface.rgb+=grazingEmission(point);
@@ -1177,7 +2019,24 @@ void main(){
    float z=-(normal.x*q.x+normal.y*q.y)/normal.z;vec3 point=vec3(q,z);float r=length(point);
    vec2 radialGradient=vec2(q.x-z*normal.x/normal.z,q.y-z*normal.y/normal.z)/max(.001,r);
    float pixelWidth=uPixelSize*max(1.,length(radialGradient));
-   float density=uRingCount>0.?giantRingDensity(r,pixelWidth):uType==4.0?ringDensity(r,pixelWidth):exp(-pow((r-1.75)/max(.016,pixelWidth*.5),2.0))*.25*min(1.,.032/max(.032,pixelWidth));
+   float density=uRingCount>0.?giantRingDensity(r,pixelWidth):uType==4.0?ringDensity(r,pixelWidth):exp(-pow((r-1.75)/max(.016,pixelWidth*.5),2.0))*.40*min(1.,.032/max(.032,pixelWidth));
+   if(uRingCount==0.&&uType==4.){
+    // Radial density waves fall below the pixel footprint at steep angles.
+    float waves=sin(338.*r+2.8*sin(37.*r))+.58*sin(581.*r)*exp(-.1*581.*581.*pixelWidth*pixelWidth);
+    float resolved=exp(-.10*338.*338.*pixelWidth*pixelWidth);
+    float threads=smoothstep(1.52,1.62,r)*(1.-smoothstep(2.18,2.27,r));
+    density=min(1.,density*(1.+threads*(.06+.058*waves*resolved)));
+   }else if(uRingCount==0.&&uType==7.){
+    // Faint ringlets and the bright narrow rim of the outer band. Integrate
+    // their opacity over the projected area even when seen nearly edge-on.
+    vec3 width=vec3(.009,.007,.011);
+    vec3 span=max(width,vec3(pixelWidth*.53));
+    vec3 dr=(r-vec3(1.42,1.51,1.63))/span;
+    density+=dot(vec3(.27,.21,.38),exp(-dr*dr)*width/span);
+    vec3 thread=max(vec3(.004,.005,.006),vec3(pixelWidth*.58));
+    vec3 distance=(r-vec3(1.553,1.687,1.765))/thread;
+    density+=dot(vec3(.00073,.0012,.0024),exp(-distance*distance)/thread);
+   }
    density*=smoothstep(.002,.025,abs(normal.z));
    if(density>.001){
     float sphereZ=dot(q,q)<1.0?sqrt(1.0-dot(q,q)):-999.0;
@@ -1185,6 +2044,8 @@ void main(){
      float ice=smoothstep(1.48,1.65,r)*(1.-.32*smoothstep(2.04,2.3,r));
      vec3 ring=mix(vec3(.52,.45,.36),vec3(.91,.86,.74),ice);
      ring+=vec3(.07,.065,.055)*(density-.4);
+     if(uType==7.&&uRingCount==0.)ring=vec3(.81,.83,.84);
+     if(uType==4.&&uRingCount==0.)ring+=mix(vec3(.035,.010,-.035),vec3(-.012,.006,.068),smoothstep(1.93,2.06,r));
      if(uRingCount>0.){
       float zone=floor((r-1.4)*uRingCount/4.4),t=hash(zone+9.);
       ring=mix(vec3(.52,.76,.88),vec3(.96,.79,.55),t);
@@ -1226,13 +2087,34 @@ function exoplanetTint(body){
  const palette=body.exoplanet_class==='gas'?['#d9ac78','#94cbd5','#b4a3d8','#d9c99a','#91bcb0','#d99f91','#a2b8dc']:['#c69272','#aaa2ba','#bca779','#91aaa0','#c28e88','#a5adba','#b4a08e'];
  return palette[hash%palette.length];
 }
+// Relative effective temperature from L/Lsun = (R/Rsun)^2 (T/Tsun)^4.
+// Keep the existing solar material for stars with no luminosity estimate.
+function stellarTraits(body){
+ const size=(body.radius||695700)/695700;
+ const temperature=body.luminosity_solar>0?(body.luminosity_solar/(size*size))**.25:1;
+ const unit=x=>Math.min(1,Math.max(0,x));
+ const giant=unit(Math.log(Math.max(1,size/1.7))/Math.log(21));
+ return [unit((.94-temperature)/.43)*(1-giant),giant,unit((temperature-1.03)/.49)];
+}
 function profile(body){
  const name=surfaceAliases[body.name]||body.name;
- const base=body.kind==='star'?{type:9,tilt:7.25,period:25.05}:(name==='J1407b'&&body.exoplanet_class==='gas'?{type:3,tilt:25,period:.6,ringCount:30,extent:6.1}:profiles[name])||(body.exoplanet_class==='gas'?{type:3,tilt:10,period:.5}:body.kind==='moon'?{type:2,tilt:0,period:27}:{type:10,tilt:15,period:1});
+ let base;
+ if(body.kind==='star')base={type:9,tilt:7.25,period:25.05,stellar:stellarTraits(body)};
+ else if(body.kind==='comet')base={type:17,tilt:15,period:1,style:name.startsWith('67P/')?1:0};
+ else if(body.kind==='asteroid')base={type:18,tilt:15,period:1};
+ else if(name==='J1407b'&&body.exoplanet_class==='gas')base={type:3,tilt:25,period:.6,ringCount:30,extent:6.1};
+ else base=profiles[name]||(body.exoplanet_class==='gas'?{type:3,tilt:10,period:.5}:body.kind==='moon'?{type:2,tilt:0,period:27}:{type:10,tilt:15,period:1});
  const rotation=window.OrbitaLab?.rotationProfile?.(body);
  // The stable name hash gives uncatalogued moons individual terrain, not copies.
  let seed=0;for(const character of (body.impact_origin?.birth_a||body.lunarPacket?body.id:name))seed=(Math.imul(seed,31)+character.codePointAt(0))>>>0;
- return {...base,seed:name==='Lua'?0:(seed%8192)/16,tint:body.exoplanet_class?exoplanetTint(body):base.tint,style:body.exoplanet_class==='gas'?-2:base.style||0,...(rotation?{period:rotation.period,tilt:rotation.tilt}:body.kind==='moon'?{period:body.rotation_period_days||body.kepler?.period||base.period}:{})};
+ // Adjacent suffixes (TRAPPIST-1 b, c, ...) otherwise differ by just 1/16.
+ if(body.exoplanet_class){
+  seed=Math.imul(seed^(seed>>>16),0x7feb352d);
+  seed=Math.imul(seed^(seed>>>15),0x846ca68b);
+  seed=(seed^(seed>>>16))>>>0;
+ }
+ const style=body.exoplanet_class==='gas'?-2:body.exoplanet_class==='rock'?-3:base.style||0;
+ return {...base,seed:name==='Lua'?0:body.exoplanet_class?(seed%8388608)/16384:(seed%8192)/16,tint:body.exoplanet_class?exoplanetTint(body):base.tint,style,...(rotation?{period:rotation.period,tilt:rotation.tilt}:body.kind==='moon'?{period:body.rotation_period_days||body.kepler?.period||base.period}:{})};
 }
 function viewMatrix(yaw,pitch,roll=0){
  const c=Math.cos(yaw),s=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch),cr=Math.cos(roll),sr=Math.sin(roll);
@@ -1272,6 +2154,7 @@ function pickSurface(body,x,y,options){
 
 function visualNow(){return globalThis.performance?.now?.()||0;}
 function craterHeat(body,crater,time){
+ if(crater.material&&window.OrbitaLab?.impactState)return window.OrbitaLab.impactState(body,crater,time).heat;
  const elapsed=Math.max(0,time-crater.time,crater.game_years==null?0:((body.environment?.civilization?.years??crater.game_years)-crater.game_years)*365.25);
  return Math.exp(-elapsed/10)*Math.min(1,crater.energy_j/1e24);
 }
@@ -1294,15 +2177,29 @@ function incomingStrength(body,meteor){
  const speed=Math.hypot(...meteor.velocity.map((v,k)=>v-body.velocity[k]))*149597870.7/86400;
  return entryStrength(body,distance-body.radius-meteor.radius,speed);
 }
-function drawMeteorHead(g,x,y,dx,dy,size,now=0,reduced=false,strength=1){
+function projectileMix(source){
+ const mix=source?.composition;
+ return [(mix?.water??(source?.kind==='comet'?70:0))/100,(mix?.metal??(source?.kind==='comet'?5:0))/100];
+}
+function drawMeteorHead(g,x,y,dx,dy,size,now=0,reduced=false,strength=1,source){
+ const [ice,metal]=projectileMix(source),icy=ice>.25;
+ // The diffuse coma persists above the atmosphere. Plasma below still
+ // follows air density, even when the nucleus is a mixture of ice and rock.
+ if(ice>0){
+  g.save();g.globalCompositeOperation='lighter';
+  const r=size*(4+ice*5),mist=g.createRadialGradient(x,y,0,x,y,r);
+  mist.addColorStop(0,'#e4ffff');mist.addColorStop(.24,'#6eeaff91');mist.addColorStop(1,'#438cff00');
+  g.globalAlpha*=ice*(reduced?.45:.85);g.fillStyle=mist;g.fillRect(x-r,y-r,2*r,2*r);
+  g.restore();
+ }
  g.save();
  g.translate(x,y);g.rotate(reduced?.3:now*.00048);
  g.scale(size,size);
- g.fillStyle='#aca49a';g.beginPath();g.moveTo(-1.12,-.23);
+ g.fillStyle=icy?'#9abeca':metal>.5?'#b5b9c7':'#aca49a';g.beginPath();g.moveTo(-1.12,-.23);
  g.lineTo(-.65,-.78);g.lineTo(.14,-.89);g.lineTo(.88,-.46);g.lineTo(1.05,.27);
  g.lineTo(.54,.72);g.lineTo(-.31,.86);g.lineTo(-.92,.46);g.closePath();g.fill();
  if(size>2){
-  g.fillStyle='#c9c0af';g.beginPath();g.moveTo(-.65,-.78);g.lineTo(.14,-.89);
+  g.fillStyle=icy?'#e2ffff':'#c9c0af';g.beginPath();g.moveTo(-.65,-.78);g.lineTo(.14,-.89);
   g.lineTo(.42,-.31);g.lineTo(-.38,-.12);g.closePath();g.fill();
   g.fillStyle='#91897e';g.beginPath();g.moveTo(-.92,.46);g.lineTo(-.38,-.12);
   g.lineTo(.33,.39);g.lineTo(-.31,.86);g.closePath();g.fill();
@@ -1315,16 +2212,32 @@ function drawMeteorHead(g,x,y,dx,dy,size,now=0,reduced=false,strength=1){
  const length=size*(reduced?7:20)*Math.sqrt(strength),tailX=x-dx*length,tailY=y-dy*length;
  g.save();g.globalCompositeOperation='lighter';
  g.globalAlpha*=strength;
- const tail=g.createLinearGradient(x,y,tailX,tailY);tail.addColorStop(0,'#fff3cf');tail.addColorStop(.12,'#ffc16dd9');tail.addColorStop(.5,'#f7612c70');tail.addColorStop(1,'#a22d1500');
- g.fillStyle=tail;g.beginPath();g.moveTo(x-dy*size,y+dx*size);g.quadraticCurveTo(tailX-dy*size*1.5,tailY+dx*size*1.5,tailX,tailY);g.quadraticCurveTo(tailX+dy*size*1.5,tailY-dx*size*1.5,x+dy*size,y-dx*size);g.fill();
- // Separate plasma filaments carry coherent traveling ripples into the wake.
+ const tail=g.createLinearGradient(x,y,tailX,tailY);tail.addColorStop(0,'#fffcef');
+ tail.addColorStop(.12,icy?'#b4faffed':metal>.5?'#fff3b5ed':'#ffc16dd9');
+ tail.addColorStop(.5,icy?'#4cbfff88':'#f7612c70');tail.addColorStop(1,icy?'#425fff00':'#a22d1500');
+ // A textured, widening wake. The same traveling eddies bend the
+ // hot core and the cooler gas around it at different amplitudes.
+ const wave=(t,phase)=>Math.sin(t*13-now*.006+phase)+.43*Math.sin(t*29-now*.01+phase*2);
+ const steps=reduced?6:24;
+ for(let layer=reduced?0:2;layer>=0;layer--){
+  g.save();g.globalAlpha*=[.82,.26,.12][layer];g.fillStyle=tail;g.beginPath();
+  for(const side of [-1,1])for(let k=0;k<=steps;k++){
+   const t=side<0?k/steps:1-k/steps;
+   const ripple=reduced?0:wave(t,side+layer)*t;
+   const width=(.79+t*(1.2+ice)+layer*(.33+1.65*t))*(1-t**1.6);
+   const bend=size*(side*width*(1+.36*ripple)+(reduced?0:.41*t*wave(t,.4)));
+   const px=x-dx*length*t-dy*bend,py=y-dy*length*t+dx*bend;
+   if(side<0&&!k)g.moveTo(px,py);else g.lineTo(px,py);
+  }
+  g.closePath();g.fill();g.restore();
+ }
  if(!reduced){
-  for(let strand=0;strand<5;strand++){
-   g.strokeStyle=strand<2?'rgba(163,213,255,.40)':'rgba(255,175,83,.38)';
+  for(let strand=0;strand<7;strand++){
+   g.strokeStyle=tail;
    g.lineWidth=Math.max(.35,size*(strand<2?.12:.19));g.beginPath();
    for(let k=0;k<=18;k++){
     const t=k/18,envelope=Math.sin(t*Math.PI);
-    const bend=(strand-2)*size*t*.65+Math.sin(t*10-now*.007+strand*1.8)*size*.4*envelope;
+    const bend=(strand-3)*size*t*(.65+.42*ice)+wave(t,strand*1.8)*size*.57*envelope;
     const px=x-dx*length*t-dy*bend,py=y-dy*length*t+dx*bend;
     if(k)g.lineTo(px,py);else g.moveTo(px,py);
    }g.stroke();
@@ -1339,10 +2252,10 @@ function drawMeteorHead(g,x,y,dx,dy,size,now=0,reduced=false,strength=1){
   const f=(i*.173+now*.00042)%1,side=Math.sin(i*7.3);
   const scatter=side*size*(1.1*f+6*f*f),lag=length*f*(.65+i*.045);
   const sx=x-dx*lag-dy*scatter,sy=y-dy*lag+dx*scatter;
-  const heat=Math.sin(Math.PI*f),wake=size*(1+4*heat);
-  g.strokeStyle=`rgba(255,${155+i*8},90,${heat*.62})`;g.lineWidth=Math.max(.5,size*.22);
+  const heat=Math.sin(Math.PI*f),wake=size*(.42+2.2*heat)*(.4+randomImpact(i));
+  g.strokeStyle=icy?`rgba(171,240,255,${heat*.75})`:`rgba(255,${155+i*8},90,${heat*.62})`;g.lineWidth=Math.max(.5,size*.22);
   g.beginPath();g.moveTo(sx,sy);g.lineTo(sx-dx*wake-dy*side*wake*.36,sy-dy*wake+dx*side*wake*.36);g.stroke();
-  if(i%3===0)glowDisc(g,sx,sy,size*1.25,heat*.72);
+  if(!icy||i%3===0)glowDisc(g,sx,sy,size*2,heat*.45);
  }
  g.restore();
 }
@@ -1350,7 +2263,8 @@ function drawMeteorHead(g,x,y,dx,dy,size,now=0,reduced=false,strength=1){
 const IMPACT_DURATION=28000,IMPACT_LEAD=.55,DEFAULT_IMPACT_DURATION=20000;
 const ease01=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);};
 function impactTiming(effect){return effect.duration||DEFAULT_IMPACT_DURATION;}
-function impactAge(effect,now){const lead=effect.giant?0:IMPACT_LEAD*1000;return (now-effect.born-lead)/((impactTiming(effect)-lead)/19);}
+function impactElapsed(effect,now){return (effect.pausedAt??now)-effect.born;}
+function impactAge(effect,now){const lead=effect.giant?0:IMPACT_LEAD*1000;return (impactElapsed(effect,now)-lead)/((impactTiming(effect)-lead)/19);}
 function shockCloudSample(point,source,age,scale,power,air=1,material=0){
  const original=unit3(point),normal=unit3(source),empty={point:original,compression:0,clearing:0,displacement:0};
  if(power<=0||age<0||air<.01||material>2.5)return empty;
@@ -1388,9 +2302,9 @@ function impactEffect(body,event,born){
  const tangent=obliquity>1e-7?worldToSurface(body,unit3(drift),event.time):impactBasis(point).tangent;
  const envelope=impactEnvelope(body,event);
  const env=body.environment;
- const report=env?.experiments?.find(entry=>entry.type==='impact'&&entry.time===event.time&&entry.energy_j===event.energy_j);
+ const report=env?.experiments?.find(entry=>entry.type==='impact'&&entry.time===event.time&&entry.energy_j===event.energy_j*(event.second_survivor?.5:1));
  let contactClimate=null;
- const prior=report?.before?.visual,record=event.pre_contact?.target;
+ const prior=report?.before?.visual,record=departing?event.pre_contact?.projectile:event.pre_contact?.target;
  if(envelope.giant&&prior){
   const host={...body,...prior,radius:record?.radius_km??prior.radius,mass:record?.mass_solar??prior.mass};
   contactClimate=surfaceClimate(host);
@@ -1405,7 +2319,7 @@ function impactEffect(body,event,born){
   if(dust||vapor)airChange=[dust,vapor];
  }
  const effect={event,born,point,tangent,obliquity,airChange,contactClimate,...envelope};
- if(envelope.giant&&event.ejected_mass_solar>0&&obliquity>.02){
+ if(envelope.giant&&event.ejected_mass_solar>0&&obliquity!=null){
   effect.armPaths=impactArmPaths(body,event);
  }
  return effect;
@@ -1418,20 +2332,120 @@ function impactArmPaths(body,event){
  const paths=[],radius=body.radius/149597870.7;
  const bound=disk.find(p=>p.group&&p.a>1)||disk[0];
  const daysPerSecond=bound?bound.period*.05:.42*Math.sqrt(radius**3/(.0002959122082855911*body.mass));
- function trace(kind,position,duration=Infinity){
+ function trace(kind,packet,position,duration=Infinity){
   const points=[];
   for(let i=0;i<=56;i++){
    const days=i*.25*daysPerSecond;
    if(days>=duration)break;
    points.push(worldToSurface(body,position(days),event.time));
   }
-  if(points.length>1)paths.push({kind,points});
+  if(points.length>1){
+   const seed=debrisSeed(packet);
+   paths.push({kind,points,seed,profile:streamProfile(seed)});
+  }
  }
- if(bound)trace('orbit',days=>debrisFlight(bound,event.time+days));
+ if(bound){
+  trace('orbit',bound,days=>debrisFlight(bound,event.time+days));
+  // The interior ribbon overtakes the slower outer plume.
+  const interior=disk.filter(p=>!p.group&&p.period<bound.period),direction=unit3(bound.launch);
+  const inner=interior.find(p=>dot3(direction,unit3(p.launch))<.975)||interior[0];
+  if(inner)trace('inner',inner,days=>debrisFlight(inner,event.time+days));
+ }
  for(const f of streams){
-  trace(f.fate,days=>window.OrbitaLocalSimulation.driftConic(f.start,f.launch,f.mu,days).position.map(v=>v/radius),f.duration);
+  trace(f.fate,f,days=>window.OrbitaLocalSimulation.driftConic(f.start,f.launch,f.mu,days).position.map(v=>v/radius),f.duration);
+ }
+ // Prefer the exterior, then a second packet with its own launch velocity.
+ const featured=['orbit','inner','escape','fallback'].filter(kind=>paths.some(p=>p.kind===kind)).slice(0,2);
+ for(const path of paths){
+  const slot=featured.indexOf(path.kind);
+  if(slot<0)continue;
+  path.plate={slot,rank:(slot?.23:.07)+.035*randomImpact(path.seed+3),
+   spin:(slot?-.72:.91)*(.9+.24*randomImpact(path.seed+2)),phase:randomImpact(path.seed+4)*Math.PI};
  }
  return paths;
+}
+
+function debrisSeed(packet){
+ let seed=0;
+ for(const c of (packet.body_id||[packet.batch,packet.fate??packet.group,packet.mean??packet.born].join('/')))
+  seed=(Math.imul(seed,31)+c.charCodeAt(0))>>>0;
+ return seed%65521;
+}
+function streamProfile(seed){
+ return {gap:.34+.13*randomImpact(seed),width:.12+.03*randomImpact(seed+11),
+  knot:.65+.16*randomImpact(seed+31)};
+}
+// Rank labels the same material at every time and in every camera.
+function streamBand(profile,rank){
+ const d=(rank-profile.gap)/profile.width;
+ const gap=ease01(1-Math.abs(d)),ridge=Math.exp(-(((rank-profile.knot)/.085)**2));
+ return {lead:1-ease01((d+1)/2),density:(.53+.47*ridge)*(1-.985*gap),gap};
+}
+function armFlight(lag,lead){
+ return lag*(.84+.09*lead)+Math.max(0,lag-2)*ease01((lag-2)/3)*(.36*lead-.08);
+}
+function armSample(path,flight){
+ const sample=flight*4,index=Math.floor(sample),points=path.points;
+ if(index<0||index+1>=points.length)return null;
+ const a=points[index],b=points[index+1],t=sample-index;
+ // Interpolate local tangents across sample boundaries for continuous tumbling.
+ const prev=points[Math.max(0,index-1)],next=points[Math.min(index+2,points.length-1)];
+ const position=a.map((v,k)=>v+(b[k]-v)*t);
+ const tangent=unit3(b.map((v,k)=>(v-prev[k])*(1-t)+(next[k]-a[k])*t));
+ return {position,tangent};
+}
+function crustPose(path,seconds,contactScale){
+ const {rank,spin,phase,slot}=path.plate;
+ const lag=seconds-.12-rank*6.2,flight=armFlight(lag,streamBand(path.profile,rank).lead);
+ const sample=armSample(path,flight);
+ if(!sample)return null;
+ const axis=sample.tangent,normal=unit3(cross3(sample.position,axis)),side=cross3(axis,normal);
+ const roll=phase+flight*spin;
+ const size=(slot?.65:1)*Math.min(.19,.36*contactScale)*ease01(lag/.52);
+ return {position:sample.position,axis:axis.map(v=>v*size),
+  cross:normal.map((v,k)=>(v*Math.cos(roll)+side[k]*Math.sin(roll))*size*(slot?.42:.67)),
+  thickness:normal.map((v,k)=>(-v*Math.sin(roll)+side[k]*Math.cos(roll))*size*.27),
+  flight,handoff:ease01((flight-.40)/.85),slot};
+}
+
+// One small albedo atlas per impact. WebGL and Canvas read the same chipped
+// outline, broken vein and grain, including when only a few pixels cover it.
+const PLATE_TILE=64;
+const crustAtlases=new WeakMap();
+function crustAtlas(effect){
+ const cached=crustAtlases.get(effect.armPaths);
+ if(cached)return cached;
+ const n=PLATE_TILE,w=n*2,pixels=new Uint8ClampedArray(w*n*4);
+ const source=effect.projectile,composition=effect.event.pre_contact?.projectile?.composition;
+ const tint=source?.color||effect.crustTint||(composition==='ice'?'#b4ced5':composition==='metal'?'#bab3a6':'#ba9480');
+ const rgb=[1,3,5].map(i=>parseInt(tint.slice(i,i+2),16));
+ for(const path of effect.armPaths){
+  if(!path.plate)continue;
+  const {slot}=path.plate,chip=.50+.55*randomImpact(path.seed+8),bend=.13+.18*randomImpact(path.seed+17);
+  for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+   const u=(x+.5)*2/n-1,v=(y+.5)*2/n-1;
+   const grain=randomImpact(path.seed+x+y*n),angle=Math.atan2(v,u);
+   const ridges=.10*Math.sin(5*angle+chip)+.06*Math.cos(9*angle-.5)+.042*Math.sin(17*angle+bend);
+   const edge=Math.max(Math.hypot(u*.87,v*1.06)+ridges,u+v-1+chip,-u+v-.48,u-v-.60,-u-v-.52);
+   const alpha=ease01((.926-edge+.067*(grain-.5))/.05);
+   const seam=v-.19*u+bend*Math.abs(u+.23)+.082*Math.sin(7*u+chip)+.039*Math.sin(19*u+v);
+   const fracture=Math.min(Math.abs(seam),Math.abs(u+v*.39+.072*Math.sin(11*v)+.22)*1.7);
+   const vein=1-ease01((fracture-.021)/.090);
+   const strata=.59+.10*Math.sin(v*10+u*7+bend)+.23*grain+.15*(seam>.10)+.06*Math.cos(19*u-v*7);
+   const offset=4*(y*w+x+n*slot);
+   for(let k=0;k<3;k++){
+    const mineral=rgb[k]*strata+[92,21,3][k]*(.23+grain*.38+.32*edge);
+    pixels[offset+k]=mineral*(1-vein)+[255,112+108*vein,44+87*vein][k]*vein;
+   }
+   pixels[offset+3]=Math.round(255*alpha);
+  }
+ }
+ const canvas=document.createElement('canvas');canvas.width=w;canvas.height=n;
+ const g=canvas.getContext('2d');
+ if(g?.putImageData&&g.createImageData){
+  const image=g.createImageData(w,n);image.data.set(pixels);g.putImageData(image,0,0);
+ }
+ const atlas={canvas,pixels};crustAtlases.set(effect.armPaths,atlas);return atlas;
 }
 
 function tidalResponse(body,other,offset,settings=window.OrbitaCollisions.tideSettings){
@@ -1470,7 +2484,7 @@ function mergingFrame(effect,body,now){
  if(!source)return null;
  const record=effect.event.pre_contact?.target;
  const hostRadius=record?.radius_km||body.radius,hostMass=record?.mass_solar||body.mass;
- const seconds=(now-effect.born)/1000;
+ const seconds=impactElapsed(effect,now)/1000;
  const duration=Math.max(1.4,Math.min(4,2.8*Math.sqrt(source.radius/hostRadius/.27)*Math.sqrt(12/Math.max(1,effect.event.speed_kms||12))));
  const t=seconds/duration;
  if(t<0||t>=1)return null;
@@ -1508,8 +2522,12 @@ function ejectaPosition(effect,age,index){
  const drift=effect.obliquity||0;
  const lateral=flow?flow.map((v,k)=>v-frame.normal[k]*radial):frame.tangent.map((v,k)=>v*Math.cos(azimuth)+frame.across[k]*Math.sin(azimuth)+(effect.tangent?.[k]||0)*drift*1.6);
  const length=Math.hypot(...lateral),angle=sideways*t*length,tangent=lateral.map(v=>v/(length||1));
- const direction=frame.normal.map((v,k)=>v*Math.cos(angle)+tangent[k]*Math.sin(angle));
- return {position:direction.map(v=>v*(1+height)),height,progress:t/(2*upward/gravity),seed};
+ // A lifted clast slows its angular sweep as the lever arm grows. Bound
+ // fragments should fall back near the fan, never draw several revolutions.
+ const arc=effect.giant?1.88*Math.atan(angle/1.88):angle;
+ const altitude=effect.giant?1.55*Math.log1p(height/1.55):height;
+ const direction=frame.normal.map((v,k)=>v*Math.cos(arc)+tangent[k]*Math.sin(arc));
+ return {position:direction.map(v=>v*(1+altitude)),height:altitude,progress:t/(2*upward/gravity),seed};
 }
 function giantSolidEjecta(effect,material){
  if(!(effect.event.ejected_mass_solar>0))return false;
@@ -1548,7 +2566,7 @@ function clipToHorizon(hidden,exposed){
 }
 // Sort the translucent folds from back to front in the current view.
 function drawEjectaCurtain(g,effect,age,material,base,project,screen,lowDetail){
- const count=lowDetail?48:96,frame=impactBasis(effect.point);
+ const count=lowDetail?64:144,frame=impactBasis(effect.point);
  const fade=ease01(age/.18)*(1-ease01((age-1.25)/2.55))*Math.min(1,effect.power);
  const water=material==='water',airless=material==='vacuum';
  const panels=[];
@@ -1556,11 +2574,14 @@ function drawEjectaCurtain(g,effect,age,material,base,project,screen,lowDetail){
  for(let j=0;j<=count;j++){
   const phase=j/count*Math.PI*2;
   const foot=project(ejectaCurtain(effect,age,phase,0,frame)),lip=project(ejectaCurtain(effect,age,phase,1,frame));
+  // Once a fold lands its projected lip can still be far from the
+  // foot. Fade by physical height before clipping to avoid flat wedges.
+  const lift=ease01((Math.hypot(...lip)-1)/(effect.scale*.75));
   const footVisible=isVisiblePoint(foot),lipVisible=isVisiblePoint(lip);
   if(footVisible&&!lipVisible)clipToHorizon(lip,foot);
   if(lipVisible&&!footVisible)clipToHorizon(foot,lip);
-  const section={foot:screen(foot),lip:screen(lip),z:lip[2],visible:footVisible||lipVisible,aloft:Math.hypot(...lip)>1.00001};
-  if(previous?.visible&&section.visible&&(previous.aloft||section.aloft))panels.push({a:previous,b:section,depth:previous.z+section.z,phase});
+  const section={foot:screen(foot),lip:screen(lip),z:lip[2],visible:footVisible||lipVisible,lift};
+  if(previous?.visible&&section.visible&&previous.lift&&section.lift)panels.push({a:previous,b:section,depth:previous.z+section.z,phase});
   previous=section;
  }
  panels.sort((a,b)=>a.depth-b.depth);
@@ -1571,9 +2592,10 @@ function drawEjectaCurtain(g,effect,age,material,base,project,screen,lowDetail){
  g.lineWidth=Math.max(.5,Math.min(2,base*.035));
  for(const {a,b,phase} of panels){
   const rib=.5+.5*Math.cos(phase*19+1.6*Math.sin(phase*5));
-  g.globalAlpha=fade*(.06+.28*rib);
+  const opacity=fade*Math.min(a.lift,b.lift)*(1-ease01((age-1.25)/1.5));
+  g.globalAlpha=opacity*(.04+.19*rib);
   g.beginPath();g.moveTo(...a.foot);g.lineTo(...a.lip);g.lineTo(...b.lip);g.lineTo(...b.foot);g.closePath();g.fill();
-  g.globalAlpha=fade*(water?.48:.18+.34*hot)*rib;
+  g.globalAlpha=opacity*(water?.48:.18+.34*hot)*rib;
   g.beginPath();g.moveTo(...a.lip);g.lineTo(...b.lip);g.stroke();
  }
  g.restore();
@@ -1624,8 +2646,14 @@ function homeView(body,time=0){
  const p=profile(body);
  if(p.ringCount)return {yaw:.35,pitch:1.1,zoom:1};
  if(p.type===4)return {yaw:.35,pitch:-.38,zoom:1};
+ if(p.type===7)return {yaw:.76,pitch:-.22,zoom:1};
  let feature=null;
- if(p.type===3)feature=[-1.,-.18];
+ if(p.type===17||p.type===18)feature=[Math.PI/2,.16];
+ else if(p.type===3&&p.style===-2){
+  const phase=(p.seed*.7548777)%1;
+  feature=[phase*2*Math.PI+.19,.13+.38*phase];
+ }
+ else if(p.type===3)feature=[-1.,-.18];
  else if(p.type===5)feature=[.55,-.13];
  else if(p.type===8)feature=[.9,-.15];
  else if(p.type===2&&p.seed===0)feature=[.15,.12];
@@ -1635,39 +2663,102 @@ function homeView(body,time=0){
  return {yaw:Math.atan2(world[0],world[1]),pitch:Math.asin(Math.max(-1,Math.min(1,world[2]))),zoom:1};
 }
 
-// Deterministic star groups: one fill per group, no per-frame random generation.
-const starGroups=Array.from({length:12},(_,group)=>{
- const hash=n=>{const v=Math.sin(n)*43758.5453;return v-Math.floor(v);};
- return Array.from({length:group<8?64:8},(_,i)=>({x:hash(i*127.1+group*91.7+3),y:hash(i*311.7+group*43.1+7)}));
-});
-function drawStarfield(g,width,height,yaw=0,pitch=0,density=1){
- const colors=['177,202,255','218,231,255','255,228,193','255,199,153'];
- g.save();
- for(let group=0;group<starGroups.length;group++){
-  const tier=Math.floor(group/4),radius=[.45,.72,1.15][tier];
-  g.fillStyle=`rgba(${colors[group%4]},${[.22,.43,.78][tier]})`;g.beginPath();
-  const points=starGroups[group],count=Math.ceil(points.length*density);
-  for(let i=0;i<count;i++){
-   const s=points[i],x=((s.x+yaw*.008)%1+1)%1*width,y=((s.y+pitch*.01)%1+1)%1*height;
-   g.moveTo(x+radius,y);g.arc(x,y,radius,0,Math.PI*2);
-  }g.fill();
+// Bake a small, seamless-in-time layer once. The grain and dust stay fixed
+// to the sky rather than following a planet's spin or the simulation clock.
+let dustSky;
+function skyTexture(){
+ if(dustSky!==undefined)return dustSky;
+ dustSky=null;
+ const w=1024,h=640,canvas=typeof OffscreenCanvas==='function'?new OffscreenCanvas(w,h):window.document?.createElement('canvas');
+ if(!canvas)return null;
+ canvas.width=w;canvas.height=h;
+ const g=canvas.getContext('2d'),image=g?.createImageData?.(w,h);
+ if(!image?.data)return null;
+ const grid=new Float32Array(256*256);
+ for(let i=0;i<grid.length;i++)grid[i]=randomImpact(i+29)-.5;
+ function sample(x,y){
+  const i=Math.floor(x),j=Math.floor(y),a=i&255,b=(i+1)&255,c=(j&255)*256,d=((j+1)&255)*256;
+  let u=x-i,v=y-j;u*=u*(3-2*u);v*=v*(3-2*v);
+  return (grid[c+a]*(1-u)+grid[c+b]*u)*(1-v)+(grid[d+a]*(1-u)+grid[d+b]*u)*v;
  }
- // Only a few bright stars receive a soft optical halo.
- for(const s of starGroups[11].slice(0,Math.ceil(4*density))){
-  const x=((s.x+yaw*.008)%1+1)%1*width,y=((s.y+pitch*.01)%1+1)%1*height;
-  const glow=g.createRadialGradient(x,y,0,x,y,7);
-  glow.addColorStop(0,'#dbeaff60');glow.addColorStop(.25,'#a6caff20');glow.addColorStop(1,'#a6caff00');
-  g.fillStyle=glow;g.fillRect(x-7,y-7,14,14);
+ for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+  const x=i/w,y=j/h,t=y+.71*x-.78;
+  let u=x*7,v=t*8,gas=0;
+  const warp=sample(u,v);
+  v+=warp*1.7;
+  for(let k=0,weight=.55;k<7;k++,weight*=.69){
+   gas+=weight*sample(u,v);
+   const next=1.78*u-1.04*v;v=1.04*u+1.78*v;u=next;
+  }
+  const lane=t+.09*warp+.08*gas,cloud=Math.exp(-lane*lane*19);
+  const dust=.86*Math.exp(-Math.pow((lane+.038*gas)/.040,2));
+  const warm=Math.exp(-Math.pow((x-.18)*3,2));
+  const light=cloud*(1-dust)*Math.max(0,.56+gas*2.6+grid[(i+j*w)&65535]*.23);
+  const p=(j*w+i)*4;
+  image.data[p]=light*(15+warm*18);
+  image.data[p+1]=light*(23+warm*4);
+  image.data[p+2]=light*(39-warm*16);
+  image.data[p+3]=255;
+ }
+ g.putImageData(image,0,0);
+ // Unresolved stars concentrate along the band. These are decorative only.
+ for(let i=0;i<5200;i++){
+  const x=randomImpact(i+96),spread=randomImpact(i+8300)+randomImpact(i+16200)-1;
+  const y=.78-.71*x+spread*.31;
+  g.fillStyle=i%4?'#bfdcff':'#ffdfc4';g.globalAlpha=(.04+.38*randomImpact(i+5290)**4)*(1-Math.abs(spread));
+  g.fillRect(x*w,y*h,.78,.78);
+ }
+ dustSky=canvas;
+ return canvas;
+}
+
+// The background has no random work, texture uploads or allocations per star per frame.
+const starGroups=Array.from({length:12},(_,group)=>{
+ const tier=Math.floor(group/4),count=[270,74,9][tier];
+ return Array.from({length:count},(_,i)=>({
+  x:randomImpact(i+group*311),y:randomImpact(i+group*311+4800),
+  radius:[.37,.61,1.02][tier]*(.72+.55*randomImpact(i+group*311+9800))
+ }));
+});
+function drawStarfield(g,width,height,yaw=0,pitch=0,density=1,deepSky=true){
+ const colors=['167,202,255','222,236,255','255,229,198','187,211,255'];
+ const amount=Math.min(1,Math.sqrt(width*height/950000)),dx=.023*Math.sin(yaw),dy=.026*Math.sin(pitch);
+ g.save();
+ const dust=deepSky&&skyTexture();
+ if(dust){
+  g.globalCompositeOperation='lighter';g.globalAlpha=.72*density;
+  g.drawImage(dust,(dx-.035)*width,(dy-.035)*height,width*1.07,height*1.07);
+  g.globalCompositeOperation='source-over';g.globalAlpha=1;
+ }
+ for(let group=0;group<starGroups.length;group++){
+  const tier=Math.floor(group/4),rgb=colors[group%4],points=starGroups[group];
+  const count=Math.min(points.length,Math.ceil(points.length*amount*density));
+  g.fillStyle=`rgba(${rgb},${[.39,.57,.94][tier]})`;g.beginPath();
+  for(let i=0;i<count;i++){
+   const s=points[i],x=(s.x+1+dx)%1*width,y=(s.y+1+dy)%1*height;
+   g.moveTo(x+s.radius,y);g.arc(x,y,s.radius,0,Math.PI*2);
+  }
+  g.fill();
+  if(tier!==2)continue;
+  for(let i=0;i<count;i++){
+   const s=points[i],x=(s.x+1+dx)%1*width,y=(s.y+1+dy)%1*height,r=s.radius*9;
+   const glow=g.createRadialGradient(x,y,0,x,y,r);
+   glow.addColorStop(0,`rgba(${rgb},.54)`);glow.addColorStop(.22,`rgba(${rgb},.13)`);glow.addColorStop(1,`rgba(${rgb},0)`);
+   g.fillStyle=glow;g.fillRect(x-r,y-r,r*2,r*2);
+   if(s.radius>1.19){
+    g.fillRect(x-r,y-.35,r*2,.7);g.fillRect(x-.35,y-r,.7,r*2);
+   }
+  }
  }
  g.restore();
 }
 
 function drawBackdrop(g,width,height){
  const glow=g.createRadialGradient(width*.48,height*.52,0,width*.5,height*.5,Math.max(width,height)*.68);
- glow.addColorStop(0,'#142536');glow.addColorStop(.58,'#0b1623');glow.addColorStop(1,'#060d16');
+ glow.addColorStop(0,'#102039');glow.addColorStop(.58,'#060e1c');glow.addColorStop(1,'#03060d');
  g.fillStyle=glow;g.fillRect(0,0,width,height);
  g.save();
- drawStarfield(g,width,height,0,0,.35);
+ drawStarfield(g,width,height,0,0,.82);
  const inset=width*.035,length=width*.028;g.strokeStyle='#86b6c327';g.lineWidth=Math.max(1,width/700);
  for(const [x,y,dx,dy] of [[inset,inset,1,1],[width-inset,inset,-1,1],[inset,height-inset,1,-1],[width-inset,height-inset,-1,-1]]){g.beginPath();g.moveTo(x,y+dy*length);g.lineTo(x,y);g.lineTo(x+dx*length,y);g.stroke();}
  g.restore();
@@ -1692,7 +2783,7 @@ class GlobeControls{
  stop(){this.velocity=[0,0];this.lastStep=0;}
  reset(){this.pointers.clear();this.pinching=false;this.stop();this.canvas.classList?.remove?.('is-dragging');}
  // Keep pitch continuous across poles and full turns for drag, keys and inertia.
- change(view){this.options.change({...view,yaw:Math.atan2(Math.sin(view.yaw),Math.cos(view.yaw)),zoom:Math.max(1,Math.min(12,view.zoom||1))});}
+ change(view){this.options.change({...view,yaw:Math.atan2(Math.sin(view.yaw),Math.cos(view.yaw)),zoom:Math.max(1,Math.min(this.options.maxZoom?.()??12,view.zoom||1))});}
  zoomBy(amount){this.options.start?.();this.stop();const view=this.options.view();this.change({...view,zoom:(view.zoom||1)*amount});}
  down(e){
   if(e.button!=null&&e.button!==0)return;
@@ -1778,6 +2869,30 @@ function debrisFlight(packet,time,offset=0){
  });
 }
 
+// Representative droplets from a cooling inner packet. Age fixes which
+// fractions have condensed. The display clock can slow their orbital sweep
+// independently, but the last drop always lands before the packet is consumed.
+function magmaDrop(packet,time,index){
+ if(!packet.lunar||packet.group||!packet.launch)return null;
+ const duration=window.OrbitaCollisions.rainDuration(packet);
+ const seed=debrisSeed(packet)+index*67;
+ const arrival=.55+.43*randomImpact(seed+1),span=.09+.13*randomImpact(seed+2);
+ const t=1+((time-packet.born)/duration-arrival)/span;
+ if(t<=0||t>=1.12)return null;
+ const offset=(randomImpact(seed+3)-.5)*3.5,normal=cross3(packet.u,packet.v);
+ const inclination=(randomImpact(seed+4)-.5)*.34;
+ const path=f=>{
+  const point=debrisFlight(packet,time,offset+f*(.32+.36*f));
+  const radius=Math.max(1,Math.hypot(...point));
+  const distance=1+(radius-1)*(1-f*f);
+  const direction=unit3(point.map((v,k)=>v+normal[k]*inclination*(1-f)));
+  return direction.map(v=>v*distance);
+ };
+ return {position:path(Math.min(t,1)),trail:path(Math.max(0,t-.12)),
+  heat:ease01(t/.22)*(1-ease01((t-.89)/.23)),flash:ease01((t-.955)/.055)*(1-ease01((t-1.01)/.11)),
+  size:.32+randomImpact(seed+5)**3,progress:t};
+}
+
 // A deterministic Voronoi partition of the projectile image. Irregular plates
 // meet exactly before separation, avoiding repeated triangular wheel spokes.
 const PROJECTILE_CELLS=Array.from({length:12},(_,i)=>{
@@ -1820,7 +2935,8 @@ function debrisAccretion(packet,disk,time){
 function debrisStructure(packet,disk,time){
  const base=debrisAccretion(packet,disk,time);
  if(packet.lunar){
-  const fraction=packet.group?ease01((time-packet.born-packet.settle)/packet.settle):0;
+  const cooling=(time-packet.born)/packet.settle;
+  const fraction=packet.group?ease01((cooling-.24)/1.76):0;
   return {...base,mean:packet.mean,fraction,radius:(packet.chunk_radius||0)*Math.cbrt(fraction),mergerHeat:0,mergerWave:0};
  }
  if(!packet.group)return {...base,radius:0,mean:packet.mean};
@@ -1848,8 +2964,37 @@ function debrisStructure(packet,disk,time){
  return {...base,mean,mergerHeat,mergerWave,radius:Math.cbrt(Math.max(0,volume)*base.fraction)};
 }
 
+// Three condensations share the solid volume of each exterior packet. Their
+// along-track separation closes as the surrounding grains settle onto them.
+const condensationShares=[.55,.29,.16],condensationAngles=[0,.30,-.44];
+function condensationOffset(index,fraction){
+ const end=index===1?.76:1;
+ return condensationAngles[index]*(1-ease01((fraction-.30)/(end-.30)));
+}
+
+// Dust and solid grains sample the same rotating, inclined feeding arms.
+// Use elapsed time relative to the impact so a late calendar date has no effect.
+function lunarFlow(packet,a,time){
+ const f=a.fraction;
+ if(!packet.lunar||!packet.group||f<=0||f>=1)return null;
+ const seed=packet.mean+2*Math.PI*packet.born/packet.period;
+ const key=debrisSeed(packet),spin=randomImpact(key+42),spread=randomImpact(key+14);
+ const phase=seed+spin*6.28+((packet.orbitTime??time)-packet.born)/packet.period*(1.8+spin)+f*(4+spin*3);
+ const feed=ease01((f-.14*spin)/(.15+.24*spread))*ease01((1-f)/(.22+.24*spin));
+ return {center:debrisFlight(packet,time),normal:cross3(packet.u,packet.v),phase,
+  strength:feed*(.48+.52*spread),pitch:3.4+2.4*spin,inner:a.radius*.91,
+  span:packet.a*(packet.radius_scale||1)*(.29-.17*f)*(.55+.56*spread)};
+}
+function lunarSpiral(packet,flow,arm,t,scatter=0){
+ const {center,normal,phase,inner,span}=flow;
+ const theta=phase+arm*(2.68+.32*Math.sin(phase*.4))-flow.pitch*Math.log1p(2.8*t)+.22*Math.sin(8*t+phase*.4)+scatter;
+ const r=inner+span*t*(1+.09*Math.sin(3*theta+phase));
+ const u=r*Math.cos(theta),v=r*Math.sin(theta);
+ const z=r*(.13*Math.sin(theta+phase*.2)+.08*Math.sin(2*theta+5*t)+scatter*.28);
+ return center.map((x,k)=>x+packet.u[k]*u+packet.v[k]*v+normal[k]*z);
+}
 const DEBRIS_GRAINS=72;
-function debrisGrain(packet,aggregation,time,index){
+function debrisGrain(packet,aggregation,time,index,flow=lunarFlow(packet,aggregation,time)){
  const age=Math.max(0,time-packet.born),remaining=1-aggregation.fraction;
  const seed=packet.mean+2*Math.PI*packet.born/packet.period;
  const random=n=>{const v=Math.sin(index*127.1+seed*311.7+n*74.7)*43758.5453;return v-Math.floor(v);};
@@ -1857,50 +3002,205 @@ function debrisGrain(packet,aggregation,time,index){
  const delta=Math.atan2(Math.sin(aggregation.mean-packet.mean),Math.cos(aggregation.mean-packet.mean));
  const collected={...packet,mean:packet.mean+delta*aggregation.fraction};
  // Differential spreading of a plume into a broad orbital stream.
- const shear=spread*2.2*(1-Math.exp(-age/(packet.period*(.6+random(2)))));
+ const turns=age/packet.period;
+ const shear=-spread*2.8*(1-Math.exp(-turns*.7));
  const launchSpread=packet.obliquity==null?0:spread*(1.1-.6*packet.obliquity)*Math.exp(-age/(packet.period*.16));
- const world=debrisFlight(collected,time,((index/DEBRIS_GRAINS-.5)*.8+launchSpread+shear)*remaining);
+ const knot=packet.lunar&&packet.group?condensationOffset(index%3,aggregation.fraction)*aggregation.fraction:0;
+ const world=debrisFlight(collected,time,knot+((index/DEBRIS_GRAINS-.5)*.8+launchSpread+shear)*remaining);
  const emerge=ease01(age/(packet.period*.12));
  // Late dust follows narrowing, three-dimensional feeding spirals around each seed.
- if(aggregation.fraction>.05&&packet.group){
+ if(!packet.lunar&&aggregation.fraction>.05&&packet.group){
   const nucleus=debrisFlight({...packet,mean:aggregation.mean},time);
   const gather=ease01((aggregation.fraction-.05)/.95),angle=seed+index*2.39996+(packet.orbitTime??time)/packet.period*6;
   const reach=packet.a*.24*(1-gather)*Math.sqrt(random(7));
   for(let k=0;k<3;k++)world[k]=world[k]*(1-gather)+(nucleus[k]+reach*(packet.u[k]*Math.cos(angle)+packet.v[k]*Math.sin(angle)))*gather;
  }
  const normal=[packet.u[1]*packet.v[2]-packet.u[2]*packet.v[1],packet.u[2]*packet.v[0]-packet.u[0]*packet.v[2],packet.u[0]*packet.v[1]-packet.u[1]*packet.v[0]];
- const vertical=(random(3)*2-1)*(.035+.25*Math.exp(-age/(packet.period*2)));
+ const vertical=(random(3)*2-1)*(.035+(packet.lunar?.12:.25)*Math.exp(-age/(packet.period*2)));
  const radial=spread*.065+Math.sin(((packet.orbitTime??time)-packet.born)/packet.period*2*Math.PI+seed+index)*.025;
  for(let k=0;k<3;k++)world[k]+=emerge*remaining*(world[k]*radial+normal[k]*vertical);
- return {world,remaining,heat:Math.exp(-age/(packet.settle*(.22+random(4)*.75))),size:.18+2.3*random(5)**6,seed:random(6)};
+ let heat=Math.exp(-age/(packet.settle*(.22+random(4)*.75)));
+ if(flow&&index%4!==3){
+  // Each stream drains inward. Hide the wrap between landing and re-entry.
+  const t=(random(8)+2-1.65*aggregation.fraction)%1;
+  const point=lunarSpiral(packet,flow,index%2,t,(random(9)-.5)*.39);
+  const capture=ease01(aggregation.fraction/.28);
+  for(let k=0;k<3;k++)world[k]+=(point[k]-world[k])*capture;
+  heat+=capture*(1-heat)*(1-t)*.9;
+  return {world,remaining:remaining*(1-capture+capture*ease01(t/.1)*ease01((1-t)/.1)),heat,size:.18+2.3*random(5)**6,seed:random(6)};
+ }
+ return {world,remaining,heat,size:.18+2.3*random(5)**6,seed:random(6)};
+}
+// A calendar jump delivers the final catalogue and all conjunctions together.
+// Retain only the previous debris packets, never a second copy of the system.
+const shortArc=x=>Math.atan2(Math.sin(x),Math.cos(x));
+function diskPlayback(host,clip,time,now){
+ const seconds=Math.max(0,((clip.pausedAt??now)-clip.start)/1000);
+ const {packets,from,opening,batch,contacts}=clip;
+ const seed=packets.find(p=>p.group),born=seed.born;
+ const f=opening?ease01(seconds/opening):1;
+ const end=Math.max(from,Math.min(clip.to,born+seed.settle*2.04));
+ // Spend the first part of the shot on launch, where a fraction of an
+ // orbit matters. Linear interpolation of days skips the entire plume.
+ const unit=seed.period*.025;
+ const age=(from-born+unit)*Math.pow((end-born+unit)/(from-born+unit),f)-unit;
+ const clock=born+age;
+ const tracks=new Map();
+ for(const p of packets){
+  const elapsed=Math.max(0,age-(from-born));
+  const drift=p.period*.11*(1-Math.exp(-elapsed/(p.period*.11)))+seconds*p.period*.055;
+  const orbitTime=from+drift;
+  const settle=ease01(age/(p.period*.48));
+  const part={...p,orbitTime:clock+(orbitTime-clock)*settle};
+  if(!p.group){
+   part.visibility=1-ease01((age/window.OrbitaCollisions.rainDuration(p)-.84)/.16);
+   if(part.visibility<.001)continue;
+  }
+  tracks.set(p.body_id,part);
+ }
+ const phase=p=>p.mean+2*Math.PI*p.orbitTime/p.period;
+ let flash;
+ for(let i=0;i<contacts.length;i++){
+  const c=contacts[i],a=tracks.get(c.survivor),b=tracks.get(c.id);
+  const t=(seconds-opening-i*clip.interval)/clip.interval;
+  if(t<=0)break;
+  if(!a||!b)continue;
+  const total=a.chunk_radius**3+b.chunk_radius**3,share=b.chunk_radius**3/total;
+  const gap=shortArc(phase(b)-phase(a)),sign=Math.sign(gap)||1;
+  const radii=a.chunk_radius+b.chunk_radius;
+  // A small radial offset produces a glancing contact. Keep the actual
+  // centre distance at first touch equal to the sum of both radii.
+  const offset=(randomImpact(debrisSeed(b)+7)-.5)*1.08;
+  const limit=2*Math.asin(Math.min(1,radii*Math.sqrt(1-offset*offset)/(a.a+b.a)));
+  // Slow the presentation near contact without bringing either rock
+  // to a stop just before the two surfaces meet.
+  const approach=Math.min(1,t/.48),brake=Math.min(.65,radii/Math.max(radii,a.a*Math.abs(gap)));
+  const touch=ease01(approach)*(1-brake)+approach*approach*brake;
+  const compression=ease01((t-.48)/.10),merge=ease01((t-.53)/.30);
+  const separation=(gap*(1-touch)+sign*limit*touch)*(1-.23*compression)*(1-merge);
+  a.mean+=share*(gap-separation);b.mean-=(1-share)*(gap-separation);
+  const radius=a.a+(b.a-a.a)*share;
+  const miss=offset*radii*touch*(1-merge);
+  a.a+=(radius-a.a)*touch-share*miss;b.a+=(radius-b.a)*touch+(1-share)*miss;
+  a.chunk_radius=Math.cbrt(total*(1-share+share*merge));
+  b.chunk_radius=Math.cbrt(total*share*(1-merge));
+  if(merge>=1)tracks.delete(b.body_id);
+  if(t>=1)continue;
+  const theta=phase(a);
+  const tangent=a.v.map((v,k)=>(v*Math.cos(theta)-a.u[k]*Math.sin(theta))*Math.sqrt(1-offset*offset)
+   +sign*offset*(a.u[k]*Math.cos(theta)+v*Math.sin(theta)));
+  const position=debrisFlight(a,clock);
+  const progress=.46+(t-.48)*.54/.52;
+  flash={...c,position,tangent,approach_sign:-sign,progress,attached:true,merge};
+  const heat=ease01((t-.48)/.05)*(1-ease01((t-.55)/.45));
+  a.contactHeat=heat;b.contactHeat=heat;
+  a.strain=b.strain=(compression-.26*ease01((t-.57)/.1))*(1-ease01((t-.63)/.32));
+  a.axis=b.axis=tangent;
+  break;
+ }
+ const handoff=ease01((seconds-opening-contacts.length*clip.interval)/2.5);
+ const live=host.impact_disk||[];
+ if(handoff>0&&clip.handoffTime==null){clip.handoffTime=time;clip.handoffSeconds=seconds;}
+ if(handoff>0)for(const p of tracks.values()){
+  const target=live.find(q=>q.body_id===p.body_id);
+  const destination=target?debrisFlight(target,time):clip.moon?.id===p.body_id?clip.moon.position:null;
+  if(!destination){
+   p.a+=(.96-p.a)*handoff;p.mean+=3*handoff**2;p.fall=handoff;
+   p.chunk_radius*=1-handoff**4;
+   continue;
+  }
+  const theta=Math.atan2(dot3(destination,p.v),dot3(destination,p.u));
+  // Unwrap the destination across the angular seam as the physical
+  // catalogue advances independently of the slow presentation.
+  const travel=2*Math.PI*((time-clip.handoffTime)/(target?.period||clip.moon.period)
+    -(seconds-clip.handoffSeconds)*.055);
+  p.mean+=(shortArc(theta-phase(p)-travel)+travel)*handoff;
+  p.a+=(Math.hypot(...destination)/(p.radius_scale||1)-p.a)*handoff;
+  p.chunk_radius+=((target?.chunk_radius||clip.moon.radius)-p.chunk_radius)*handoff;
+ }
+ return {disk:[...live.filter(p=>p.batch!==batch),...tracks.values()],clock,flash,done:handoff>=1};
 }
 class PlanetRenderer{
- constructor(){
-  this.qualityLevel=0;this.effectCost=8;this.fastFrames=0;this.impactVisuals=new Map();this.knownImpacts=new Set();this.lunarFlashes=new Map();this.knownContacts=new Set();this.rotationLocks=new Map();this.reducedMotion=window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches||false;
+ constructor({deferGraphics=false}={}){
+  this.qualityLevel=0;this.effectCost=8;this.fastFrames=0;this.impactVisuals=new Map();this.knownImpacts=new Set();this.diskClips=new Map();this.lunarFlashes=new Map();this.knownContacts=new Set();this.rotationLocks=new Map();this.reducedMotion=window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches||false;
   this.available=false;this.canvas=document.createElement('canvas');this.canvas.width=this.canvas.height=64;
   this.canvas.addEventListener?.('webglcontextlost',event=>{event.preventDefault();this.available=false;this.earthReady=false;});
   this.canvas.addEventListener?.('webglcontextrestored',()=>this.initializeGL());
-  this.initializeGL();
+  this.graphicsDeferred=deferGraphics;
+  this.loadEarthPixels();
+  if(!deferGraphics)this.initializeGL();
+ }
+ loadEarthPixels(){
+  if(typeof Image==='undefined')return;
+  for(const [key,field] of [['earth','earthPixels'],['earthClouds','cloudPixels']]){
+   const image=new Image();image.onload=()=>{try{if(!(image.naturalWidth||image.width))return;const c=document.createElement('canvas');c.width=image.naturalWidth||image.width;c.height=image.naturalHeight||image.height;const g=c.getContext('2d');g.drawImage(image,0,0);this[field]={width:c.width,height:c.height,data:g.getImageData(0,0,c.width,c.height).data};this.cpuEarthKey=null;}catch{}};
+   image.src=window.ORBITA_PLANET_ASSETS?.[key]||'';
+  }
+ }
+ drawEarthCanvas(target,body,x,y,radius,options){
+  if(!this.earthPixels)return false;
+  const scale=radius*(options.zoom||1),size=Math.max(32,Math.min(384,Math.ceil(scale*2))),time=this.weatherTime(body,options),spin=options.rotationTime??this.rotationTime(body,options.time||0);
+  const impact=this.sceneImpacts(body,options).at(-1),age=impact?impactAge(impact,options.now??visualNow()):-1;
+  const air=1-Math.exp(-(body.environment?.dry_pressure_bar??1)/.05),key=JSON.stringify([size,options.yaw,options.pitch,options.roll,spin,Math.floor(time*8),air,body.environment,body.craters,impact?.point,Math.floor(age*8)]);
+  if(this.cpuEarthKey!==key){
+   const c=this.cpuEarthCanvas??=document.createElement('canvas');c.width=c.height=size;const g=c.getContext('2d'),image=g.createImageData(size,size),m=viewMatrix(options.yaw||0,options.pitch||0,options.roll||0);
+   const sample=(map,p)=>{
+    const u=(Math.atan2(p[1],p[0])/(2*Math.PI)+.5)*map.width-.5;
+    const v=Math.max(0,Math.min(map.height-1,(.5-Math.asin(Math.max(-1,Math.min(1,p[2])))/Math.PI)*map.height-.5));
+    const x=Math.floor(u),y=Math.floor(v),fx=u-x,fy=v-y;
+    const a=4*(y*map.width+(x+map.width)%map.width),b=4*(y*map.width+(x+1)%map.width);
+    const stride=y<map.height-1?map.width*4:0,data=map.data;
+    return [0,1,2].map(k=>((data[a+k]*(1-fx)+data[b+k]*fx)*(1-fy)+(data[a+stride+k]*(1-fx)+data[b+stride+k]*fx)*fy)/255);
+   };
+   for(let j=0;j<size;j++)for(let i=0;i<size;i++){
+    const nx=(i+.5)/size*2-1,ny=1-(j+.5)/size*2,r2=nx*nx+ny*ny;if(r2>1)continue;
+    const view=[nx,ny,Math.sqrt(1-r2)],world=[0,1,2].map(k=>view.reduce((sum,v,a)=>sum+v*m[a*3+k],0)),b=worldToSurface(body,world,spin);
+    let color=sample(this.earthPixels,b),cloudBody=b,response=air;
+    if(impact&&age>=0&&air>.01&&impact.material<=2.5){
+     const source=unit3(impact.point),cosine=Math.max(-1,Math.min(1,b.reduce((sum,v,k)=>sum+v*source[k],0))),angle=Math.acos(cosine),front=impact.scale*(1+5*Math.sqrt(age+.001)),width=Math.max(.008,impact.scale*.8),smooth=(a,z,t)=>{const f=Math.max(0,Math.min(1,(t-a)/(z-a)));return f*f*(3-2*f);},envelope=(1-Math.exp(-age*4))*Math.exp(-age*.12)*(1-smooth(11,18,age))*Math.min(1,impact.power)*air,compression=Math.exp(-(((angle-front)/width)**2))*envelope,wake=(1-smooth(front-width,front+width,angle))*envelope,clearing=(1-smooth(front*.55,front+width,angle))*wake*.94,tangent=b.map((v,k)=>v-source[k]*cosine),length=Math.hypot(...tangent),original=Math.max(0,angle-impact.scale*(2.8*compression+1.15*wake));
+     if(length>.00001)cloudBody=source.map((v,k)=>v*Math.cos(original)+tangent[k]/length*Math.sin(original));
+     response*= (1+1.8*compression)*(1-clearing);
+    }
+    if(this.cloudPixels){const lat=Math.asin(b[2]),jets=Math.sin(lat*9)*.55+Math.sin(lat*21)*.12,drift=time*.012+jets*.10*Math.sin(time*.025),p=spinVector(cloudBody,drift),density=sample(this.cloudPixels,p);
+     const high=sample(this.cloudPixels,spinVector(p,.025*Math.sin(time*.018)*(1-p[2]*p[2])));density[2]=high[2];
+     const depth=density[0]*1.2+density[1]*3.5+density[2]*.45;
+     const blend=Math.max(0,Math.min(1,(depth-.105)/.435));
+     response*=.09+.91*blend*blend*(3-2*blend);
+     const whites=[[.90,.94,.97],[.99,.99,.98],[.95,.97,1]];
+     for(let channel=0;channel<3;channel++){const a=1-Math.exp(-density[channel]*[1.2,3.5,.45][channel]*response);color=color.map((v,k)=>v*(1-a)+whites[channel][k]*a);}
+    }
+    const at=(j*size+i)*4;for(let k=0;k<3;k++)image.data[at+k]=Math.round(color[k]*255);image.data[at+3]=255*Math.min(1,.5+(1-Math.sqrt(r2))*size*.5);
+   }
+   g.putImageData(image,0,0);this.cpuEarthKey=key;
+  }
+  target.drawImage(this.cpuEarthCanvas,x-(options.center?.[0]||0)*scale-scale,y+(options.center?.[1]||0)*scale-scale,scale*2,scale*2);return true;
  }
  initializeGL(){
-  this.available=false;this.earthReady=false;this.error=null;this.surfaceTextures=new Map();this.materialRevision=(this.materialRevision||0)+1;
+  this.graphicsDeferred=false;
+  this.available=false;this.earthReady=false;this.earthCloudsReady=false;this.error=null;this.surfaceTextures=new Map();this.materialRevision=(this.materialRevision||0)+1;
   try{
    if(typeof WebGLRenderingContext==='undefined')return;
    const gl=this.canvas.getContext('webgl',{alpha:true,premultipliedAlpha:false,preserveDrawingBuffer:true,antialias:false});if(!gl)return;
-   this.gl=gl;
+   this.gl=gl;this.crustTexture=null;this.uploadedCrust=null;
    const shader=(type,source)=>{const s=gl.createShader(type);gl.shaderSource(s,source);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(s));return s;};
    const program=gl.createProgram();gl.attachShader(program,shader(gl.VERTEX_SHADER,vertex));gl.attachShader(program,shader(gl.FRAGMENT_SHADER,fragment));gl.linkProgram(program);
    if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(program));
    this.program=program;gl.useProgram(program);
    const buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,-1,1,1,-1,1,1]),gl.STATIC_DRAW);
    const attribute=gl.getAttribLocation(program,'aPosition');gl.enableVertexAttribArray(attribute);gl.vertexAttribPointer(attribute,2,gl.FLOAT,false,0,0);
-   this.uniforms=Object.fromEntries(['uContactClimate','uImpactorClimate','uSlabCount','uEjectaSlabs[0]','uImpactorShape','uImpactorMaterial','uImpactorTint','uImpactorMap','uEjectaGravity','uGrazing','uAirFronts[0]','uAirChanges[0]','uImpactShape','uTide','uTideStress','uFractureSites[0]','uFractureHeat[0]','uRingCount','uWeatherTime','uSurface','uSurfaceReady','uPixelSize','uSurfaceSeed','uSurfaceStyle','uBiosphere','uCities','uDust','uCivilDamage','uExtent','uAir','uVolumeQuality','uZoom','uViewOffset','uType','uRotation','uTilt','uHasSun','uDetail','uEarthReady','uLabWater','uLabIce','uLabSteam','uLabHeat','uMelt','uResurfaced','uLunarTemp','uFragmentHeat','uCraterSites[0]','uCraterHeat[0]','uGiantVapor','uObliquity','uCraterDrift[0]','uBlastTangent','uBlastPoint','uGiantImpact','uBlastAge','uBlastPower','uBlastScale','uBlastMaterial','uAtmosphericImpact','uLight','uTint','uViewToWorld','uEarth'].map(key=>[key,gl.getUniformLocation(program,key)]));
+   this.uniforms=Object.fromEntries(['uDeposit[0]','uWeathering[0]','uWaterPhase','uReturnPlane','uActiveSite','uStellar','uProjectileMix','uCrustMap','uCrustCount','uCrustAxis[0]','uCrustCross[0]','uContactClimate','uImpactorClimate','uSlabCount','uEjectaSlabs[0]','uImpactorShape','uImpactorMaterial','uImpactorTint','uImpactorMap','uEjectaGravity','uGrazing','uAirFronts[0]','uAirChanges[0]','uImpactShape','uTide','uTideStress','uFractureSites[0]','uFractureHeat[0]','uRingCount','uWeatherTime','uSurface','uSurfaceReady','uPixelSize','uSurfaceSeed','uSurfaceStyle','uBiosphere','uCities','uDust','uCivilDamage','uExtent','uAir','uVolumeQuality','uZoom','uViewOffset','uType','uRotation','uTilt','uHasSun','uDetail','uEarthReady','uLabWater','uLabIce','uLabSteam','uLabHeat','uMelt','uResurfaced','uLunarTemp','uFragmentHeat','uCraterSites[0]','uCraterHeat[0]','uGiantVapor','uObliquity','uCraterDrift[0]','uBlastTangent','uBlastPoint','uGiantImpact','uBlastAge','uBlastPower','uBlastScale','uBlastMaterial','uAtmosphericImpact','uLight','uTint','uViewToWorld','uEarth','uEarthClouds','uEarthCloudsReady'].map(key=>[key,gl.getUniformLocation(program,key)]));
    gl.activeTexture(gl.TEXTURE0);this.texture=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,this.texture);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([10,50,110,0]));
    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
    const texture=this.texture;
    const image=new Image();image.onload=()=>{if(this.texture!==texture||gl.isContextLost?.())return;gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,texture);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);this.earthReady=true;
     try{const width=image.naturalWidth||image.width,height=image.naturalHeight||image.height;if(width&&height){const map=document.createElement('canvas');map.width=width;map.height=height;const context=map.getContext('2d');context.drawImage(image,0,0);this.earthPixels={width,height,data:context.getImageData(0,0,width,height).data};}}catch{}
    };image.src=window.ORBITA_PLANET_ASSETS?.earth||'';
+   gl.activeTexture(gl.TEXTURE4);const cloudTexture=this.cloudTexture=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,cloudTexture);
+   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([0,0,0,255]));
+   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+   const clouds=new Image();clouds.onload=()=>{if(this.cloudTexture!==cloudTexture||gl.isContextLost?.())return;
+    gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,cloudTexture);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,clouds);gl.generateMipmap(gl.TEXTURE_2D);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);this.earthCloudsReady=true;
+   };clouds.src=window.ORBITA_PLANET_ASSETS?.earthClouds||'';
    this.available=true;
   }catch(error){this.error=error.message;this.available=false;}
  }
@@ -1946,17 +3246,47 @@ class PlanetRenderer{
   lock.reasons.delete(reason);if(!lock.reasons.size)this.rotationLocks.delete(id);
  }
  rotationTime(body,time){return this.rotationLocks.get(body.id)?.time??this.playbackRotation?.get(body.id)??time;}
- observeImpacts(state,silent=false,silentContacts=silent,previousBodies){
+ observeImpacts(state,silent=false,silentContacts=silent,previousBodies,previousTime){
   if(silent){this.impactVisuals.clear();this.knownImpacts.clear();this.rotationLocks.clear();}
-  const now=visualNow(),incoming=state.bodies.filter(b=>b.kind==='asteroid'&&b.parent),pending=new Set(incoming.map(b=>b.parent));
-  if(silentContacts){this.lunarFlashes.clear();this.knownContacts.clear();}
+  const now=visualNow(),incoming=state.bodies.filter(b=>(b.kind==='asteroid'||b.kind==='comet')&&b.parent),pending=new Set(incoming.map(b=>b.parent));
+  if(silentContacts){this.diskClips.clear();this.lunarFlashes.clear();this.knownContacts.clear();}
   const contacts=new Set();
   for(const host of state.bodies){
+   let clip=this.diskClips.get(host.id);
+   if(clip){
+    if(state.paused&&!clip.manual)clip.pausedAt??=now;
+    if(!state.paused){
+     if(clip.pausedAt!=null){clip.start+=now-clip.pausedAt;delete clip.pausedAt;}
+     clip.manual=false;
+    }
+    if((clip.pausedAt??now)-clip.start>=(clip.opening+clip.interval*clip.contacts.length+2.5)*1000){
+     this.diskClips.delete(host.id);clip=null;
+    }
+   }
+   const jumped=host.kind==='planet'&&state.time-previousTime>1;
+   if(!silent&&!silentContacts&&!this.reducedMotion&&previousTime!=null&&(host.impact_disk||host.lunar_contacts||jumped)){
+    const old=previousBodies?.find(p=>p.id===host.id)?.impact_disk;
+    const seed=old?.findLast(p=>p.lunar&&p.group&&p.launch);
+    const fresh=host.lunar_contacts?.some(c=>c.survivor&&!this.knownContacts.has(host.id+'/'+c.id+'/'+c.time));
+    if(seed&&(!clip||clip.batch!==seed.batch)&&(fresh||state.time-previousTime>seed.settle)){
+     const opening=14*ease01((2-(previousTime-seed.born)/seed.settle)/1.7);
+     clip={batch:seed.batch,packets:old.filter(p=>p.batch===seed.batch),start:now,manual:state.paused,
+      from:previousTime,to:state.time,contacts:[],opening,interval:2.65};
+     this.diskClips.set(host.id,clip);
+    }
+   }
+   if(clip){
+    const moon=state.bodies.find(b=>b.impact_origin?.batch===clip.batch);
+    if(moon)clip.moon={id:moon.id,period:moon.kepler.period,radius:moon.radius/host.radius,position:moon.position.map((v,k)=>(v-host.position[k])*149597870.7/host.radius)};
+   }
    let nextStart=now;
    for(const f of this.lunarFlashes.values())if(f.host===host.id)nextStart=Math.max(nextStart,f.start+(f.contact.survivor?1800:180));
    for(const contact of [...(host.lunar_contacts||[])].sort((a,b)=>a.time-b.time)){
     const key=host.id+'/'+contact.id+'/'+contact.time;contacts.add(key);
     if(!silentContacts&&!this.knownContacts.has(key)){
+     if(clip&&contact.survivor&&clip.packets.some(p=>p.body_id===contact.id)){
+      clip.contacts.push(contact);delete clip.handoffTime;continue;
+     }
      this.lunarFlashes.set(key,{host:host.id,contact,start:nextStart});
      nextStart+=contact.survivor?1800:180;
     }
@@ -1972,10 +3302,11 @@ class PlanetRenderer{
    if(!silent&&body){
     if(!event.second_survivor)this.freezeRotation(body,event.time,'meteor');
     const effect=impactEffect(body,event,now);
+    const source=previousBodies?.find(b=>b.id===event.removed);
+    if(source?.kind==='comet')effect.sourceMaterial={kind:source.kind,composition:source.composition};
     if(effect.giant&&!effect.grazing&&['planet','moon'].includes(body.kind)){
      const stream=body.impact_streams?.find(f=>f.born===event.time);
      if(stream)effect.streamDirection=worldToSurface(body,unit3(stream.launch),event.time);
-     const source=previousBodies?.find(b=>b.id===event.removed);
      if(source&&['planet','moon'].includes(source.kind)){
       effect.projectile=source;
       effect.projectileClimate=surfaceClimate(source);
@@ -1990,25 +3321,29 @@ class PlanetRenderer{
    }
   }
   this.incomingIds=new Set(incoming.map(b=>b.id));
-  for(const [id,effect] of this.impactVisuals)if(now-effect.born>impactTiming(effect)||
-    (effect.event.ejected_mass_solar>0&&state.time-effect.event.time>1))this.impactVisuals.delete(id);
+  for(const [id,effect] of this.impactVisuals){
+   if(state.paused)effect.pausedAt??=now;
+   else if(effect.pausedAt!=null){effect.born+=now-effect.pausedAt;delete effect.pausedAt;}
+   if(impactElapsed(effect,now)>impactTiming(effect)||(effect.event.ejected_mass_solar>0&&state.time-effect.event.time>1))this.impactVisuals.delete(id);
+  }
   for(const id of this.rotationLocks.keys()){
    if(!state.bodies.some(b=>b.id===id)){this.rotationLocks.delete(id);continue;}
    if(!pending.has(id)&&!this.activeImpacts(id,now).length)this.resumeRotation(id,'meteor');
   }
   if(this.knownImpacts.size>100)this.knownImpacts=new Set((state.events||[]).map(e=>e.id));
  }
- activeImpacts(id,now=visualNow()){return [...this.impactVisuals.values()].filter(e=>(e.bodyId??e.event.survivor)===id&&now-e.born<impactTiming(e));}
+ activeImpacts(id,now=visualNow()){return [...this.impactVisuals.values()].filter(e=>(e.bodyId??e.event.survivor)===id&&impactElapsed(e,now)<impactTiming(e));}
  sceneImpacts(body,options){
   if(options.comparison)return [];
   const now=options.now??visualNow();
   if(options.replayImpact){
    const effect=options.replayImpact;
-   return now-effect.born<impactTiming(effect)?[effect]:[];
+   if(now-effect.born>=impactTiming(effect))return [];
+   return [effect.pausedAt==null?effect:{...effect,pausedAt:null}];
   }
   return this.activeImpacts(body.id,now);
  }
- hasActiveEffects(id){return this.activeImpacts(id).length>0||[...this.lunarFlashes.values()].some(f=>f.host===id&&visualNow()-f.start<1800);}
+ hasActiveEffects(id){return this.diskClips.has(id)||this.activeImpacts(id).length>0||[...this.lunarFlashes.values()].some(f=>f.host===id&&visualNow()-f.start<1800);}
  impactMaterial(body,point,event){
   const recorded=event?.pre_contact?.material;
   if(recorded==='water'||recorded==='gas')return recorded;
@@ -2053,16 +3388,13 @@ class PlanetRenderer{
    if(effect.giant){
     // The actual body already reached the contact. Never replay a meteor head,
     // local plume or crater close-up over a planetary collision.
-    const seconds=(now-effect.born)/1000;
+    const seconds=impactElapsed(effect,now)/1000;
     if(visibleContact&&seconds>=0&&seconds<4.5){
      const size=radius*zoom*effect.contactScale;
      const flash=(1-Math.exp(-seconds*38))*Math.exp(-seconds*1.7);
      g.save();g.globalCompositeOperation='lighter';
      glowDisc(g,sx,sy,Math.max(2,size*(.48+.85*ease01(seconds/.8))),flash*(this.reducedMotion?.06:.32));
      g.restore();
-    }
-    if(!this.reducedMotion&&seconds>0&&seconds<14&&effect.armPaths?.length&&giantSolidEjecta(effect,material)){
-     this.drawImpactArm(g,effect,seconds,radius*zoom,project,screen);
     }
     if(seconds>0&&seconds<11&&!this.reducedMotion&&giantSolidEjecta(effect,material)){
      const blast={...effect,scale:Math.max(.12,effect.contactScale*.9)};
@@ -2072,11 +3404,12 @@ class PlanetRenderer{
      for(let j=12;j<(this.qualityLevel===2?40:100);j++){
       const piece=ejectaPosition(blast,seconds*.75,j);if(!piece)continue;
       const q=project(piece.position);if(!isVisiblePoint(q))continue;
-      const [px,py]=screen(q),prior=ejectaPosition(blast,Math.max(.001,seconds*.75-.045),j);
+     const [px,py]=screen(q),prior=ejectaPosition(blast,Math.max(.001,seconds*.75-.018),j);
       const size=Math.max(.6,radius*zoom*(.0015+.006*piece.seed));
       if(prior){const pq=project(prior.position);if(isVisiblePoint(pq)){
        g.strokeStyle=`rgba(255,169,87,${fade*.6})`;g.lineWidth=size*.7;
-       g.beginPath();g.moveTo(...screen(pq));g.lineTo(px,py);g.stroke();
+       const [ox,oy]=screen(pq),exposure=Math.min(1,8*size/Math.max(.1,Math.hypot(px-ox,py-oy)));
+       g.beginPath();g.moveTo(px+(ox-px)*exposure,py+(oy-py)*exposure);g.lineTo(px,py);g.stroke();
       }}
       g.fillStyle=`rgba(255,227,174,${fade})`;g.beginPath();
       if(size<1.4)g.arc(px,py,size,0,Math.PI*2);
@@ -2117,7 +3450,7 @@ class PlanetRenderer{
      const q=project(point);
      if(isVisiblePoint(q)){
       const head=screen(q),altitude=(Math.hypot(...point)-1)*body.radius;
-      drawMeteorHead(g,head[0],head[1],sx-head[0],sy-head[1],Math.max(2,base*.12),now,false,entryStrength(body,altitude,effect.event.speed_kms));
+      drawMeteorHead(g,head[0],head[1],sx-head[0],sy-head[1],Math.max(2,base*.12),now,false,entryStrength(body,altitude,effect.event.speed_kms),effect.sourceMaterial||effect.event.pre_contact?.projectile);
      }
     }
     continue;
@@ -2176,6 +3509,7 @@ class PlanetRenderer{
     }
     g.restore();
    }
+   const [,metal]=projectileMix(effect.sourceMaterial||effect.event.pre_contact?.projectile);
    // Actual 3D ballistic arcs with curvature and planet occlusion.
    if(!this.reducedMotion&&material!=='gas')for(let j=0;j<Math.min(this.qualityLevel===2?48:240,Math.round(80+110*power));j++){
     const debris=ejectaPosition(effect,age,j);if(!debris)continue;
@@ -2183,7 +3517,7 @@ class PlanetRenderer{
     const [px,py]=screen(q),water=material==='water';
     const size=Math.max(.45,Math.min(4,base*(.01+debris.seed**3*.055)));
     // Only a fraction of rocky ejecta is melt. Fine droplets cool first.
-    const heat=water?0:randomImpact(j+230)*Math.exp(-age/(.32+debris.seed*1.3));
+    const heat=water?0:randomImpact(j+230)*Math.exp(-age/(.32+debris.seed*1.3+metal*.94));
     g.save();
     if(heat>.17||water){
      g.globalCompositeOperation=water?'source-over':'lighter';
@@ -2210,6 +3544,32 @@ class PlanetRenderer{
    }
 
   }
+ }
+ drawOrbitalSunshade(g,body,x,y,radius,options={}){
+  const blocked=body.environment?.sunshade_percent;
+  if(!(blocked>0))return;
+  const scale=radius*(options.zoom||1),center=options.center||[0,0];
+  const view=viewMatrix(options.yaw||0,options.pitch||0,options.roll||0);
+  const light=options.light||[-.8,.5,.3];
+  const dx=dot3(light,view.slice(0,3)),dy=-dot3(light,view.slice(3,6));
+  // Schematic separation keeps the reflector readable beside the illuminated globe.
+  const angle=Math.hypot(dx,dy)>.02?Math.atan2(dy,dx):-.8;
+  const size=Math.max(3,Math.min(50,scale*.27))*(.55+.45*Math.sqrt(blocked/100));
+  const orbit=scale+size*1.5+2;
+  g.save();g.translate(x-center[0]*scale+orbit*Math.cos(angle),y+center[1]*scale+orbit*Math.sin(angle));
+  g.rotate(angle+Math.PI/2);
+  const height=size*(.26+.38*Math.abs(dot3(light,view.slice(6,9))));
+  const panels=12;
+  for(let i=0;i<panels;i++){
+   const a=i*2*Math.PI/panels,b=(i+1)*2*Math.PI/panels;
+   g.fillStyle=['#ffda83','#ffecc1','#c18b57'][i%3];g.strokeStyle='#82684c';g.lineWidth=.65;
+   g.beginPath();g.moveTo(0,-height*.45);
+   g.lineTo(size*Math.cos(a),height*Math.sin(a));g.lineTo(size*Math.cos(b),height*Math.sin(b));
+   g.closePath();g.fill();g.stroke();
+  }
+  g.strokeStyle='#ffefc8';g.lineWidth=Math.max(1,size*.045);
+  g.beginPath();g.moveTo(0,-height*.45);g.lineTo(0,-height*1.4);g.stroke();
+  g.restore();
  }
  drawOrbitalMirrors(g,body,x,y,radius,options={}){
   const gain=body.environment?.mirror_gain_percent;
@@ -2343,8 +3703,27 @@ class PlanetRenderer{
   const disk=options.disk||body.impact_disk||[],time=options.time||0;
   const batches=new Set(disk.map(p=>p.batch));
   const oldDisk=(body.impact_disk||[]).filter(p=>!batches.has(p.batch));
-  const displayed={...body,impact_disk:[...oldDisk,...disk].filter(p=>!p.group||time-p.born<p.condense).map(p=>({...p,orbitTime:options.orbitTime}))};
+  const displayed={...body,impact_disk:[...oldDisk,...disk].filter(p=>p.lunar||!p.group||time-p.born<p.condense).map(p=>({...p,orbitTime:options.orbitTime}))};
   const companions=[],shards=[],age=options.contactSeconds;
+  if(options.newborn){
+   const {body:moon,position,blend,push}=options.newborn;
+   const i=displayed.impact_disk.findIndex(p=>p.body_id===moon.id);
+   if(i>=0){
+    // Replace only the presentation copy. Interpolating along the orbital
+    // plane keeps the hot satellite above the surface during the handoff.
+    const [p]=displayed.impact_disk.splice(i,1);
+    const start=debrisFlight(p,time);
+    const angle=q=>Math.atan2(dot3(q,p.v),dot3(q,p.u));
+    const delta=angle(position)-angle(start);
+    const phase=angle(start)+shortArc(delta)*blend;
+    const distance=Math.hypot(...start)*(1-blend)+Math.hypot(...position)*blend;
+    const q=project(blend===1?position:p.u.map((v,k)=>distance*(v*Math.cos(phase)+p.v[k]*Math.sin(phase))));
+    const perspective=1/(1-push*Math.min(q[2],4)/8);
+    q[0]*=perspective;q[1]*=perspective;
+    const heat=Math.max(0,Math.min(1,((moon.environment?.temperature_k||0)-900)/1400));
+    companions.push({body:moon,q,size:radius*moon.radius/body.radius*perspective,heat:heat*.63});
+   }
+  }
   if(age==null)options={...options,approachBodies:bodies};
   if(options.thermalStart&&body.environment&&!body.environment.impact_thermal&&age>=0&&age<10){
    const t=ease01(age/10);
@@ -2353,6 +3732,9 @@ class PlanetRenderer{
     impact_dust:options.thermalStart.dust+((body.environment.impact_dust||0)-options.thermalStart.dust)*t};
   }
   for(const source of bodies.filter(b=>b.id===options.departing||(b.parent===body.id&&!b.debris&&(b.disruptive||b.impact_origin&&(b.impact_origin.birth_a||!batches.has(b.impact_origin.batch)))))){
+   // During accelerated playback the final satellite follows the last
+   // displayed nucleus. Its physical longitude belongs to a different clock.
+   if(options.lunarSequence?.disk.some(p=>p.batch===source.impact_origin?.batch))continue;
    const q=project(source.position.map((v,k)=>(v-body.position[k])*149597870.7/body.radius));
    companions.push({body:source,q,size:radius*source.radius/body.radius});
   }
@@ -2379,7 +3761,7 @@ class PlanetRenderer{
   const paint=c=>{
    const cx=x+c.q[0]*radius,cy=y-c.q[1]*radius;
    if(c.heat>.02&&!this.reducedMotion){g.save();g.globalCompositeOperation='lighter';glowDisc(g,cx,cy,Math.max(4,c.size*4),c.heat*.5);g.restore();}
-   this.draw(g,c.body,cx,cy,Math.max(2,c.size),{...options,time:c.materialTime??time,comparison:c.body.id!==options.departing,replayImpact:undefined,fragmentHeat:c.body.environment?.impact_thermal?0:c.heat||0,disk:undefined});
+   this.draw(g,c.body,cx,cy,Math.max(2,c.size),{...options,time:c.materialTime??time,rotationTime:undefined,comparison:c.body.id!==options.departing,replayImpact:undefined,fragmentHeat:c.body.environment?.impact_thermal?0:c.heat||0,disk:undefined,lunarSequence:undefined});
   };
   const shatter=c=>{
    const cx=x+c.q[0]*radius,cy=y-c.q[1]*radius;
@@ -2396,7 +3778,7 @@ class PlanetRenderer{
   for(const c of shards.filter(c=>c.q[2]>=0))shatter(c);
   this.drawImpactOverlay(g,body,x,y,radius,options);
   g.save();g.font='11px system-ui';g.fillStyle='#d9e4e9';
-  if(age==null||age>12)for(const c of companions){if(c.q[2]<0&&Math.hypot(c.q[0],c.q[1])<1)continue;
+  if(!options.cinematic&&(age==null||age>12))for(const c of companions){if(c.q[2]<0&&Math.hypot(c.q[0],c.q[1])<1)continue;
    const px=x+c.q[0]*radius+c.size+10;
    g.textAlign=px>x*1.65?'right':'left';
    g.fillText(c.body.name,px>x*1.65?x+c.q[0]*radius-c.size-10:px,y-c.q[1]*radius+4);
@@ -2410,12 +3792,12 @@ class PlanetRenderer{
    return [0,3,6].map(i=>dot3(world,m.slice(i,i+3)));
   };
   const scale=radius*(options.zoom||1),center=options.center||[0,0];
-  for(const meteor of bodies.filter(b=>b.parent===body.id&&b.kind==='asteroid')){
+  for(const meteor of bodies.filter(b=>b.parent===body.id&&(b.kind==='asteroid'||b.kind==='comet'))){
    const q=project(meteor.position.map((v,k)=>(v-body.position[k])*149597870.7/body.radius));
    if(Math.hypot(...q)>80||!isVisiblePoint(q))continue;
    const velocity=project(unit3(meteor.velocity.map((v,k)=>v-body.velocity[k])));
    const size=Math.max(1.4,scale*meteor.radius/body.radius);
-   drawMeteorHead(g,x+(q[0]-center[0])*scale,y-(q[1]-center[1])*scale,velocity[0],-velocity[1],size,now,this.reducedMotion,incomingStrength(body,meteor));
+   drawMeteorHead(g,x+(q[0]-center[0])*scale,y-(q[1]-center[1])*scale,velocity[0],-velocity[1],size,now,this.reducedMotion,incomingStrength(body,meteor),meteor);
   }
  }
 
@@ -2435,9 +3817,19 @@ class PlanetRenderer{
   const canvas=document.createElement('canvas');canvas.width=canvas.height=64;
   const g=canvas.getContext?.('2d');if(!g?.createImageData||!g.putImageData)return null;
   const image=g.createImageData(64,64),color=hot?[255,168,88]:[208,195,174];
+  // Correlated density at three scales keeps stretched wisps from
+  // looking like a row of identical feathered discs.
+  const lattice=Float32Array.from({length:1024},(_,i)=>randomImpact(i+(hot?43:731)));
+  const cloudNoise=(u,v)=>{
+   const i=Math.floor(u),j=Math.floor(v),t=ease01(u-i),s=ease01(v-j),key=i+j*31;
+   const row=k=>lattice[k&1023]*(1-t)+lattice[(k+1)&1023]*t;
+   return row(key)*(1-s)+row(key+31)*s;
+  };
   for(let y=0;y<64;y++)for(let x=0;x<64;x++){
    const u=(x-31.5)/31.5,v=(y-31.5)/31.5,r=u*u+v*v;
-   const cloud=.7+.18*Math.sin(u*12+Math.sin(v*9))+.12*Math.sin(v*19+u*7);
+   const eddy=cloudNoise(u*3,v*3);
+   const detail=cloudNoise(u*7+eddy*2,v*7-eddy*2);
+   const cloud=.24+.48*eddy+.47*detail+.22*cloudNoise(u*17-detail,v*17+eddy);
    const grain=.72+.28*randomImpact(x+y*64+581);
    const alpha=Math.max(0,1-r)**2*cloud*grain;
    const offset=(y*64+x)*4;
@@ -2445,96 +3837,286 @@ class PlanetRenderer{
   }
   g.putImageData(image,0,0);this.debrisSprites.set(key,canvas);return canvas;
  }
- drawImpactArm(g,effect,seconds,scale,project,screen){
-  const dust=this.debrisDustSprite(false),warm=this.debrisDustSprite(true);
-  if(!dust||!warm)return;
-  const strength=ease01((effect.obliquity-.02)/.32)*ease01(seconds/1.5)*(1-ease01((seconds-9)/5));
+ // Coordinates in this list are in projected host radii. Both Canvas passes
+ // share it, including the depth order where the orbital disk crosses the arm.
+ impactCloud(body,options,effects,scale,frameScale=1){
+  const parcels=[],plates=[];
+  const matrix=viewMatrix(options.yaw||0,options.pitch||0,options.roll||0);
+  const project=p=>[matrix[0]*p[0]+matrix[1]*p[1]+matrix[2]*p[2],
+   matrix[3]*p[0]+matrix[4]*p[1]+matrix[5]*p[2],matrix[6]*p[0]+matrix[7]*p[1]+matrix[8]*p[2]];
+  if(!this.reducedMotion)for(const effect of effects){
+   const seconds=impactElapsed(effect,options.now??visualNow())/1000;
+   if(!effect.armPaths?.length||seconds<=0||seconds>=14||!giantSolidEjecta(effect,this.impactMaterial(body,effect.point,effect.event)))continue;
+   const spin=options.rotationTime??this.rotationTime(body,options.time||0);
+   const rows=[0,3,6].map(i=>worldToSurface(body,matrix.slice(i,i+3),spin));
+   const view=p=>rows.map(row=>dot3(row,p));
+   const volume=this.available&&effect===effects.at(-1)&&options.giantVapor!==false;
+   this.drawImpactArm(effect,seconds,scale,frameScale,options.center||[0,0],view,volume,parcels,plates);
+  }
+  if(body.impact_disk?.length&&scale>=12)this.orbitalDust(body,options.debrisTime??options.time??0,scale,project,parcels);
+  parcels.sort((a,b)=>a.q[2]-b.q[2]);
+  return {parcels,plates};
+ }
+ drawImpactArm(effect,seconds,scale,frameScale,center,project,volume,parcels,plates){
+  const inHostFrame=q=>q.map((v,k)=>v*frameScale+(center[k]||0)*(1-frameScale));
+  const strength=ease01((effect.obliquity-.02)/.32)*ease01(seconds/1.1)*(1-ease01((seconds-9)/5));
   const across=cross3(effect.point,effect.tangent),count=this.qualityLevel>1?48:96;
-  g.save();
-  for(const {kind,points} of effect.armPaths){
-   // A finite launch interval feeds the base while the oldest dust moves ahead.
-   // Each parcel keeps its seed as it travels, leaving persistent gaps when cool.
-   for(let i=0;i<count;i++){
-    const rank=i/count,parcel=this.qualityLevel>1?i*2:i,seed=randomImpact(parcel+93),flight=seconds-.12-rank*6.2;
-    const sample=flight*4,index=Math.floor(sample);
-    if(index<0||index+1>=points.length)continue;
-    const spread=ease01(flight/3)*(.05+.12*effect.contactScale);
-    const side=(seed-.5)*spread,rough=(randomImpact(parcel+312)-.5)*spread;
-    const point=points[index].map((v,k)=>(v+(points[index+1][k]-v)*(sample-index))*(1+rough)+across[k]*side);
-    const q=project(point);
-    if(!isVisiblePoint(q))continue;
-    const [x,y]=screen(q),size=Math.max(.9,scale*(.048+.11*effect.contactScale)*(.72+.6*seed));
-    const breakup=ease01((seconds-4)/4);
-    const clump=.5+.5*Math.cos(rank*23+.55*Math.sin(rank*11));
-    const opacity=strength*ease01(flight/.35)*(1-ease01((rank-.8)/.2))*
-     (1-breakup*(1-clump**3)*.94)*(kind==='orbit'?.78:kind==='escape'?.18:.5);
-    g.globalAlpha=opacity;
-    g.drawImage(flight<1.2+seed?warm:dust,x-size,y-size,size*2,size*2);
-    if(parcel%13===0){
-     const r=size*(.12+.09*seed);
-     g.globalAlpha=opacity*(.7+.3*clump);
-     g.fillStyle=flight<2?'#ffca89':'#cfba9e';
-     g.beginPath();g.moveTo(x-r,y);g.lineTo(x-r*.24,y-r*.62);g.lineTo(x+r,y-r*.2);
-     g.lineTo(x+r*.35,y+r*.58);g.closePath();g.fill();
+  const age=ease01((seconds-1)/5);
+  for(const path of effect.armPaths){
+   if(path.plate){
+    const pose=crustPose(path,seconds,effect.contactScale);
+    if(pose){
+     const atlas=crustAtlas(effect),axis=project(pose.axis),face=project(pose.cross),edge=project(pose.thickness),q=project(pose.position);
+     // The support of the elliptical cross-section retains the thickness of
+     // a slab seen edge-on. Both renderers use this same projected basis.
+     const f=axis[0]*face[1]-axis[1]*face[0],e=axis[0]*edge[1]-axis[1]*edge[0],width=Math.hypot(f,e)||1;
+     const cross=face.map((v,k)=>(v*f+edge[k]*e)/width);
+     const piece={...pose,axis,cross,q,atlas,frameScale};
+     if(volume&&pose.handoff<1)plates.push(piece);
+     const opacity=(volume?pose.handoff:1)*(1-ease01((seconds-10)/4));
+     if(opacity>0)parcels.push({q:inHostFrame(q),piece,opacity});
     }
    }
+   if(!strength)continue;
+   let previous;
+   for(let i=0;i<count;i++){
+    const rank=i/count,band=streamBand(path.profile,rank),lag=seconds-.12-rank*6.2;
+    const flight=armFlight(lag,band.lead),sample=armSample(path,flight);
+    if(!sample)continue;
+    const seed=randomImpact(path.seed+Math.round(rank*96)),spread=ease01(flight/3)*(.035+.08*effect.contactScale);
+    const rough=spread*.48*Math.sin(rank*19+path.seed),side=spread*(.37*Math.sin(rank*29+path.seed)+.26*(seed-.5));
+    const q=inHostFrame(project(sample.position.map((v,k)=>v*(1+rough)+across[k]*side)));
+    if(Math.hypot(...q)<frameScale*.99)continue;
+    const tangent=project(sample.tangent),sky=Math.hypot(tangent[0],tangent[1]);
+    const follows=path.plate?rank-path.plate.rank:1;
+    const wake=follows>=0&&follows<.12?1-ease01(follows/.12):0;
+    const width=(.045+.115*effect.contactScale)*frameScale*(.9+.15*seed)*(1-.56*wake);
+    const shear=age*band.gap;
+    const short=Math.max(.65/scale,width*(1-.61*shear));
+    const long=short+sky*width*(1.15+1.7*shear+.8*wake);
+    const opening=path.plate ? .12+.88*ease01(Math.abs(follows)/.041) : 1;
+    const density=((1-age)*.77+age*band.density)*opening;
+    const opacity=strength*ease01(flight/.26)*(1-ease01((rank-.88)/.12))*density*
+     (path.kind==='orbit'?.90:path.kind==='inner'?.55:path.kind==='escape'?.32:.60);
+    // Stretch each wisp across the projected sample spacing. Keep real
+    // gaps between streams and cool the grains at slightly different times.
+    const item={q,angle:Math.atan2(-tangent[1],tangent[0]),short,long,opacity,hot:flight<1.15+seed*.95};
+    if(previous&&previous.i===i-1){
+     const dx=q[0]-previous.item.q[0],dy=q[1]-previous.item.q[1];
+     const span=Math.min(width*5,Math.hypot(dx,dy)*1.35);
+     for(const w of [previous.item,item])if(span>w.long){
+      w.long=span;w.angle=Math.atan2(-dy,dx);
+     }
+    }
+    previous={i,item};parcels.push(item);
+    // A diffuse wake surrounds a much thinner stream of suspended melt.
+    item.halo=short*2.45;
+    // Incandescent striae peel away from the vapor. Both transverse
+    // displacements are in the collision frame before projection.
+    const roll=rank*32+path.seed+flight*1.6;
+    const swirl=project(sample.position.map((v,k)=>v*.53*Math.cos(roll)+across[k]*Math.sin(roll)));
+    item.thread={offset:swirl.map(v=>v*short*.81),heat:(.42+.58*seed)*Math.exp(-flight*.29)};
+    // Chunks are carried by the same parcels as the hot wake. Sample
+    // persistent ranks so the largest pieces survive changes in detail.
+    const rankId=Math.round(rank*96),stone=randomImpact(path.seed+rankId+251);
+    if(stone>.39&&rankId%2===0&&opening>.5){
+     item.chip=width*(.13+.45*stone**4);
+     item.spin=stone*12+flight*(.3+seed)*(rankId%4?1:-1);
+    }
+    item.short*=.64+.33*seed;
+   }
   }
-  g.restore();
  }
- drawDebrisStreams(g,body,x,y,scale,options,front){
-  if(!g.drawImage||!body.impact_disk?.length||scale<12)return;
-  const warm=this.debrisDustSprite(true),mineral=this.debrisDustSprite(false);if(!warm||!mineral)return;
-  const m=viewMatrix(options.yaw||0,options.pitch||0,options.roll||0),time=options.time||0;
+ orbitalDust(body,time,scale,project,parcels){
   const samples=this.qualityLevel>1?20:this.qualityLevel>0?30:44,strands=this.qualityLevel>1?3:5;
-  const project=p=>[0,1,2].map(k=>dot3(p,m.slice(k*3,k*3+3)));
-  g.save();g.globalCompositeOperation='lighter';
   for(const packet of body.impact_disk){
    const age=Math.max(0,time-packet.born),a=debrisStructure(packet,body.impact_disk,time);
    const heat=Math.exp(-age/packet.settle),remaining=1-a.fraction;
    const birth=1-Math.exp(-age/(packet.period*.025));
    if(remaining<.01||birth<.01)continue;
-   const dispersion=packet.obliquity==null?1:.20+.80*(1-Math.exp(-age/(packet.period*.6)));
-   const length=(.08+1.9*(1-Math.exp(-age/packet.period)))*remaining;
+   const turns=age/packet.period,spread=1-Math.exp(-turns),dispersion=packet.obliquity==null?1:.20+.80*(1-Math.exp(-turns/.6));
+   const length=(packet.lunar?.38+2.18*Math.sqrt(spread):.08+1.9*spread)*remaining;
    const normal=cross3(packet.u,packet.v),seed=packet.mean+packet.born/packet.period*2*Math.PI;
    const delta=Math.atan2(Math.sin(a.mean-packet.mean),Math.cos(a.mean-packet.mean));
    const collected={...packet,mean:packet.mean+delta*a.fraction};
-   // Overlapping translucent parcels make a continuous, finely divided sheet.
-   // Correlated radial ridges create bands; differential shear stretches them.
-   for(let strand=0;strand<strands;strand++)for(let j=0;j<=samples;j++){
-    const t=j/samples-.5,offset=t*length,lane=strand/(strands-1)-.5;
-    const world=debrisFlight(collected,time,offset);
-    const wave=Math.sin(offset*4+seed*2.3),radial=lane*(packet.group?.12:.20)*remaining+wave*.014;
-    const thickness=(Math.sin(offset*7+seed+strand)*.014+lane*.034)*birth*remaining;
-    // Expand off the launch vector only after the packet leaves the surface.
-    const cloud=packet.lunar?Math.exp(-age/packet.settle)*ease01(age/(packet.period*.45)):0;
-    const spiral=cloud*(lane*.28+t*.32);
-    const height=cloud*(lane*.55+Math.sin(offset*3+seed)*.12);
-    const q=project(world.map((v,k)=>v*(1+radial*birth+spiral)+normal[k]*(thickness+height)));
-    if((q[2]>=0)!==front)continue;
-    const density=(.65+.35*Math.cos(offset*9+seed+strand*2))*Math.sin(Math.PI*(j+.5)/(samples+1));
-    const size=scale*(.05+packet.a*length/samples*.8)*(1+.22*wave);
-    g.globalAlpha=(packet.group?.075:.11)*dispersion*birth*remaining*density*(44/samples)*(5/strands);
-    g.drawImage(heat>.25?warm:mineral,x+q[0]*scale-size,y-q[1]*scale-size,size*2,size*2);
+   const profile=streamProfile(debrisSeed(packet));
+   // Diffusion redistributes a finite amount of material. Do not brighten
+   // every sample as the same packet spreads over a larger area.
+   const cloud=packet.lunar?heat*ease01(turns/1.35)*remaining*.36:0;
+   const column=packet.lunar?Math.min(1.3,(packet.chunk_radius||.07)/.095)*ease01(turns/.32):1;
+   const shear=1-Math.exp(-turns*.7);
+   for(let strand=0;strand<strands;strand++){
+    const lane=strand/(strands-1)-.5,line=[];
+    for(let j=0;j<=samples;j++){
+     const rank=j/samples,t=rank-.5,band=streamBand(profile,rank);
+     const offset=t*length,laneDrift=packet.lunar?-lane*2.8*shear*remaining:0;
+     const world=debrisFlight(collected,time,offset+laneDrift-.32*spread*band.lead*remaining);
+     const wave=Math.sin(offset*4+seed*2.3);
+     const radial=(lane*(packet.group?.12:.20)*remaining+wave*.014)*birth+cloud*(lane*.28+t*.32);
+     const height=(Math.sin(offset*7+seed+strand)*.014+lane*.034)*birth*remaining+cloud*(lane*.55+Math.sin(offset*3+seed)*.12);
+     const p=world.map((v,k)=>v*(1+radial)+normal[k]*height);
+     const density=(.25+.75*band.density)*(1-.9*band.gap*spread)*Math.sin(Math.PI*(j+.5)/(samples+1));
+     const width=(.05+packet.a*length/samples*.60)*(1+.22*wave)*(packet.lunar?1+.85*Math.exp(-turns*3):1);
+     const opacity=packet.lunar
+      ? .17*column*birth*remaining*density*(.8+.2*dispersion)*(5/strands)
+      : (packet.group?.10:.14)*dispersion*birth*remaining*density*(44/samples)*(5/strands);
+     line.push({q:project(p),short:width*(1-.48*shear*band.gap),opacity,hot:heat>.12+.29*randomImpact(j+strand*97+seed)});
+    }
+    // Adjacent samples already include the curvature and thickness of this lane.
+    // Their 3-D separation bounds the length, even when the flow points at us.
+    for(let j=0;j<=samples;j++){
+     const item=line[j],prev=line[Math.max(0,j-1)].q,next=line[Math.min(samples,j+1)].q;
+     const dx=next[0]-prev[0],dy=next[1]-prev[1],dz=next[2]-prev[2],sky=Math.hypot(dx,dy);
+     item.angle=Math.atan2(-dy,dx);
+     item.long=item.short+Math.min(sky,item.short*1.8*sky/(Math.hypot(sky,dz)||1));
+     if(packet.lunar){
+      const area=item.long*item.short;
+      item.opacity*=(packet.visibility??1)*Math.min(1.7,.014*(44/samples)/area);
+      // In the inner torus a thin luminous midplane remains beneath the
+      // spreading vapor. Differential rotation winds the hot knots into arcs.
+      if(!packet.group&&strand===Math.floor(strands/2)&&turns>.18){
+       const phase=seed+j/samples*9+(packet.orbitTime??time)*2/packet.period;
+       const crest=.5+.5*Math.sin(phase+.75*Math.sin(phase*2.1));
+       item.halo=item.short*(2.5+crest);
+       item.thread={offset:[0,0,0],heat:(.45+1.3*crest**2)*heat};
+       item.opacity*=1+1.75*heat*ease01((turns-.18)/.70);
+      }
+     }
+     parcels.push(item);
+    }
    }
-   // Dust spirals feed the growing nucleus, narrowing all the way to its surface.
-   if(packet.group&&a.radius>.001&&a.fraction>.06){
+   const flow=!this.reducedMotion&&lunarFlow(packet,a,time);
+   if(flow){
+    const count=samples*2;
+    for(let arm=0;arm<2;arm++){
+     let prev=project(lunarSpiral(packet,flow,arm,0));
+     for(let j=1;j<=count;j++){
+      const t=j/count,next=project(lunarSpiral(packet,flow,arm,t));
+      const dx=next[0]-prev[0],dy=next[1]-prev[1];
+      const ripple=Math.sin(t*24+flow.phase*1.5+arm);
+      const width=Math.max(.8/scale,flow.span*(.035+.093*t)*(.95+.24*ripple));
+      const fleck=randomImpact(j+arm*131+Math.floor(seed*13));
+      const density=flow.strength*(1-t*t)*(.76+.22*ripple)*(arm?.72:1);
+      // A train of knots falls inward along each arm. A thin stream
+      // curls around the main strand and gets hotter near the seed.
+      const pulse=.5+.5*Math.cos(26*t+flow.phase*3+arm*2.2);
+      const filament=project(lunarSpiral(packet,flow,arm,t,.14*Math.sin(13*t+flow.phase+arm)));
+      const thread={offset:filament.map((v,k)=>v-next[k]),heat:(1-t)*(.35+.85*pulse**3)};
+      parcels.push({q:next.map((x,k)=>(x+prev[k])*.5),angle:Math.atan2(-dy,dx),thread,
+       long:width+Math.hypot(dx,dy),short:width,halo:width*2.75,
+       opacity:density*(.55+.6*fleck),hot:t<.52+.22*fleck+.15*ripple,vortex:true});
+      prev=next;
+     }
+    }
+   }
+   if(!packet.lunar&&packet.group&&a.radius>.001&&a.fraction>.06){
     const center=debrisFlight({...packet,mean:a.mean},time),clock=(packet.orbitTime??time)/packet.period;
     const reach=Math.max(a.radius*1.5,packet.a*.23*remaining),envelope=ease01(a.fraction/.2)*remaining;
     for(let arm=0;arm<2;arm++)for(let j=0;j<samples;j++){
      const t=(j+.5)/samples,angle=seed+arm*Math.PI+clock*1.7+t*5.8;
      const r=a.radius*.85+reach*t*t,vertical=Math.sin(angle*1.4)*reach*.1*t;
      const q=project(center.map((v,k)=>v+r*(packet.u[k]*Math.cos(angle)+packet.v[k]*Math.sin(angle))+normal[k]*vertical));
-     if((q[2]>=0)!==front)continue;
-     const size=Math.max(1,scale*reach*(.035+.09*t));
-     g.globalAlpha=.18*envelope*Math.sin(Math.PI*t)*(44/samples);
-     g.drawImage(a.mergerHeat>.1?warm:mineral,x+q[0]*scale-size,y-q[1]*scale-size,size*2,size*2);
+     const size=Math.max(1/scale,reach*(.035+.09*t));
+     parcels.push({q,long:size,short:size,angle:0,opacity:.18*envelope*Math.sin(Math.PI*t)*(44/samples),hot:a.mergerHeat>.1});
     }
    }
-  }g.restore();
+  }
+ }
+ drawDebrisStreams(g,body,x,y,scale,options,front,cloud){
+  if(!g.drawImage||!scale)return;
+  cloud??=this.impactCloud(body,options,[],scale);
+  if(!cloud.parcels.length)return;
+  const warm=this.debrisDustSprite(true),mineral=this.debrisDustSprite(false);
+  g.save();
+  for(const item of cloud.parcels){
+   const {q,piece,opacity}=item;
+   if((q[2]>=0)!==front||opacity<=.001)continue;
+   if(front&&!isVisiblePoint(q))continue;
+   const px=x+q[0]*scale,py=y-q[1]*scale;
+   g.save();g.globalAlpha=Math.min(1,opacity);
+   if(piece){
+    const {axis,cross,slot,frameScale,atlas}=piece,r=frameScale*scale;
+    g.transform(axis[0]*r,-axis[1]*r,cross[0]*r,-cross[1]*r,px,py);
+    g.drawImage(atlas.canvas,slot*PLATE_TILE,0,PLATE_TILE,PLATE_TILE,-1,-1,2,2);
+   }else if(warm&&mineral){
+    const l=item.long*scale,h=item.short*scale;
+    g.translate(px,py);g.rotate(item.angle);
+    g.drawImage(item.hot?warm:mineral,-l,-h,2*l,2*h);
+    if(item.halo){
+     const width=item.halo*scale;
+     g.globalAlpha*=.22;
+     g.drawImage(item.hot?warm:mineral,-l,-width,2*l,2*width);
+    }
+    if(item.thread&&h>1.2&&this.qualityLevel<2){
+     const {heat,offset}=item.thread;
+     const along=scale*(offset[0]*Math.cos(item.angle)-offset[1]*Math.sin(item.angle));
+     const cross=-scale*(offset[0]*Math.sin(item.angle)+offset[1]*Math.cos(item.angle));
+     g.save();g.globalCompositeOperation='lighter';
+     g.globalAlpha=Math.min(.8,opacity*heat*.92);
+     g.drawImage(warm,along-l,cross-h*.32,2*l,h*.64);
+     g.globalAlpha*=.55;
+     g.drawImage(mineral,along-l*.7,cross-h*.13,l*1.4,h*.26);
+     g.restore();
+    }
+    if(item.chip&&item.chip*scale>.48){
+     const r=item.chip*scale;
+     g.globalAlpha=Math.min(1,opacity*1.7);g.rotate(item.spin);
+     g.fillStyle=item.hot?'#ffbf6c':'#c29576';
+     g.beginPath();g.moveTo(-r,-r*.22);g.lineTo(-.28*r,-.67*r);g.lineTo(.67*r,-.41*r);
+     g.lineTo(r,.16*r);g.lineTo(.12*r,.64*r);g.lineTo(-.79*r,.37*r);g.fill();
+     g.fillStyle=item.hot?'#fff1b8':'#efb477';
+     g.beginPath();g.moveTo(-r,-r*.22);g.lineTo(-.28*r,-.67*r);g.lineTo(.6*r,-.38*r);g.fill();
+    }
+   }
+   g.restore();
+  }
+  g.restore();
+ }
+ // Stable relief and melt channels share the same mineral boundaries.
+ // Cache both layers so cooling only changes their blend.
+ lunarCrust(seed){
+  this.crusts??=new Map();
+  const key=seed%24;
+  if(this.crusts.has(key))return this.crusts.get(key);
+  const size=128,layers=[0,1].map(()=>{
+   const canvas=document.createElement('canvas');canvas.width=canvas.height=size;
+   const ctx=canvas.getContext('2d');
+   return {canvas,ctx,image:ctx.createImageData(size,size)};
+  });
+  const field=Float32Array.from({length:4096},(_,i)=>randomImpact(i+key*4096));
+  function noise(x,y){
+   const i=Math.floor(x),j=Math.floor(y),u=ease01(x-i),v=ease01(y-j),k=i+j*61;
+   return (field[k&4095]*(1-u)+field[(k+1)&4095]*u)*(1-v)+
+    (field[(k+61)&4095]*(1-u)+field[(k+62)&4095]*u)*v;
+  }
+  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+   const u=(x-63.5)/57,v=(y-63.5)/57,d=Math.hypot(u,v);
+   const rock=noise(u*4,v*4),grain=noise(u*15,v*15),fleck=noise(x*.53,y*.53);
+   const edge=.99+.15*(rock-.5)+.055*(grain-.5)+.024*(fleck-.5);
+   if(d>edge)continue;
+   const seam=Math.abs(noise(u*3.8+.55*grain,v*3.8+.45*rock)-.5+.054*(fleck-.5));
+   const vein=Math.exp(-seam*38),albedo=89+rock*79+grain*48+fleck*48+field[(x+137*y)&4095]*38-39*vein;
+   const at=(x+y*size)*4;
+   layers[0].image.data.set([albedo,albedo*.93,albedo*.85,255],at);
+   layers[1].image.data.set([255,83+vein*156,28+vein*107,255*Math.min(1,.24+vein*1.7+.46*grain)],at);
+  }
+  for(const layer of layers)layer.ctx.putImageData(layer.image,0,0);
+  const sprites=layers.map(layer=>layer.canvas);
+  this.crusts.set(key,sprites);return sprites;
  }
  drawLunarMineral(g,id,cx,cy,r,temperature){
    let seed=0;for(const ch of id)seed=(31*seed+ch.charCodeAt(0))>>>0;
    const heat=ease01((temperature-750)/1450);
+   if(r>=3&&g.drawImage&&this.lunarCrust){
+    if(heat>.02&&g.createRadialGradient&&!this.reducedMotion){
+     g.save();g.globalCompositeOperation='lighter';
+     glowDisc(g,cx,cy,r*2.55,heat*.52);g.restore();
+    }
+    const [rock,melt]=this.lunarCrust(seed),w=r*64/57;
+    g.drawImage(rock,cx-w,cy-w,2*w,2*w);
+    if(heat>0){g.save();g.globalAlpha*=heat;g.drawImage(melt,cx-w,cy-w,2*w,2*w);g.restore();}
+    return;
+   }
    g.fillStyle='#c5b49e';g.beginPath();
    for(let j=0;j<12;j++){
     const angle=j*Math.PI/6,edge=r*(.9+.18*randomImpact(seed%4096+j));
@@ -2563,9 +4145,10 @@ class PlanetRenderer{
  drawLunarContact(g,c,t,m,x,y,scale,front){
   // Short presentation of a recorded conjunction, in host-radius units.
   const a=c.survivor_radius,b=c.radius,volume=a**3+b**3,share=b**3/volume;
-  const transfer=this.reducedMotion?1:ease01((t-.46)/.22);
-  const separation=(a+b)*(1+3.4*(1-ease01(t/.46)))*(1-transfer);
-  const distance=Math.hypot(...c.position),travel=this.reducedMotion?0:(a+b)*(t-.46)*1.6;
+  const transfer=this.reducedMotion?1:c.merge??ease01((t-.46)/.22);
+  const approach=Math.min(1,t/.46);
+  const separation=(a+b)*(1+3.4*(1-approach**1.45))*(1-transfer)**2;
+  const distance=Math.hypot(...c.position),travel=this.reducedMotion||c.attached?0:(a+b)*(t-.46)*1.6;
   const project=offset=>{
    const angle=(travel+offset)/distance;
    const point=c.position.map((v,k)=>v*Math.cos(angle)+distance*c.tangent[k]*Math.sin(angle));
@@ -2574,37 +4157,124 @@ class PlanetRenderer{
   const drawRock=(id,offset,radius)=>{
    const q=project(offset);
    if((q[2]>=0)!==front||radius<=0)return;
-   let seed=0;for(const ch of id)seed=(31*seed+ch.charCodeAt(0))>>>0;
    const cx=x+q[0]*scale,cy=y-q[1]*scale,r=radius*scale;
-   if(!this.reducedMotion&&t<.68){
-    const gathering=1-ease01(t/.68);
-    for(let j=0;j<8;j++){
-     const angle=2*Math.PI*randomImpact(seed%4096+j+121);
-     const reach=r*(.8+gathering*(.4+1.4*randomImpact(j+5)));
-     g.fillStyle=j%2?'#b3a08a':'#d3bda0';
-     g.beginPath();g.arc(cx+Math.cos(angle)*reach,cy+Math.sin(angle)*reach,Math.max(.35,r*.065)*gathering,0,2*Math.PI);g.fill();
-    }
-   }
-   this.drawLunarMineral(g,id,cx,cy,r,0);
+   const residual=this.reducedMotion?0:ease01((t-.46)/.05)*Math.exp(-Math.max(0,t-.51)*3.6);
+   this.drawLunarMineral(g,id,cx,cy,r,720+1350*residual);
   };
   const offset=c.approach_sign*separation;
   g.save();
   g.globalAlpha=1-ease01((t-.86)/.14);
-  drawRock(c.survivor,share*offset,Math.cbrt(a**3+b**3*transfer));
-  drawRock(c.id,-(1-share)*offset,b*Math.cbrt(1-transfer));
-  if(transfer>0&&transfer<1){
-   const q=project(share*offset-c.approach_sign*a*(1-transfer));
-   if((q[2]>=0)===front)glowDisc(g,x+q[0]*scale,y-q[1]*scale,Math.max(2,b*scale*1.15),Math.sin(Math.PI*transfer));
+  if(!c.attached)drawRock(c.survivor,share*offset,Math.cbrt(a**3+b**3*transfer));
+  if(!c.attached)drawRock(c.id,-(1-share)*offset,b*Math.cbrt(1-transfer));
+  if(t>.46&&!this.reducedMotion&&g.createRadialGradient){
+   const age=(t-.46)/.54,fade=(1-age)**2,ignition=ease01(age/.065);
+   const contact=c.attached?-a*(1-transfer)*(.98-.2*ease01(age/.2)):share*(a+b)-a;
+   const origin=project(c.approach_sign*contact);
+   const normal=unit3(cross3(c.position,c.tangent));
+   const radial=unit3(cross3(c.tangent,normal)),r=Math.min(a,b);
+   const dust=g.drawImage&&this.debrisDustSprite(true);
+   g.globalCompositeOperation='lighter';
+   if((origin[2]>=0)===front){
+    const px=x+origin[0]*scale,py=y-origin[1]*scale;
+    glowDisc(g,px,py,Math.max(3,r*scale*(1.15+age*2.4)),ignition*fade*.65);
+    // An incandescent seam widens perpendicular to the approach. Hot
+    // material is concentrated at the join, not across both hemispheres.
+    if(dust&&g.rotate){
+     const tangent=project(c.approach_sign*contact+r),angle=Math.atan2(origin[1]-tangent[1],tangent[0]-origin[0]);
+     g.save();g.translate(px,py);g.rotate(angle);
+     for(let n=-9;n<=9;n++){
+      const u=n/9,w=r*scale*(.11+.27*age)*(.74+.49*randomImpact(n+11+c.time));
+      g.globalAlpha=ignition*fade*(.57-.38*u*u);
+      g.drawImage(dust,w*(.67*Math.sin(n*1.4+age*7)-1)+r*scale*u*u*.43*c.approach_sign,u*r*scale*(.18+1.1*ease01(age/.31))-1.8*w,2*w,3.6*w);
+     }
+     g.restore();
+    }
+   }
+   // A thin, torn curtain leaves the contact plane. Slower folds curl
+   // back towards the merged body as the incandescent edge cools.
+   if(dust&&scale*r>2){
+    const count=this.qualityLevel>1?32:96;
+    for(let j=0;j<count;j++){
+     const angle=j*2*Math.PI/count,fold=Math.sin(angle*5+c.time)+.56*Math.sin(angle*11);
+     const velocity=4.1+fold+1.2*Math.cos(2*angle-c.time);
+     const reach=r*(.27+age*(velocity-2.7*age));
+     const bend=r*age*(fold*.46+.78*Math.sin(angle*2+age*5));
+     const q=origin.slice();
+     for(let k=0;k<3;k++){
+      const d=reach*(radial[k]*Math.cos(angle+age*.7)+normal[k]*Math.sin(angle+age*.7))+bend*c.tangent[k];
+      for(let n=0;n<3;n++)q[n]+=d*m[n*3+k];
+     }
+     if((q[2]>=0)!==front)continue;
+     const w=r*scale*(.19+.47*age)*(.9+.23*fold);
+     g.globalAlpha=ignition*fade*(.18+.15*randomImpact(j+c.time))*(96/count);
+     g.drawImage(dust,x+q[0]*scale-w,y-q[1]*scale-w,2*w,2*w);
+    }
+   }
+   // Two unequal fans of melt expand across the contact plane. Slow
+   // droplets curve back toward the remnant as the fast ones escape.
+   const count=this.qualityLevel>1?36:96;
+   for(let j=0;j<count;j++){
+    const speed=randomImpact(j+91+c.time),fan=j%2?1:-1;
+    const launch=age-.11*randomImpact(j+78+c.time);
+    if(launch<=0)continue;
+    const angle=c.time*2.1+(fan<0?Math.PI:0)+(randomImpact(j+35+c.time)-.5)*1.62;
+    const roll=angle+launch*(1-speed)*1.1;
+    const reach=r*launch*(3.2+speed*7.3-5.3*launch)*(fan>0?1:.73);
+    if(reach<=0)continue;
+    const q=origin.slice();
+    for(let k=0;k<3;k++){
+     const d=radial[k]*Math.cos(roll)+normal[k]*Math.sin(roll)+c.tangent[k]*c.approach_sign*(.28-speed*.55);
+     for(let n=0;n<3;n++)q[n]+=reach*d*m[n*3+k];
+    }
+    if((q[2]>=0)!==front)continue;
+    const px=x+scale*q[0],py=y-scale*q[1],size=Math.max(.36,r*scale*(.014+.046*speed));
+    g.globalAlpha=fade*ignition;
+    if(dust&&j%5>1){
+     const h=size*(7+launch*18);g.globalAlpha*=.24;
+     g.drawImage(dust,px-h,py-h,h*2,h*2);
+    }else if(g.lineTo&&g.rotate){
+     const theta=Math.atan2(origin[1]-q[1],q[0]-origin[0]);
+     g.save();g.translate(px,py);g.rotate(theta);
+     g.fillStyle=speed>.6?'#ffe6a1':'#ff8e3e';g.beginPath();
+     g.moveTo(-size*(2.6+speed*3),0);g.lineTo(0,-size*.62);
+     g.lineTo(size,0);g.lineTo(0,size*.62);g.fill();g.restore();
+    }else{
+     g.fillStyle='#ff9844';g.beginPath();g.arc(px,py,size,0,Math.PI*2);g.fill();
+    }
+   }
   }
   g.restore();
  }
- drawDebris(target,body,x,y,radius,options,front){
-  if(!body.impact_disk?.length&&!body.impact_streams?.length&&!body.lunar_contacts?.length)return;
+ drawMagmaRain(g,packet,time,m,x,y,scale,front){
+  const phase=(time-packet.born)/window.OrbitaCollisions.rainDuration(packet);
+  if(phase<.33||phase>1)return;
+  const project=p=>[0,3,6].map(i=>m[i]*p[0]+m[i+1]*p[1]+m[i+2]*p[2]);
+  g.save();g.globalCompositeOperation='lighter';
+  for(let i=0;i<(this.qualityLevel===2?14:36);i++){
+   const drop=magmaDrop(packet,time,i);if(!drop)continue;
+   const q=project(drop.position);if((q[2]>=0)!==front||front&&!isVisiblePoint(q))continue;
+   const px=x+q[0]*scale,py=y-q[1]*scale,r=Math.max(.5,scale*.008*drop.size);
+   g.globalAlpha=Math.min(1,(packet.visibility??1)*(.5+.45*drop.size));
+   if(drop.flash>0)glowDisc(g,px,py,Math.max(3,scale*.053*drop.size),drop.flash*.8);
+   if(drop.progress>=1)continue;
+   const prev=project(drop.trail),dx=(q[0]-prev[0])*scale,dy=(prev[1]-q[1])*scale;
+   const size=Math.hypot(dx,dy)||1,tx=-dy/size*r,ty=dx/size*r;
+   g.globalAlpha*=drop.heat;
+   g.fillStyle='#ff6526';g.beginPath();g.moveTo(px-dx,py-dy);
+   g.lineTo(px+tx,py+ty);g.lineTo(px-tx,py-ty);g.closePath();g.fill();
+   glowDisc(g,px,py,r*4.5,.5);
+   g.fillStyle='#ffe7a1';g.beginPath();g.arc(px,py,r,0,Math.PI*2);g.fill();
+  }
+  g.restore();
+ }
+ drawDebris(target,body,x,y,radius,options,front,cloud){
+  if(!cloud?.parcels.length&&!body.impact_disk?.length&&!body.impact_streams?.length&&!body.lunar_contacts?.length)return;
   const m=viewMatrix(options.yaw||0,options.pitch||0,options.roll||0),scale=radius*(options.zoom||1),time=options.time||0;
   x-=(options.center?.[0]||0)*scale;y+=(options.center?.[1]||0)*scale;
   target.save();
+  const encounter=options.lunarSequence?.flash;
   for(const flash of this.lunarFlashes?.values()||[]){
-   if(flash.host!==body.id)continue;
+   if(flash.host!==body.id||options.lunarSequence&&flash.contact.survivor)continue;
    const t=((options.now??visualNow())-flash.start)/1800;
    if(t<0||t>=1)continue;
    const c=flash.contact;
@@ -2636,6 +4306,7 @@ class PlanetRenderer{
     const head=sample(age);
     if(Math.hypot(...head)>44)continue;
     const count=this.qualityLevel>1?12:24;
+    let last;
     const dust=scale>=12&&target.drawImage&&this.debrisDustSprite?.(f.fate==='escape');
     target.fillStyle=f.fate==='escape'?'#ffcb91':'#d7b69a';
     for(let i=0;i<count;i++){
@@ -2644,27 +4315,95 @@ class PlanetRenderer{
       if((q[2]>=0)!==front)continue;
       const width=Math.min(1,age/crossing)*scale*(.003+.014*t);
       const px=x+q[0]*scale+Math.cos(i*2.4)*width*t,py=y-q[1]*scale+Math.sin(i*2.4)*width*t;
+      if(dust&&last){
+        const dx=px-last.x,dy=py-last.y,h=Math.max(.65,scale*(.005+.014*t));
+        const l=Math.hypot(dx,dy)*.95+h;
+        target.save();target.translate((px+last.x)/2,(py+last.y)/2);target.rotate(Math.atan2(dy,dx));
+        target.globalAlpha=.52*(1-t)**1.5*Math.min(1,age/(crossing*.06));
+        target.drawImage(dust,-l,-h,l*2,h*2);target.restore();
+      }
+      last={x:px,y:py};
       if(dust&&i%3===0){
         const size=Math.max(1,scale*(.018+.025*t));
         target.globalAlpha=.28*(1-.8*t);
         target.drawImage(dust,px-size,py-size,size*2,size*2);
       }
-      target.globalAlpha=(1-.84*t)*Math.min(1,age/(crossing*.06));
+      target.globalAlpha=(dust&&i?.24:1)*(1-.84*t)*Math.min(1,age/(crossing*.06));
       target.beginPath();target.arc(px,py,Math.max(.7,scale*(i===0?.015:.008)),0,Math.PI*2);target.fill();
     }
     target.globalAlpha=1;
   }
-  this.drawDebrisStreams?.(target,body,x,y,scale,options,front);
-  for(const packet of body.impact_disk||[]){
+  this.drawDebrisStreams?.(target,body,x,y,scale,options,front,cloud);
+  const diskTime=options.debrisTime??time;
+  let visibleDisk=body.impact_disk||[];
+  if(encounter){
+   const line=m.slice(6,9);
+   const ordered=visibleDisk.map(p=>({p,depth:dot3(debrisFlight(p,diskTime),line)}));
+   visibleDisk=ordered.sort((a,b)=>a.depth-b.depth).map(item=>item.p);
+  }
+  for(const packet of visibleDisk){
+    const time=diskTime;
     const age=Math.max(0,time-packet.born),cool=Math.min(1,age/packet.settle);
     const seed=packet.mean+2*Math.PI*packet.born/packet.period;
     const aggregation=debrisStructure(packet,body.impact_disk,time);
+    if(packet.lunar&&!packet.group&&packet.launch&&!this.reducedMotion&&scale>=24&&target.createRadialGradient){
+     this.drawMagmaRain?.(target,packet,time,m,x,y,scale,front);
+    }
     const chunk=debrisFlight({...packet,mean:aggregation.mean},time);
     const cq=[0,1,2].map(k=>chunk.reduce((sum,v,j)=>sum+v*m[k*3+j],0));
-    if(aggregation.radius>1e-6&&(cq[2]>=0)===front){
+    const gathering=packet.lunar&&packet.group&&aggregation.fraction>0&&aggregation.fraction<1;
+    if(gathering){
+     target.globalAlpha=1;
+     const f=aggregation.fraction;
+     const first=condensationShares[1]*(1-ease01((f-.65)/.11));
+     const second=condensationShares[2]*(1-ease01((f-.89)/.11));
+     const shares=[1-first-second,first,second],normal=cross3(packet.u,packet.v);
+     const heat=Math.exp(-(((f-.70)/.05)**2))+Math.exp(-(((f-.94)/.04)**2));
+     const rocks=[];
+     for(let j=0;j<shares.length;j++){
+      const size=scale*aggregation.radius*Math.cbrt(shares[j]);
+      if(size<.25)continue;
+      let point=chunk;
+      if(j){
+       const spread=condensationOffset(j,f);
+       point=debrisFlight(packet,time,spread);
+       // The two smaller knots curl into the main seed from opposite
+       // sides, with an out-of-plane component that decays at capture.
+       const capture=this.reducedMotion?0:ease01((f-.22)/.28);
+       const turn=capture*(1-spread/condensationAngles[j])*4.5;
+       const radial=unit3(chunk),tangent=cross3(normal,radial);
+       const reach=Math.hypot(...point.map((v,k)=>v-chunk[k]))*Math.sign(spread);
+       point=point.map((v,k)=>v+capture*(chunk[k]-v+reach*(tangent[k]*Math.cos(turn)
+        +radial[k]*Math.sin(turn)+normal[k]*.18*Math.sin(turn*.75))));
+      }
+      const q=[0,1,2].map(k=>dot3(point,m.slice(k*3,k*3+3)));
+      const localHeat=j===0?heat:j===1?Math.exp(-(((f-.70)/.05)**2)):Math.exp(-(((f-.94)/.04)**2));
+      if((q[2]>=0)===front)rocks.push({q,j,size,localHeat});
+     }
+     for(const {q,j,size,localHeat} of rocks.sort((a,b)=>a.q[2]-b.q[2])){
+      const px=x+q[0]*scale,py=y-q[1]*scale;
+      this.drawLunarMineral(target,(packet.body_id||packet.batch)+(j?'-'+j:''),px,py,size,
+       this.reducedMotion?0:800+950*(1-f)+750*localHeat);
+     }
+    }else if(aggregation.radius>1e-6&&(cq[2]>=0)===front){
       const size=scale*aggregation.radius;
       const cx=x+cq[0]*scale,cy=y-cq[1]*scale,spin=seed*3+age*1.7;
       target.globalAlpha=1;
+      if(packet.fall&&target.createRadialGradient&&!this.reducedMotion){
+       const dust=target.drawImage&&this.debrisDustSprite(true);
+       target.save();target.globalCompositeOperation='lighter';
+       if(dust)for(let j=0;j<32;j++){
+        const t=j/32,back=Math.max(0,packet.fall-t*.27);
+        const point=debrisFlight({...packet,a:packet.a+2.1*(packet.fall-back),
+         mean:packet.mean+3.7*(back**2-packet.fall**2)},time);
+        const q=[0,1,2].map(k=>dot3(point,m.slice(k*3,k*3+3)));
+        if((q[2]>=0)!==front)continue;
+        const w=size*(1.4+t*1.8);
+        target.globalAlpha=packet.fall*(1-t)*.48;
+        target.drawImage(dust,x+q[0]*scale-w,y-q[1]*scale-w,2*w,2*w);
+       }
+       target.restore();
+      }
       if(target.createRadialGradient&&aggregation.mergerHeat>.01&&!this.reducedMotion){
        target.save();target.globalCompositeOperation='lighter';
        glowDisc(target,cx,cy,Math.max(size*3.5,5),aggregation.mergerHeat*.3);
@@ -2681,6 +4420,8 @@ class PlanetRenderer{
        }
        target.restore();
       }
+      const screen=options.viewport;
+      if(screen&&(cx+size<0||cy+size<0||cx-size>screen[0]||cy-size>screen[1]))continue;
       if(this.available&&size>=2){
         const fragment={lunarPacket:!!packet.body_id&&packet.lunar,id:packet.body_id||'fragment-'+packet.batch+'-'+packet.mean,name:packet===aggregation.leader?'Lua de impacto '+packet.group:'Aglomerado '+packet.batch+' '+packet.mean,
           kind:'moon',radius:Math.max(1,(body.radius||6371)*aggregation.radius),mass:1e-12,
@@ -2688,9 +4429,17 @@ class PlanetRenderer{
         // Real spherical terrain and cached moon materials, using the same shader
         // and resolution policy as the parent. No atmosphere or directional shadows.
         this.draw(target,fragment,cx,cy,size,{time:options.orbitTime??packet.orbitTime??time,yaw:options.yaw||0,pitch:options.pitch||0,roll:options.roll||0,
-          pixelRatio:options.pixelRatio,light:options.light,fragmentHeat:Math.max(1-cool,.16*aggregation.fraction,(aggregation.mergerHeat||0)*.75),comparison:true});
+          fragmentAxis:packet.axis,fragmentStrain:packet.strain,pixelRatio:options.pixelRatio,light:options.light,fragmentHeat:Math.max((packet.contactHeat||0)*.68,packet.fall||0,1-cool,.16*aggregation.fraction,(aggregation.mergerHeat||0)*.75),comparison:true});
       }else if(packet.lunar&&packet.body_id){
-       this.drawLunarMineral(target,packet.body_id,cx,cy,size,0);
+       if(packet.strain&&target.rotate){
+        const dx=dot3(packet.axis,m.slice(0,3)),dy=-dot3(packet.axis,m.slice(3,6));
+        const axial=1-.18*packet.strain,radial=1/Math.sqrt(axial),angle=Math.atan2(dy,dx);
+        target.save();target.translate(cx,cy);target.rotate(angle);
+        target.scale(Math.hypot(axial*Math.hypot(dx,dy),radial*dot3(packet.axis,m.slice(6,9))),radial);
+        target.rotate(-angle);target.translate(-cx,-cy);
+       }
+       this.drawLunarMineral(target,packet.body_id,cx,cy,size,Math.max(2200*(packet.fall||0),1580*(packet.contactHeat||0)));
+       if(packet.strain&&target.rotate)target.restore();
       }else{
       // Stable material detail, independent of lighting: no dark hemisphere.
       const heat=1-cool,rounding=Math.min(1,age/Math.max(1,packet.condense));
@@ -2725,15 +4474,22 @@ class PlanetRenderer{
       }
     }
     const project=world=>[0,1,2].map(k=>world.reduce((sum,v,j)=>sum+v*m[k*3+j],0));
+    if(aggregation.fraction>=1)continue;
+    const flow=this.reducedMotion?null:lunarFlow(packet,aggregation,time);
+    const previousTime=Math.max(packet.born,time-packet.period*.002);
+    const previousPacket=packet.orbitTime==null?packet:{...packet,orbitTime:packet.orbitTime-packet.period*.002};
+    const previousFlow=flow&&lunarFlow(previousPacket,aggregation,previousTime);
     for(let i=0;i<DEBRIS_GRAINS;i++){
-      const grain=debrisGrain(packet,aggregation,time,i),q=project(grain.world);
+      const grain=debrisGrain(packet,aggregation,time,i,flow),q=project(grain.world);
+      grain.remaining*=(packet.visibility??1)*(packet.lunar?ease01(age/(packet.period*.24)):1);
       if((q[2]>=0)!==front||grain.remaining<.001)continue;
       const px=x+q[0]*scale,py=y-q[1]*scale;
-      const size=Math.max(.22,Math.min(2.2,scale*.004*grain.size));
-      if(packet.lunar&&!packet.group&&age>packet.settle*(packet.rain||1)*.65&&i%5===0){
+      const solid=packet.lunar?Math.min(1.18,(packet.chunk_radius||.07)/.095):1;
+      const size=packet.lunar?Math.max(.29,Math.min(4,scale*.009*solid*grain.size)):Math.max(.22,Math.min(2.2,scale*.004*grain.size));
+      if(!this.reducedMotion&&packet.lunar&&!packet.launch&&!packet.group&&age>packet.settle*(packet.rain||1)*.65&&i%5===0){
         // Condensed droplets leave short incandescent trails toward the surface.
         const trail=.04*scale,dist=Math.max(.1,Math.hypot(q[0],q[1]));
-        target.strokeStyle='#ffad62';target.lineWidth=Math.max(.65,size);
+        target.globalAlpha=grain.remaining;target.strokeStyle='#ffad62';target.lineWidth=Math.max(.65,size);
         target.beginPath();target.moveTo(px,py);
         target.lineTo(px+q[0]*trail/dist,py-q[1]*trail/dist);target.stroke();
       }
@@ -2741,13 +4497,13 @@ class PlanetRenderer{
       if(i%(this.qualityLevel>1?8:4)===0&&target.drawImage&&scale>35){
         const dust=this.debrisDustSprite?.(grain.heat>.25);
         if(dust){
-         const haze=Math.max(2,scale*(.018+.025*grain.heat));
+         const haze=Math.max(1.3,scale*(.012+.016*grain.heat)*solid);
          target.globalAlpha=grain.remaining*(.12+.08*grain.heat);
          target.drawImage(dust,px-haze,py-haze,haze*2,haze*2);
         }
       }
       // A short exposure along the actual path; length bounded at any zoom.
-      const previous=project(debrisGrain({...packet,orbitTime:packet.orbitTime==null?undefined:packet.orbitTime-packet.period*.002},aggregation,Math.max(packet.born,time-packet.period*.002),i).world);
+      const previous=project(debrisGrain(previousPacket,aggregation,previousTime,i,previousFlow).world);
       const dx=(q[0]-previous[0])*scale,dy=-(q[1]-previous[1])*scale;
       const length=Math.hypot(dx,dy),factor=Math.min(1,12/Math.max(1,length));
       if(length>.7&&grain.heat>.08&&!this.reducedMotion){
@@ -2755,7 +4511,7 @@ class PlanetRenderer{
         const nx=-dy/length*size*.45,ny=dx/length*size*.45;
         target.beginPath();target.moveTo(px+nx,py+ny);target.lineTo(px-dx*factor,py-dy*factor);target.lineTo(px-nx,py-ny);target.closePath();target.fill();
       }
-      target.globalAlpha=(.32+.43*grain.seed)*grain.remaining;
+      target.globalAlpha=(.32+.43*grain.seed)*grain.remaining*solid;
       target.fillStyle=grain.heat>.65?'#f7d4a4':grain.heat>.25?'#dca574':['#c7bbaa','#a99e8f','#dbcebc'][i%3];
       target.beginPath();
       if(size>1.3){
@@ -2768,28 +4524,52 @@ class PlanetRenderer{
       }
     }
   }
+  if(encounter&&encounter.progress>.46)this.drawLunarContact(target,encounter,encounter.progress,m,x,y,scale,front);
   target.restore();
  }
  draw(target,body,x,y,radius,options={}){
-  if(radius<2)return false;
+  if(radius<=0||(radius<2&&this.available))return false;
+  const started=visualNow(),effects=this.sceneImpacts(body,options),activeEffects=effects.length>0;
+  const now=options.now??started,active=effects.at(-1);
+  const frame=this.reducedMotion?null:mergingFrame(active,body,now);
+  const clip=this.diskClips?.get(body.id);
+  if(clip&&!options.comparison&&!options.lunarSequence){
+   const scene=diskPlayback(body,clip,options.time,now);
+   if(!scene.done){
+    body={...body,impact_disk:scene.disk};
+    options={...options,debrisTime:scene.clock,lunarSequence:scene};
+   }
+  }
+  const hostRadius=radius,scale=radius*(options.zoom||1);
+  const cloud=body.impact_disk?.length||effects.some(effect=>effect.armPaths?.length)?
+   this.impactCloud(body,options,effects,scale,this.available&&frame?frame.radius/body.radius:1):undefined;
   if(!this.available){
-   if(!body.impact_origin?.birth_a)return false;
-   const scale=radius*(options.zoom||1);
-   this.drawLunarMineral(target,body.id,x-(options.center?.[0]||0)*scale,y+(options.center?.[1]||0)*scale,scale,body.environment?.temperature_k||0);
+   if(body.name==='Terra'&&this.earthPixels){this.drawDebris(target,body,x,y,radius,options,false,cloud);this.drawEarthCanvas(target,body,x,y,radius,options);this.drawDebris(target,body,x,y,radius,options,true,cloud);this.drawOrbitalMirrors(target,body,x,y,radius,options);this.drawOrbitalSunshade(target,body,x,y,radius,options);return true;}
+   if(!body.impact_origin?.birth_a&&!cloud&&!body.impact_streams?.length&&!body.lunar_contacts?.length&&!(body.environment?.sunshade_percent>0)&&!(body.environment?.mirror_gain_percent>0))return false;
+   this.drawDebris(target,body,x,y,radius,options,false,cloud);
+   const cx=x-(options.center?.[0]||0)*scale,cy=y+(options.center?.[1]||0)*scale;
+   if(body.impact_origin?.birth_a)this.drawLunarMineral(target,body.id,cx,cy,scale,body.environment?.temperature_k||0);
+   else{target.fillStyle=body.color;target.beginPath();target.arc(cx,cy,scale,0,Math.PI*2);target.fill();}
+   this.drawDebris(target,body,x,y,radius,options,true,cloud);
+   this.drawOrbitalMirrors(target,body,x,y,radius,options);
+   this.drawOrbitalSunshade(target,body,x,y,radius,options);
    return true;
   }
-  // Composite the back layer before reusing the shared GPU canvas for the host.
-  const started=visualNow();
-  this.drawDebris(target,body,x,y,radius,options,false);
-  const effects=this.sceneImpacts(body,options),activeEffects=effects.length>0;
-  const now=options.now??visualNow(),active=effects.at(-1);
-  const frame=this.reducedMotion?null:mergingFrame(active,body,now);
+  this.drawDebris(target,body,x,y,radius,options,false,cloud);
+  // A close shot of accreting moons can place the parent several screens
+  // away. Keep its debris passes but avoid shading an invisible large globe.
+  if(options.viewport&&!activeEffects&&!options.center){
+   const reach=scale*(profile(body).extent||2.6);
+   if(x+reach<0||y+reach<0||x-reach>options.viewport[0]||y-reach>options.viewport[1]){
+    this.drawDebris(target,body,x,y,radius,options,true,cloud);return true;
+   }
+  }
   const merging=frame?.shape;
   if(frame)radius*=frame.radius/body.radius;
   const gl=this.gl,p=profile(body),spinTime=options.rotationTime??this.rotationTime(body,options.time||0);
   const tide=options.tide??approachTide(body,options.approachBodies);
   const blastExtent=effects.reduce((extent,effect)=>effect.grazing?extent:Math.max(extent,1.65,1+effect.scale*14),1.12);
-  const extent=Math.max(p.extent||(p.type===4||p.type===7?2.55:p.type===9?1.4:1.12),blastExtent,merging?Math.hypot(merging[0],merging[1])+Math.max(merging[2],merging[3]):0,tide?1.12+tide.stretch+.10*tide.stress:0);
+  const extent=Math.max(options.viewportExtent||0,p.extent||(p.type===4||p.type===7?2.55:p.type===9?1.4:1.12),blastExtent,merging?Math.hypot(merging[0],merging[1])+Math.max(merging[2],merging[3]):0,tide?1.12+tide.stretch+.10*tide.stress:0);
   const closeGiant=radius>=140&&activeEffects&&effects.some(e=>e.giant);
   const side=radius*2*extent,dpr=Math.min(options.pixelRatio??window.devicePixelRatio??1,2),resolution=Math.min(this.playbackRotation?[640,384,256][this.qualityLevel]:Infinity,((options.cinematic||activeEffects)?[1536,1024,closeGiant?1024:768]:[1024,640,384])[this.qualityLevel],Math.max(32,2**Math.ceil(Math.log2(side*dpr))));
   // Reuse the allocated drawing buffer across large and small bodies. Resizing it
@@ -2799,20 +4579,29 @@ class PlanetRenderer{
   gl.uniform1f(this.uniforms.uWeatherTime,this.weatherTime(body,options));
   const u=this.uniforms,map=options.bake||body.name==='Terra'||body.exoplanet_class==='gas'?null:this.surfaceMap(body);gl.uniform1f(u.uSurfaceReady,map?.ready?1:0);
   gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,map?.ready?map.texture:this.texture);gl.uniform1i(u.uSurface,1);
+  if(p.stellar)gl.uniform3fv(u.uStellar,new Float32Array(p.stellar));
   gl.uniform1f(u.uVolumeQuality,[1,.5,0][this.qualityLevel]);
   gl.uniform1f(u.uRingCount,p.ringCount||0);
   gl.uniform1f(u.uPixelSize,2*extent/(resolution*Math.max(1,options.zoom||1)));
   const pressure=body.environment?.dry_pressure_bar??(p.pressure??(body.name==='Terra'?1:body.name==='Vênus'?92:0)),air=body.environment?.model==='giant'||[3,4,7,8].includes(p.type)?1:1-Math.exp(-pressure/.05);
-  gl.uniform1f(u.uSurfaceSeed,p.seed);gl.uniform1f(u.uSurfaceStyle,map&&!window.ORBITA_PLANET_ASSETS?.surfaces?.[surfaceAliases[body.name]||body.name]?-1:p.style);
+  gl.uniform1f(u.uSurfaceSeed,p.seed);
+  const genericMap=map&&!window.ORBITA_PLANET_ASSETS?.surfaces?.[surfaceAliases[body.name]||body.name];
+  gl.uniform1f(u.uSurfaceStyle,p.style||(genericMap?-1:0));
   gl.uniform1f(u.uAir,air);gl.uniform1f(u.uZoom,options.zoom||1);gl.uniform2fv(u.uViewOffset,new Float32Array(options.center||[0,0]));gl.uniform1f(u.uExtent,extent);gl.uniform1f(u.uType,p.type);gl.uniform1f(u.uTilt,p.tilt*Math.PI/180);
   gl.uniform1f(u.uRotation,(spinTime/p.period*2*Math.PI)%(2*Math.PI));gl.uniform1f(u.uHasSun,options.light?1:0);gl.uniform1f(u.uDetail,radius>=16?1:0);gl.uniform1f(u.uEarthReady,this.earthReady?1:0);
-  let water=0,ice=0,steam=0,heat=0;
+  let water=0,ice=0,steam=0,heat=0,retained=1,cold=0,boiled=0;
   if(body.environment&&window.OrbitaLab){
    const m=window.OrbitaLab.analyse(body,{time:options.time||0,bodies:[]});
    if(m.supported&&!m.pending){const e=body.environment;
     water=surfaceFlood(body,m);ice=m.ice_coverage;steam=m.model==='giant'?0:Math.min(1,Math.max(0,m.pressure_bar-e.dry_pressure_bar)/5);heat=Math.min(1,Math.max(0,(e.temperature_k-900)/1800));
+    cold=ease01((273.16-e.temperature_k)/18);
+    if(e.base_water_liters>0){
+     retained=Math.min(1,(m.liquid_liters+m.ice_liters)/e.base_water_liters);
+     boiled=ease01((1-retained-.002)/.998);
+    }
    }
   }
+  gl.uniform3fv(u.uWaterPhase,[retained,cold,boiled]);
   gl.uniform1f(u.uLunarTemp,body.impact_origin?.birth_a?body.environment?.temperature_k||0:0);
   gl.uniform1f(u.uMelt,body.environment?.impact_thermal?Math.max(0,Math.min(1,(body.environment.temperature_k-1400)/600)):0);
   gl.uniform1f(u.uResurfaced,body.environment?.impact_thermal?.resurfaced||0);
@@ -2827,11 +4616,33 @@ class PlanetRenderer{
   });
   gl.uniform4fv(u['uAirFronts[0]'],fronts);gl.uniform2fv(u['uAirChanges[0]'],changes);
   const sites=new Float32Array(32),drifts=new Float32Array(24),heats=new Float32Array(8);
-  for(const [i,crater] of (body.environment?.craters||[]).filter(c=>c.diameter_km>0).slice(-8).entries()){
+  const deposits=new Float32Array(32),weathering=new Float32Array(32);
+  const lab=window.OrbitaLab,history=lab?.impactSites?.(body)||body.environment?.craters||[];
+  let activeSite=-1,rain=[0,0,0,0];
+  for(const [i,crater] of history.filter(c=>c.diameter_km>0).slice(-8).entries()){
    const point=worldToSurface(body,crater.normal,crater.time),r=Math.max(.002,Math.min(.5,crater.diameter_km/(2*body.radius)));
-   if(crater.downrange)drifts.set(worldToSurface(body,crater.downrange,crater.time),i*3);
-   sites.set([...point,r],i*4);heats[i]=craterHeat(body,crater,options.time||0);
+   const drift=crater.downrange&&worldToSurface(body,crater.downrange,crater.time);
+   if(drift)drifts.set(drift,i*3);
+   sites.set([...point,r],i*4);
+   if(active&&!this.reducedMotion&&(crater.event_id?active.event.id===crater.event_id:crater.time===active.event.time&&dot3(point,active.point)>.99999))activeSite=i;
+   if(!crater.material||!lab?.impactState){heats[i]=craterHeat(body,crater,options.time||0);continue;}
+   const s=lab.impactState(body,crater,options.time??0),gas=crater.material==='gas';
+   const mode=gas?3:crater.grazing?4:crater.material==='water'&&!crater.planetary?2:crater.material==='ice'?5:1;
+   const mist=crater.vapor_kg>0?s.mist*s.power:0;
+   deposits.set([mode,s.ice,s.metal,s.power],i*4);
+   weathering.set([Math.min(80,gas?s.age/s.stormDays:s.age),Math.min(Math.PI,s.distance),s.wave,mist],i*4);
+   heats[i]=gas?s.storm:s.heat;
+   const fallen=crater.ejecta;
+   if(fallen?.last_day!=null){
+    const age=Math.max(0,crater.time+s.age-fallen.last_day);
+    const rainStrength=Math.min(1,fallen.heat_j/Math.max(1,crater.energy_j*.002))*Math.exp(-age/.65);
+    const tangent=drift&&Math.hypot(...drift)>.001?unit3(drift):impactBasis(point).tangent;
+    if(rainStrength>rain[3])rain=[...unit3(cross3(point,tangent)),rainStrength];
+   }
   }
+  gl.uniform1f(u.uActiveSite,activeSite);
+  gl.uniform4fv(u.uReturnPlane,rain);
+  gl.uniform4fv(u['uDeposit[0]'],deposits);gl.uniform4fv(u['uWeathering[0]'],weathering);
   const fractures=new Float32Array(16),fractureHeats=new Float32Array(4);
   for(const [i,c] of (body.environment?.craters||[]).filter(c=>c.fracture_radius>0).slice(-4).entries()){
     fractures.set([...worldToSurface(body,c.normal,c.time),c.fracture_radius],i*4);
@@ -2858,7 +4669,9 @@ class PlanetRenderer{
   }
   gl.uniform4fv(u.uTide,new Float32Array([...(tide?.axis||[0,0,0]),tide?.stretch||0]));
   gl.uniform3fv(u.uTideStress,new Float32Array([tide?.stress||0,this.reducedMotion?0:(tide?.stress||0)*50,tide?.heat||0]));
-  gl.uniform4fv(u.uImpactShape,new Float32Array([...(active?.point||[1,0,0]),impactStrain(active,age,this.reducedMotion)]));
+  const squeeze=options.fragmentStrain&&!this.reducedMotion;
+  const shapeAxis=squeeze?worldToSurface(body,options.fragmentAxis,spinTime):active?.point||[1,0,0];
+  gl.uniform4fv(u.uImpactShape,new Float32Array([...shapeAxis,squeeze ? .18*options.fragmentStrain : impactStrain(active,age,this.reducedMotion)]));
   // 0: local impact; 1: moving giant material; 2: giant with reduced motion.
   gl.uniform1f(u.uGiantImpact,active?.giant&&!active.grazing?(this.reducedMotion?2:1):0);
   const showVapor=active?.giant&&!active.grazing&&!this.reducedMotion&&options.giantVapor!==false;
@@ -2871,8 +4684,9 @@ class PlanetRenderer{
   const power=active?active.power*(this.reducedMotion ? .25*ease01(age/.6)*(1-ease01((age-12)/6)) : 1):0;
   gl.uniform1f(u.uBlastAge,this.reducedMotion&&age>=0?3:age);
   gl.uniform1f(u.uGrazing,active?.grazing?power*(1-ease01((age-12)/7)):0);
+  gl.uniform2fv(u.uProjectileMix,projectileMix(active?.sourceMaterial||active?.event.pre_contact?.projectile));
   gl.uniform1f(u.uBlastPower,active?.grazing?0:power);
-  let slabCount=0;
+  let slabCount=0,crustSlots=0;
   if(active?.giant&&!active.grazing&&!this.reducedMotion&&options.giantVapor!==false&&age>0&&age<10&&giantSolidEjecta(active,material)){
    slabCount=12;
    const slabs=new Float32Array(slabCount*4);
@@ -2880,7 +4694,27 @@ class PlanetRenderer{
    const scale=active.contactScale*(.85+.35*active.strength)*mineral;
    // The larger blocks stay close to the source while the fine spray races ahead.
    const blast={...active,scale:scale*.24};
-   for(let i=0;i<slabCount;i++){
+   if(cloud?.plates.length){
+    const axes=new Float32Array(8),crosses=new Float32Array(6),atlas=cloud.plates[0].atlas;
+    for(const piece of cloud.plates){
+     const {slot,position,axis,cross}=piece;
+     slabs.set([...position,Math.hypot(...axis)],4*slot);
+     axes.set([...axis,piece.handoff],4*slot);crosses.set(cross,3*slot);
+     crustSlots=Math.max(crustSlots,slot+1);
+    }
+    gl.uniform4fv(u['uCrustAxis[0]'],axes);gl.uniform3fv(u['uCrustCross[0]'],crosses);
+    gl.activeTexture(gl.TEXTURE3);
+    this.crustTexture??=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,this.crustTexture);
+    if(this.uploadedCrust!==atlas){
+     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
+     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,2*PLATE_TILE,PLATE_TILE,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(atlas.pixels.buffer));
+     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+     this.uploadedCrust=atlas;gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
+    }
+    gl.uniform1i(u.uCrustMap,3);
+   }
+   for(let i=active.armPaths?.some(path=>path.plate)?2:0;i<slabCount;i++){
     const piece=ejectaPosition(blast,age*.72,i);
     if(piece){
      const size=scale*(.065+.065*piece.seed)*ease01(age/.48)*(1-ease01((age-6)/4));
@@ -2889,7 +4723,7 @@ class PlanetRenderer{
    }
    gl.uniform4fv(u['uEjectaSlabs[0]'],slabs);
   }
-  gl.uniform1f(u.uSlabCount,slabCount);
+  gl.uniform1f(u.uCrustCount,crustSlots);gl.uniform1f(u.uSlabCount,slabCount);
   gl.uniform1f(u.uEjectaGravity,ejectaGravity(active));
   gl.uniform1f(u.uBlastScale,active?.giant?active.contactScale:active?.scale||.03);gl.uniform1f(u.uBlastMaterial,material==='gas'?2:material==='water'?1:material==='vacuum'?3:0);
   gl.uniform1f(u.uAtmosphericImpact,body.environment?.model==='giant'?1:0);
@@ -2898,7 +4732,7 @@ class PlanetRenderer{
   const tint=p.tint||body.color;
   gl.uniform3fv(u.uTint,new Float32Array([1,3,5].map(i=>parseInt(tint.slice(i,i+2),16)/255)));
   gl.uniformMatrix3fv(u.uViewToWorld,false,new Float32Array(viewMatrix(options.yaw||0,options.pitch||0,options.roll||0)));
-  gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,this.texture);gl.uniform1i(u.uEarth,0);gl.drawArrays(gl.TRIANGLES,0,6);
+  gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,this.texture);gl.uniform1i(u.uEarth,0);gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,this.cloudTexture);gl.uniform1i(u.uEarthClouds,4);gl.uniform1f(u.uEarthCloudsReady,this.earthCloudsReady?1:0);gl.drawArrays(gl.TRIANGLES,0,6);
   // WebGL's viewport starts at the bottom left; Canvas source rectangles at the top.
   target.drawImage(this.canvas,0,this.canvas.height-resolution,resolution,resolution,x-side/2,y-side/2,side,side);
   if(tide?.shedding>0){
@@ -2914,15 +4748,17 @@ class PlanetRenderer{
    }
    target.restore();
   }
-  this.drawDebris(target,body,x,y,radius,options,true);
+  this.drawDebris(target,body,x,y,hostRadius,options,true,cloud);
   this.drawOrbitalMirrors(target,body,x,y,radius,options);
+   this.drawOrbitalSunshade(target,body,x,y,radius,options);
   this.drawInfrastructure(target,body,x,y,radius,options);
   if(radius>=64||activeEffects||body.impact_disk?.length)this.recordDrawCost(visualNow()-started);return true;
  }
 }
 PlanetRenderer.tideSettings=window.OrbitaCollisions?.tideSettings;PlanetRenderer.tidalResponse=tidalResponse;
 PlanetRenderer.mergingFrame=mergingFrame;
-PlanetRenderer.giantShard=giantShard;PlanetRenderer.debrisGrain=debrisGrain;PlanetRenderer.DEBRIS_GRAINS=DEBRIS_GRAINS;PlanetRenderer.debrisFlight=debrisFlight;PlanetRenderer.debrisAccretion=debrisAccretion;PlanetRenderer.debrisStructure=debrisStructure;
+PlanetRenderer.magmaDrop=magmaDrop;
+PlanetRenderer.diskPlayback=diskPlayback;PlanetRenderer.giantShard=giantShard;PlanetRenderer.debrisGrain=debrisGrain;PlanetRenderer.DEBRIS_GRAINS=DEBRIS_GRAINS;PlanetRenderer.debrisFlight=debrisFlight;PlanetRenderer.debrisAccretion=debrisAccretion;PlanetRenderer.debrisStructure=debrisStructure;
 PlanetRenderer.drawStarfield=drawStarfield;
 PlanetRenderer.homeView=homeView;PlanetRenderer.GlobeControls=GlobeControls;PlanetRenderer.drawBackdrop=drawBackdrop;
 PlanetRenderer.civilizationAppearance=civilizationAppearance;
@@ -2933,7 +4769,7 @@ PlanetRenderer.IMPACT_LEAD=IMPACT_LEAD;PlanetRenderer.impactEffect=impactEffect;
 PlanetRenderer.ejectaLanding=ejectaLanding;PlanetRenderer.ejectaCurtain=ejectaCurtain;PlanetRenderer.impactFront=impactFront;PlanetRenderer.drawMeteorHead=drawMeteorHead;PlanetRenderer.ejectaPosition=ejectaPosition;PlanetRenderer.impactBasis=impactBasis;PlanetRenderer.isVisiblePoint=isVisiblePoint;PlanetRenderer.IMPACT_DURATION=IMPACT_DURATION;
 PlanetRenderer.incomingStrength=incomingStrength;
 PlanetRenderer.surfaceToWorld=surfaceToWorld;PlanetRenderer.worldToSurface=worldToSurface;PlanetRenderer.surfaceCoordinates=surfaceCoordinates;PlanetRenderer.surfaceProjection=surfaceProjection;PlanetRenderer.pickSurface=pickSurface;
-PlanetRenderer.materialShader='#define ORBITA_AUTHORING\n'+fragment.slice(0,fragment.indexOf(' // Environmental overlays'))+' return vec4(clamp(color*bump,0.,1.),1.);\n}\nvoid main(){gl_FragColor=planet(vec2(0.));}';
+PlanetRenderer.materialShader='#define ORBITA_AUTHORING\n'+sharedShader+terrainShader+' return vec4(clamp(color*bump,0.,1.),1.);\n}\nvoid main(){gl_FragColor=planet(vec2(0.));}';
 PlanetRenderer.vertexShader=vertex;PlanetRenderer.fragmentShader=fragment;PlanetRenderer.profile=profile;PlanetRenderer.viewMatrix=viewMatrix;PlanetRenderer.rotateView=rotateView;
 window.OrbitaPlanetRenderer=PlanetRenderer;
 })();

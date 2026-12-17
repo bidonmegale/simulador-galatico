@@ -1,8 +1,9 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
-const root=path.resolve(__dirname,'..'),html=fs.readFileSync(path.join(root,'Abrir Orbita.html'),'utf8');
+const root=path.resolve(__dirname,'..'),html=fs.readFileSync(path.join(root,'Abrir Galaxy Simulator.html'),'utf8');
 assert(!/<script[^>]+src=|<link[^>]+href=/i.test(html),'Every script/style must be embedded.');
 const scripts=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>m[1]);
-assert.equal(scripts.length,17);
+assert.equal(scripts.length,18);
+assert(scripts.some(s=>s.includes('window.createOrbitaGenesis=function')), 'Cinema director is bundled offline');
 for(const [i,source] of scripts.entries())new vm.Script(source,{filename:`standalone-script-${i}.js`});
 assert(html.includes('const localSimulation = new window.OrbitaLocalSimulation();'));
 assert.match(html, /<section id="lab-game-panel"[^>]*>(?:(?!<\/section>)[\s\S])*<div id="game-factors" class="game-factors"><\/div>\s*<\/section>/);
