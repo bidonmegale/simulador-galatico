@@ -8,7 +8,11 @@ Mesmo em experimentos com autonomia para melhorar o jogo, **não adicionar sombr
 
 ## Abrir
 
-Abra **Abrir Galaxy Simulator.html** com dois cliques. **O jogo completo exige WebGL habilitado no navegador.** Se a renderização estiver indisponível, o jogo mostra uma orientação para ativar a aceleração gráfica. Quando o navegador restaura o contexto, o jogo recupera os recursos gráficos sem apagar o cenário. Você pode copiar apenas esse arquivo para outro computador. Ele já inclui estilos, imagens, catálogo e motor de simulação.
+Abra **Abrir Galaxy Simulator.html** com dois cliques. **O jogo completo exige WebGL habilitado no navegador.** Se a renderização estiver indisponível, o jogo mostra uma orientação para ativar a aceleração gráfica. Quando o navegador restaura o contexto, o jogo recupera os recursos gráficos sem apagar o cenário. Mantenha a pasta `static/` ao lado desse HTML. Para jogar em outro computador, copie os dois juntos ou use a versão portátil.
+
+### Versão portátil em arquivo único
+
+Para levar apenas um arquivo, execute `node build_offline.cjs --portable` na raiz do projeto. Copie **`dist/Abrir Galaxy Simulator.html`**. Essa versão inclui imagens, estilos, catálogo e motor de simulação. O Git ignora a pasta `dist/`.
 
 O jogo abre na **Galáxia**, com o Sol e 4.783 sistemas extrasolares disponíveis no catálogo. Ao aproximar o mapa, marcas **◉** clicáveis identificam uma seleção dos destinos visíveis. Selecione um destino e use **Explorar**. O mesmo painel de navegação oferece **← sistema estelar** ao explorar um planeta e **← Galáxia** na visão do sistema.
 
@@ -25,7 +29,7 @@ O arrasto horizontal e vertical leva a superfície no mesmo sentido da mão, tan
 - Selecione um planeta ou lua e use **Explorar de perto** para centralizar e aproximar com uma transição suave. A câmera acompanha o corpo, e o menu de experimentos aparece ao chegar. Funciona também após buscar uma lua distante; preserva a pausa e o teto manual de velocidade. A roda continua permitindo afastar e navegar livremente.
 - Clique em um planeta para explorar suas luas. **← Sistema Solar** retorna à visão geral.
 - O programa começa com velocidade máxima de **35 dias/s**. Entrar em um planeta ajusta esse teto para **2 dias/s**; entrar ou voltar à visão do sistema estelar ajusta para **35 dias/s**, tanto no Sistema Solar quanto nos sistemas extrasolares. Essas transições preservam a pausa manual. Abrir/fechar o laboratório preserva o teto manual de velocidade. Inspecionar a superfície congela somente a rotação visual do globo; o tempo físico continua.
-- **Tempo adaptativo** começa ligado: aproximar desacelera o relógio compartilhado conforme o tamanho do globo e o movimento aparente das luas/planetas. Um globo em detalhe leva pelo menos um minuto real para completar uma rotação; órbitas bem enquadradas têm limites de movimento para facilitar a observação. A frenagem antecipa a chegada do zoom, e a velocidade se recupera gradualmente ao afastar. Vale para roda, pinça, botões, acompanhamento e navegação, inclusive em sistemas extrasolares. **Velocidade máxima** continua sendo o teto manual; **Efetiva** mostra dias, horas ou minutos simulados por segundo real. Desmarque **Tempo adaptativo** para usar diretamente o teto. A pausa manual é preservada. O laboratório, o observatório e a galáxia usam a velocidade manual; passos e saltos explícitos de tempo mantêm suas durações. A adaptação é uma preferência da sessão, não altera os períodos físicos nem cria relógios separados para as luas.
+- **Tempo adaptativo** começa ligado: aproximar desacelera o relógio compartilhado conforme o tamanho do globo e o movimento aparente das luas/planetas. Um globo em detalhe leva pelo menos um minuto real para completar uma rotação; órbitas bem enquadradas têm limites de movimento para facilitar a observação. A frenagem antecipa a chegada do zoom, e a velocidade se recupera gradualmente ao afastar. Vale para roda, pinça, botões, acompanhamento e navegação, inclusive em sistemas extrasolares. **Velocidade máxima** continua sendo o teto manual; **Efetiva** mostra dias, horas ou minutos simulados por segundo real. Desmarque **Tempo adaptativo** para usar diretamente o teto. Na vista normal, isso também encerra imediatamente qualquer reprodução de fusões lunares e mostra os corpos na data do cenário. A pausa manual é preservada. A preferência vale para a sessão e mantém os períodos físicos dos corpos. Passos e saltos explícitos de tempo mantêm suas durações.
 - A rotação **visual** do globo fica parada no laboratório. Arraste para levar a superfície na direção da mão; roda, pinça e botões **−/+** aproximam de 1× a 12×. **Reenquadrar**, duplo clique ou `Home` restauram a vista. Com o globo em foco, use setas (com `Shift` para movimentos menores) e `+`/`−`. O movimento tem desaceleração curta, desativada ao mirar e com movimento reduzido. Meteoro, gravidade e tempo físico continuam evoluindo. Na cena principal, a rotação também fica parada durante a aproximação e a animação do impacto; depois retoma.
 - **Espaço** pausa/retoma fora dos diálogos; `H` retorna à visão geral. O laboratório tem seus próprios controles de pausa e avanço de 30 dias.
 - O calendário começa na data de abertura, às 00h no calendário UTC aproximado. As posições orbitais iniciais são aproximações de J2000, não efemérides atuais. O JSON conserva a data inicial.
@@ -155,26 +159,52 @@ Confira as [capturas atuais dos globos](docs/globos-atualizados.svg). Planetas, 
 
 ## Alterar o programa
 
-O HTML já está pronto para usar. **Node.js só é necessário para reconstruir e testar os fontes**, sem instalar pacotes:
+**Para jogar**, abra `Abrir Galaxy Simulator.html` com a pasta `static/` ao lado. A edição em `dist/` reúne tudo em um único HTML. Ambas funcionam sem servidor e sem instalar pacotes.
 
-```bash
-node build_offline.cjs
-node tests/run.cjs
-```
+**Para desenvolver**, use Node.js 24 e npm. Na primeira execução ou após uma mudança em `package-lock.json`, rode `npm ci`. O Rollup e o TypeScript são dependências de desenvolvimento. Depois dessa instalação, a montagem e os testes JavaScript funcionam offline.
 
-O primeiro comando embute os arquivos de `static/` em **Abrir Galaxy Simulator.html**. O segundo reconstrói e executa as suítes JavaScript, incluindo colisões, mira, rotação visual, jogo, persistência, comparação e interface com DOM/WebGL simulados. A interface também pode ser aberta por `static/index.html`; o motor continua local mesmo se esses arquivos forem hospedados por HTTP.
+| Comando | Resultado |
+| --- | --- |
+| `npm run build` | Monta os scripts, dados e workers e atualiza o HTML da raiz. |
+| `npm run build -- --portable` | Atualiza também o arquivo único da pasta `dist/`. |
+| `npm run typecheck` | Verifica os módulos JavaScript e os [exemplos de contratos](tests/types/contracts.ts) sem gerar arquivos. |
+| `npm test` | Verifica os tipos, reconstrói o jogo e executa as suítes JavaScript. |
+| `node tests/modules.cjs` | Verifica as dependências entre camadas, a física e o isolamento de estado diretamente nos fontes. |
 
-- `static/local-engine.js`: integração, criação/remoção e cenários.
-- `static/lab.js`: ambiente, alvos de meteoro e regras de civilizações.
-- `static/planet-renderer.js`: globos WebGL, efeitos e bloqueio de rotação visual.
-- `static/lab-ui.js` e `static/app.js`: laboratório e navegação.
+Os comandos `node build_offline.cjs` e `node tests/run.cjs` continuam disponíveis. Antes de rodar um teste isolado que lê `static/`, reconstrua os arquivos. A interface também pode ser aberta por `static/index.html`.
+
+O código do jogo continua em JavaScript. As anotações JSDoc usam os [contratos compartilhados](src/types/) para oferecer autocompletar no editor e detectar incompatibilidades. Veja [como alterar um contrato](docs/arquitetura.md#contratos-de-dados).
+
+### Onde editar
+
+Edite o JavaScript em [src/](src/). Cada módulo declara suas dependências com `import` e sua interface com `export`. Os arquivos JavaScript na raiz de `static/` são gerados e serão substituídos durante a montagem. A estrutura da tela e os estilos continuam em [static/index.html](static/index.html) e [static/style.css](static/style.css).
+
+| Área | Fontes | Por onde começar |
+| --- | --- | --- |
+| Matemática e física | [src/core](src/core/) | `physics/gravity.js` calcula energia e aceleração. `conics.js` e `satellites.js` propagam órbitas. |
+| Regras da simulação | [src/domain](src/domain/) | `collisions/contact.js` detecta encontros. Em `planets/`, `evolution.js` coordena clima e civilização e `interstellar.js` trata expedições. |
+| Comandos e tempo | [src/application](src/application/) | `simulation.js` coordena o motor. `commands/` contém criação e lançamento de corpos. `time-playback.js` interpola os quadros de reprodução. |
+| Renderização | [src/rendering](src/rendering/) | Comece por `planets/globe.js` e `galaxy/galaxy-renderer.js`. Os shaders planetários são reunidos em `planets/shaders.js`. |
+| Telas e controles | [src/ui](src/ui/) | `app/app.js` conecta os controles. `laboratory/lab-ui.js` monta o laboratório. `genesis.js` controla a câmera de colisão. |
+| Integração | [src/infrastructure](src/infrastructure/) | `browser/` liga os módulos à página, `workers/` processa mensagens e `persistence/scenario.js` valida e migra cenários. |
+
+O [guia de arquitetura](docs/arquitetura.md) acompanha uma ação da interface até a física e explica como acrescentar módulos, localizar dependências e testar mudanças.
+
+### Dados e materiais
+
 - `initial-state.json`: semente orbital usada na reconstrução; `static/initial-state.js` é gerado a partir dela.
 - `lab_profiles.json` e `comet_catalog.json`: presets usados na reconstrução.
 - `moon_catalog.json`: catálogo e proveniência dos dados lunares usados na semente.
 - `static/assets/earth-geography.png`: geografia local, embutida pelo montador em `planet-assets.js`.
-- `static/assets/surfaces/`: 19 mapas de albedo de 2048 × 1024, gerados pelo shader e embutidos no mesmo HTML; o manifesto registra sua origem procedural.
+- `static/assets/surfaces/`: 19 mapas de albedo de 2048 × 1024, gerados pelo shader e incorporados a `planet-assets.js`; o manifesto registra sua origem procedural.
 
-Ao mudar os materiais de base no shader, execute `bash tools/bake-surfaces.sh` antes de reconstruir. Essa etapa opcional de autoria usa Node, Python 3 e EGL/GLES do sistema, sem pacotes adicionais. As texturas prontas já acompanham o projeto; abrir, reconstruir e testar normalmente não exige ferramentas gráficas. `node tests/surface-maps.cjs` verifica se os mapas correspondem ao shader.
+Ao mudar os materiais de base no shader, execute `bash tools/bake-surfaces.sh` antes de reconstruir. Essa etapa opcional de autoria usa a montagem JavaScript, Python 3 e EGL/GLES do sistema. As texturas prontas já acompanham o projeto; abrir, reconstruir e testar normalmente não exige ferramentas gráficas. `node tests/surface-maps.cjs` verifica se os mapas correspondem ao shader.
+
+### Formatação e verificações adicionais
+
+O Prettier 3 usa `.prettierrc.json` e respeita os arquivos gerados listados em `.prettierignore`. Para conferir os fontes do navegador, o montador, as ferramentas e os testes, execute `npx prettier@3 --check src static tests tools/*.cjs build_offline.cjs`. Troque `--check` por `--write` para aplicar a formatação. Os utilitários Python usam `ruff format --line-length 100 tools/*.py`.
+
+Para validar os shaders em máquinas com renderização por software, execute `ORBITA_GPU_CATALOG_SIZE=32 ORBITA_GPU_SIZE=512 bash tests/gpu-render.sh`. Esses limites reduzem o tamanho dos quadros de teste e mantêm todos os sistemas do catálogo.
 
 ## Dados e referências
 
@@ -200,7 +230,7 @@ A sobrevivência humana depende de oxigênio adequado ou de habitats, mesmo quan
 
 ### Avanço global de tempo
 
-No quadro **Avançar tempo (anos)**, escolha **Sem vídeo · ir ao resultado** ou **Mostrar evolução acelerada**. Na reprodução, informe a duração em **segundos** ou **minutos** (de 1 segundo a 60 minutos). Por exemplo: **100.000 anos em 30 segundos**, ou **100.000 anos em 2 minutos**. O cálculo usa 100 etapas, enquanto a reprodução interpola o movimento, o calendário, o clima e as civilizações a cada quadro da tela. A posição orbital de planetas e luas acompanha o instante simulado de cada quadro, incluindo as revoluções completas entre etapas. Para distinguir as voltas da Terra em um salto de 1.000 anos, experimente uma duração de 5 minutos (cerca de 18 quadros por volta a 60 FPS). A rotação visual é ilustrativa e limitada a aproximadamente uma volta a cada seis segundos para evitar saltos e cintilação ao comprimir milhares de anos; a orientação final coincide com a calculada. A suavização não altera o resultado físico nem o arquivo salvo. A duração é aproximada e pode aumentar se o cálculo ou o navegador estiver lento. **Pular vídeo** conclui o avanço sem esperar o restante da reprodução. É uma animação ao vivo na cena, sem gerar um arquivo de vídeo. As duas opções usam os mesmos passos físicos e chegam ao mesmo resultado; preservam a pausa e a velocidade e permitem desfazer no laboratório. Planetas, luas e anéis permanecem integralmente iluminados e sem sombras.
+No quadro **Avançar tempo (anos)**, escolha **Sem vídeo · ir ao resultado** ou **Mostrar evolução acelerada**. Na reprodução, informe a duração em **segundos** ou **minutos** (de 1 segundo a 60 minutos). Por exemplo: **100.000 anos em 30 segundos**, ou **100.000 anos em 2 minutos**. O cálculo usa 100 etapas, enquanto a reprodução interpola o movimento, o calendário, o clima e as civilizações a cada quadro da tela. A posição orbital de planetas e luas acompanha o instante simulado de cada quadro, incluindo as revoluções completas entre etapas. Para distinguir as voltas da Terra em um salto de 1.000 anos, experimente uma duração de 5 minutos (cerca de 18 quadros por volta a 60 FPS). As luas de impacto giram de acordo com a data exibida em cada quadro. O cálculo da órbita inclui o afastamento gradual provocado pelas marés. Para os demais mundos, o vídeo limita a rotação visual a aproximadamente uma volta a cada seis segundos para evitar cintilação ao comprimir milhares de anos. A orientação final coincide com a calculada. A suavização não altera o resultado físico nem o arquivo salvo. A duração é aproximada e pode aumentar se o cálculo ou o navegador estiver lento. **Pular vídeo** conclui o avanço sem esperar o restante da reprodução. É uma animação ao vivo na cena, sem gerar um arquivo de vídeo. As duas opções usam os mesmos passos físicos e chegam ao mesmo resultado; preservam a pausa e a velocidade e permitem desfazer no laboratório. Planetas, luas e anéis permanecem integralmente iluminados e sem sombras.
 [Prévia no computador](previews/avanco-tempo.png) · [Prévia no celular](previews/avanco-tempo-mobile.png).
 
 A animação normal continua usando N-corpos com passos adaptativos. O botão de anos usa propagação kepleriana das órbitas instantâneas ao redor do corpo dominante, incluindo satélites, trajetórias elípticas e de escape; sem gravidade disponível, o movimento é inercial. O centro de massa segue seu movimento. Esses saltos usam uma aproximação de dois corpos e não calculam perturbações mútuas ou encontros futuros em detalhe durante os séculos saltados. Não são uma previsão N-corpos de milhares de anos. Meteoros locais que já estão em aproximação são processados pelo integrador de colisões antes do salto. A referência de energia é atualizada ao entrar no estado orbital aproximado.
@@ -458,7 +488,7 @@ No contato, o motor ejeta até 35% da massa combinada. O histórico mostra as po
 
 A faixa de retorno percorre um arco balístico e devolve sua massa ao remanescente quando reencontra a superfície. A faixa de escape segue uma trajetória aberta em relação ao remanescente. Cada faixa é representada por seu centro de massa. O material com energia negativa e momento angular suficiente se distribui em 24 pacotes que perdem movimento radial e formam um disco. A simulação contabiliza o recuo do remanescente e guarda a massa e o momento linear de lançamento de cada faixa. As trajetórias são aproximações locais que usam a gravidade do remanescente no instante da ejeção.
 
-Após um impacto, o laboratório acompanha seis fases: espiral de ejeção, disco quente de vapor e rocha, achatamento com chuva de magma, acreção, nascimento da lua e resfriamento com afastamento. O disco transfere momento angular para a faixa externa. O material interno retorna ao planeta. Além do limite de Roche fluido, os pacotes se fundem em conjunções quando suas órbitas se tocam e a velocidade relativa fica abaixo da velocidade de escape do par. Na vista normal, cada fusão mostra os grãos se reunindo em torno dos dois aglomerados e um brilho breve na junção. O sobrevivente conserva seu desenho mineral e cresce pelo volume incorporado. Ao avançar 30 dias, os encontros registrados no intervalo aparecem em ordem. [Dois encontros do mesmo aglomerado no standalone](previews/acrecao-lua-terra.webp). A lua resultante nasce a cerca de 20 mil km do centro de um planeta do tamanho da Terra, a 2.200 K. O disco desaparece quando sua massa foi absorvida. O tempo simulado controla a cor da crosta e a expansão gradual da órbita. Use **Acompanhar evolução · +30 dias** para avançar o encontro e o laboratório para acompanhar o resfriamento por anos.
+Após um impacto, o laboratório acompanha seis fases: espiral de ejeção, disco quente de vapor e rocha, achatamento com chuva de magma, acreção, nascimento da lua e resfriamento com afastamento. O disco transfere momento angular para a faixa externa. O material interno retorna ao planeta. Além do limite de Roche fluido, os pacotes se fundem em conjunções quando suas órbitas se tocam e a velocidade relativa fica abaixo da velocidade de escape do par. Na vista normal, cada fusão mostra os grãos se reunindo em torno dos dois aglomerados e um brilho breve na junção. O sobrevivente conserva seu desenho mineral e cresce pelo volume incorporado. Com **Tempo adaptativo** ligado, o comando **Acompanhar evolução · +30 dias** permite rever os encontros do intervalo em ordem. [Dois encontros do mesmo aglomerado no standalone](previews/acrecao-lua-terra.webp). A lua resultante nasce a cerca de 20 mil km do centro de um planeta do tamanho da Terra, a 2.200 K. O disco desaparece quando sua massa foi absorvida. O tempo simulado controla a cor da crosta e a expansão gradual da órbita. Use **Acompanhar evolução · +30 dias** para avançar o encontro e o laboratório para acompanhar o resfriamento por anos.
 
 **Como o ângulo muda o resultado.** No modelo, um encontro frontal lança uma fração maior da velocidade na direção radial. Material abaixo da velocidade de escape pode subir e cair de volta sem formar disco. Num encontro oblíquo, uma parcela maior pode conservar velocidade tangencial suficiente para circularizar acima da superfície. A relação entre ângulo e velocidade tangencial é uma aproximação do jogo. Simulações de impactos gigantes mostram que o momento angular e as condições iniciais influenciam a massa disponível em órbita. [Canup, 2014](https://pubmed.ncbi.nlm.nih.gov/25114302/).
 
@@ -506,9 +536,12 @@ A transição de colisões grandes combina a compressão e recomposição do glo
 
 **Para ver a sequência completa**, abra a Terra no cenário inicial e escolha **Explorar de perto → Experimentos → Gênese · colisões de mundos**. Selecione **Lua**, velocidade inicial de **12 km/s**, ângulo de **25°** e **Lançar em modo cinema**. A atração gravitacional muda a velocidade até o contato. [Veja as capturas do jogo, da aproximação à lua recém-formada](previews/genese.html).
 
-1. Acompanhe a deformação, a frente de choque e a pluma. A tela mostra quanto material retorna, entra em órbita ou escapa.
-2. Cerca de 14 segundos após o contato, escolha **Assistir à formação das luas**. Esse comando avança **todo o cenário**, inclusive calendário, órbitas, clima e civilizações. A apresentação desacelera o movimento orbital para mostrar a chuva de magma, a condensação e cada encontro gravado pelo motor.
-3. A câmera termina na órbita calculada e o relógio pausa. Use **Retomar** para voltar ao laboratório com o tempo em movimento. **Esc** sai da sequência a qualquer momento. **Desfazer** no laboratório restaura o cenário anterior ao lançamento.
+1. Observe onde os dois mundos se tocam. A junção se ilumina e lança jatos laterais. Na Lua, as fissuras se abrem a partir da zona comprimida. Na Terra, a onda atravessa a superfície, o oceano e as nuvens. A tela mostra quanto material retorna, entra em órbita ou escapa.
+2. Após três segundos, escolha **Rever impacto** para ver o contato em close a **0,25×**. Arraste a barra para parar em qualquer ponto dos três primeiros segundos da apresentação. Arraste a cena para girar a câmera. **Voltar à cena** ou **Esc** recupera a câmera e a pausa anteriores. O relógio do sistema fica parado durante a repetição, sem aplicar o impacto outra vez.
+3. Cerca de 14 segundos após o contato, escolha **Assistir à formação das luas**. Esse comando avança **todo o cenário**, inclusive calendário, órbitas, clima e civilizações. A apresentação desacelera o movimento orbital para mostrar a chuva de magma, a condensação e cada encontro gravado pelo motor.
+4. A câmera termina na órbita calculada e o relógio pausa. Use **Retomar** para voltar ao laboratório com o tempo em movimento. **Esc** sai da cena ao vivo. **Desfazer** no laboratório restaura o cenário anterior ao lançamento.
+
+[Veja o primeiro segundo do impacto em câmera lenta](previews/genese-impacto.mp4) ou [consulte os controles de repetição](previews/genese-repeticao.png). O close fica disponível no modo cinema quando um mundo incorpora o outro, até começar a formação das luas. Encontros rasantes que preservam os dois corpos e a preferência por movimento reduzido mantêm a vista aberta. A repetição fica disponível apenas na sessão de cinema. Os jatos e as fissuras ilustram a compressão calculada para a cena. Planetas, luas e anéis permanecem inteiramente iluminados, sem sombras.
 
 Arraste para girar a câmera e use a roda para mudar a distância. O botão de câmera alterna entre o controle livre e o automático. É possível pausar durante a fusão dos aglomerados. Com movimento reduzido, a câmera permanece aberta e a simulação dispensa os closes animados.
 
@@ -526,7 +559,9 @@ O aquecimento de maré é um efeito visual ilustrativo. Pausar congela sua progr
 
 Em **Explorar de perto → Experimentos → Gênese · colisões de mundos**, escolha o corpo e use **Lançar na vista normal**. O projétil, o impacto, os detritos e as luas aparecem na vista normal, com o laboratório e os controles usuais disponíveis. Use **Acompanhar evolução · +30 dias** para avançar a formação de luas sem abrir outra tela. O passo avança todo o sistema, inclusive calendário, clima e civilizações.
 
-No avanço de 30 dias, a vista normal usa as últimas posições dos fragmentos para mostrar a passagem da pluma ao disco. A poeira se dilui quando a corrente se alarga. Os núcleos capturam os grãos em espirais de tamanhos diferentes. Os encontros registrados pelo motor aparecem em sequência. As rochas se comprimem no contato, a junção aquece e parte do material sai em leques. O calendário mostra o resultado do avanço enquanto essa animação é reproduzida. A animação não altera a massa nem as órbitas salvas. Com movimento reduzido, a vista passa diretamente ao resultado.
+**Relógio das luas.** Na vista normal, a posição dos aglomerados, a órbita da lua e a rotação da superfície acompanham o tempo simulado. Com **Tempo adaptativo** desligado, cada avanço de 30 dias mostra o resultado imediatamente. A lua pode ter períodos diferentes para girar sobre o eixo e dar uma volta no planeta. Em velocidades altas, várias voltas podem acontecer entre dois quadros.
+
+Com **Tempo adaptativo** ligado, **Acompanhar evolução · +30 dias** pode reproduzir os encontros do intervalo em câmera lenta. A poeira se dilui quando a corrente se alarga. As rochas se comprimem no contato, a junção aquece e parte do material sai em leques. O calendário já mostra o resultado do avanço. Para voltar à posição atual, desmarque **Tempo adaptativo** ou ajuste a velocidade. O avanço comum do laboratório e a preferência por movimento reduzido mostram diretamente o resultado. A animação preserva a massa e as órbitas salvas.
 
 [Prévia do disco e da primeira fusão](previews/disco-fusao-lunar.mp4) · Lua contra a Terra a 12 km/s e 25°. A captura em Canvas 2D isola os detritos e amplia o primeiro encontro. No jogo, o controle da câmera continua com o jogador. Para verificar a continuidade do avanço, o instante do contato e a conservação de volume durante a fusão, execute `node tests/debris-visuals.cjs`.
 
@@ -558,13 +593,13 @@ A câmera acompanha cada par até a fusão, mesmo quando um salto de tempo reún
 
 [Prévia do redemoinho e da fusão em dois closes](previews/redemoinho-fusao.mp4) · Marte contra a Terra a 12 km/s e 25°. A captura isola os detritos em Canvas 2D. Nesse exemplo os aglomerados retornam ao planeta. Para acompanhar a formação de uma lua até o fim, lance a Lua contra a Terra com a mesma velocidade e o mesmo ângulo.
 
-As prévias de [contato](previews/genese-contato.png), [ruptura](previews/genese-ruptura.png), [expansão](previews/genese-expansao.png) e [fusão](previews/genese-fusao.png) são capturas do renderizador real. A verificação de GPU separa a deformação transitória do vapor, mede o volume fora da superfície, compara estrela invertida/ausente e verifica sua dissipação completa.
+As prévias de [contato](previews/genese-contato.png), [ruptura](previews/genese-ruptura.png), [expansão](previews/genese-expansao.png) e [fusão](previews/genese-fusao.png) são capturas do renderizador real. A verificação de GPU compara o primeiro quadro com e sem a emissão na junção, testa a ocultação do jato atrás dos mundos e verifica a pausa, a recuperação da forma e a dissipação do vapor. Para testar o close e o retorno à cena no Chrome, execute `node tools/preview-genesis.cjs previews Lua --replay` com depuração local na porta 9223.
 
 #### Colisões e nascimento de luas · acabamento visual
 
 O planeta remanescente recupera sua **forma esférica** após uma breve deformação. A bacia de impacto tem estratos minerais, placas de basalto e canais de magma sobre a superfície contínua. O resfriamento deixa uma cicatriz mineral detalhada, sem recorte permanente. A ejeção usa um leque de vapor com filamentos e densidade irregular. Materiais, planetas, luas e anéis continuam inteiramente iluminados, **sem sombras**, independentemente da estrela.
 
-O disco combina faixas de poeira translúcida, grãos finos e rochas maiores esparsas. Espirais de material alimentam os núcleos; cada fusão solta uma nuvem irregular. A câmera aproxima os aglomerados para mostrar a acreção. O plano final mostra o satélite do catálogo com a temperatura do laboratório e a posição da órbita salva. Na evolução acelerada, a rotação visual acompanha o ritmo de apresentação das órbitas; os períodos físicos são preservados. Colisões sucessivas conservam a identidade das luas de cada impacto, inclusive ao salvar e reabrir.
+O disco combina faixas de poeira translúcida, grãos finos e rochas maiores esparsas. Espirais de material alimentam os núcleos; cada fusão solta uma nuvem irregular. A câmera aproxima os aglomerados para mostrar a acreção. O plano final mostra o satélite do catálogo com a temperatura do laboratório e a posição da órbita salva. Durante o modo cinema, o movimento dos aglomerados acompanha a apresentação. Ao voltar ao laboratório, a lua acompanha o relógio do cenário. Colisões sucessivas conservam a identidade das luas de cada impacto, inclusive ao salvar e reabrir.
 
 As texturas de poeira são pequenas e reutilizadas; a quantidade de amostras se adapta à qualidade gráfica. Pausar congela a sequência, e movimento reduzido omite os rastros e pulsos transitórios. A formação continua sendo uma aproximação prescrita de jogo, com conservação de massa, não uma simulação hidrodinâmica.
 

@@ -1,707 +1,1668 @@
-/* Object-based galactic scene. Coordinates are parsecs; perspective matches the solar view. */
-(() => {
- const TAU=Math.PI*2,SOLAR_TURN_DAYS=900,PC_LY=3.26156;
- // ICRS -> Galactic rotation from the Hipparcos definition (Perryman & ESA 1997).
- const EQUATORIAL_TO_GALACTIC=[[-.0548755604162154,-.873437090234885,-.483835015548713],[.494109427875584,-.444829629960011,.746982244497219],[-.867666149019005,-.198076373431202,.455983776175067]];
- const CENTRAL_BLACK_HOLE=Object.freeze({id:'sagittarius-a-star',name:'Sagittarius A*',color:'#ffb653',kind:'black_hole',catalog:false,position:Object.freeze([0,0,0]),mass_solar:4e6,schwarzschild_radius_km:2*6.67430e-11*4e6*1.98847e30/(299792458**2)/1000,source_url:'https://eventhorizontelescope.org/publications/first-sagittarius-event-horizon-telescope-results-i-shadow-supermassive-black-hole',aliases:['Sagitário A*','Sgr A*','buraco negro','centro galáctico','horizonte de eventos']});
- const colors={O:'#a6c8ff',B:'#bfd8ff',A:'#e5edff',F:'#fff0ce',G:'#ffdf9d',K:'#ffc18b',M:'#f49c82'};
- const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
- function randomSeed(seed){let n=seed>>>0;return ()=>{n=(Math.imul(n,1664525)+1013904223)>>>0;return n/4294967296;};}
- const rotationRate=r=>Math.sqrt(.55*.55+.075*.075)/Math.sqrt(r*r+.075*.075);
- const rotate=(p,a)=>[p[0]*Math.cos(a)-p[1]*Math.sin(a),p[0]*Math.sin(a)+p[1]*Math.cos(a),p[2]];
- function toGalactic(p){return EQUATORIAL_TO_GALACTIC.map(row=>row.reduce((sum,n,k)=>sum+n*p[k],0));}
- // Use the recorded class first. For an unclassified host, interpolate
- // only its display color from the relative temperature; keep its label.
- function stellarColor(spectral,luminosity,radius,fallback){
-  if(colors[spectral])return colors[spectral];
-  if(!(luminosity>0&&radius>0))return fallback;
-  const t=(luminosity/(radius*radius))**.25;
-  const stops=[[.45,'#f47a59'],[.65,colors.M],[.83,colors.K],[1,colors.G],
-   [1.15,colors.F],[1.38,colors.A],[1.8,colors.B],[3,colors.O]];
-  for(let i=1;i<stops.length;i++){
-   const [end,b]=stops[i],[start,a]=stops[i-1];
-   if(t>end)continue;
-   const f=clamp((t-start)/(end-start),0,1);
-   return '#'+[1,3,5].map(k=>Math.round(parseInt(a.slice(k,k+2),16)*(1-f)+
-    parseInt(b.slice(k,k+2),16)*f).toString(16).padStart(2,'0')).join('');
-  }
-  return colors.O;
- }
- function makeCatalog(source){
-  const sun=source?.sun_galactocentric_pc||[-8200,0,17];
-  const hosts=new Map((source?.planetary_systems||[]).map(s=>[s.star_id,s]));
-  return [{id:'sun',name:'Sol',kind:'star',catalog:true,explorable:true,spectral_class:'G',color:colors.G,magnitude:-26.74,distance_pc:0,position:[...sun]},...(source?.stars||[]).map(s=>{
-   const host=hosts.get(s.id);
-   const color=stellarColor(s.spectral_class,host?.luminosity_solar,host?.stellar_radius_solar,colors.A);
-   return {...s,catalog_distance_pc:s.distance_pc,distance_pc:Math.hypot(...s.equatorial_pc),kind:'star',catalog:true,color,position:toGalactic(s.equatorial_pc).map((v,k)=>v+sun[k])};
-  })];
- }
- // Prescribed density-wave kinematics, not self-consistent N-body gravity.
- // A logarithmic potential supplies finite circular and epicyclic frequencies.
- const SPIRAL_MODEL=Object.freeze({arms:4,pitch_degrees:15,pattern_rate:.70,core_pc:1125,solar_radius_pc:8200,strength:.82,vertical_flattening:.85});
- const smooth=(a,b,x)=>{const u=clamp((x-a)/(b-a),0,1);return u*u*(3-2*u);};
- const wrap=angle=>((angle%TAU)+TAU)%TAU;
- function orbitFrequencies(radius){
-  const {core_pc:core,solar_radius_pc:sun,vertical_flattening:q}=SPIRAL_MODEL,r2=radius*radius,c2=core*core;
-  const omega=Math.sqrt(sun*sun+c2)/Math.sqrt(r2+c2);
-  return {omega,kappa:omega*Math.sqrt(2*(r2+2*c2)/(r2+c2)),nu:omega/q};
- }
- function spiralPhase(radius){return -Math.log(Math.max(100,radius)/2200)/Math.tan(SPIRAL_MODEL.pitch_degrees*Math.PI/180);}
- function armStrength(radius){return SPIRAL_MODEL.strength*smooth(1400,3000,radius)*(1-.35*smooth(10000,15000,radius));}
- const orbitConstants=new WeakMap();
- function modelPosition(star,days){
-  const orbit=star.orbit;if(!orbit)return rotate(star.position,wrap(TAU*days/SOLAR_TURN_DAYS*rotationRate(Math.hypot(...star.position.slice(0,2))/15000)));
-  let constants=orbitConstants.get(orbit);
-  if(!constants||constants.radius!==orbit.radius){constants={...orbitFrequencies(orbit.radius),radius:orbit.radius,strength:armStrength(orbit.radius),spiral:spiralPhase(orbit.radius)};orbitConstants.set(orbit,constants);}
-  const time=TAU*days/SOLAR_TURN_DAYS,{omega,kappa,nu}=constants,pattern=SPIRAL_MODEL.pattern_rate;
-  const radial=orbit.radial_eccentricity*Math.cos(wrap(orbit.radial_phase+kappa*time));
-  const radius=orbit.radius*(1+radial);
-  let angle;
-  if(orbit.population==='bulge')angle=wrap(orbit.phase+omega*time);
-  else{
-   const phase=wrap(orbit.phase+(omega-pattern)*time),strength=constants.strength;
-   // d(theta)/d(phase)=1-A*cos(m*phase)>0: stars crowd into arms and flow out
-   // continuously. The phase map preserves particle IDs and never resets orbits.
-   angle=wrap(pattern*time+constants.spiral+phase-strength/SPIRAL_MODEL.arms*Math.sin(SPIRAL_MODEL.arms*phase));
-  }
-  angle-=2*omega/kappa*orbit.radial_eccentricity*Math.sin(wrap(orbit.radial_phase+kappa*time));
-  return [radius*Math.cos(angle),radius*Math.sin(angle),orbit.vertical_amplitude*Math.cos(wrap(orbit.vertical_phase+nu*time))];
- }
- function generateStars(count=6500){
-  const random=randomSeed(735182),normal=()=>random()+random()+random()+random()+random()+random()-3,result=[];
-  for(let i=0;i<count;i++){
-   const bulge=i%7===0,r=bulge?Math.max(40,Math.abs(normal())*1600):700+Math.sqrt(-Math.log(1-random()*.98))*6100;
-   const orbit={population:bulge?'bulge':'disk',radius:r,phase:random()*TAU,radial_phase:random()*TAU,radial_eccentricity:bulge?.04:.005+random()*.020,vertical_amplitude:Math.abs(normal())*(bulge?700:110),vertical_phase:random()*TAU};
-   const spectral=bulge?'K':['B','A','F','G','K','M'][Math.floor(random()*6)];
-   const star={id:'galactic-model-'+i,name:'Estrela ilustrativa '+(i+1),kind:'star',catalog:false,orbit,color:colors[spectral],spectral_class:spectral,brightness:.35+random()*.65};
-   star.position=modelPosition(star,0);result.push(star);
-  }return result;
- }
- // Cast a ray in the density-wave frame. Distances in this pass are in kpc.
- // The same camera basis projects the 3D stars and the luminous disk.
- // Only rasterize the far wall of a loose enclosing ellipsoid. This bounds
- // the expensive gas shader even when seen edge-on or from inside the disk.
- function diskShell(){
-  const vertices=[],step=TAU/24;
-  const point=(i,j)=>{
-   const a=i*step,b=j*step,r=Math.cos(b);
-   return [r*Math.cos(a),r*Math.sin(a),Math.sin(b)];
+// Gerado por build_offline.cjs a partir de src/infrastructure/browser/galaxy-renderer.js
+(function () {
+  'use strict';
+
+  const TAU = Math.PI * 2;
+  const SOLAR_TURN_DAYS = 900;
+  const PC_LY = 3.26156;
+  // ICRS -> Galactic rotation from the Hipparcos definition (Perryman & ESA 1997).
+  const EQUATORIAL_TO_GALACTIC = [
+    [-0.0548755604162154, -0.873437090234885, -0.483835015548713],
+    [0.494109427875584, -0.444829629960011, 0.746982244497219],
+    [-0.867666149019005, -0.198076373431202, 0.455983776175067],
+  ];
+  const CENTRAL_BLACK_HOLE = Object.freeze({
+    id: 'sagittarius-a-star',
+    name: 'Sagittarius A*',
+    color: '#ffb653',
+    kind: 'black_hole',
+    catalog: false,
+    position: Object.freeze([0, 0, 0]),
+    mass_solar: 4e6,
+    schwarzschild_radius_km: (2 * 6.6743e-11 * 4e6 * 1.98847e30) / 299792458 ** 2 / 1000,
+    source_url:
+      'https://eventhorizontelescope.org/publications/first-sagittarius-event-horizon-telescope-results-i-shadow-supermassive-black-hole',
+    aliases: ['Sagitário A*', 'Sgr A*', 'buraco negro', 'centro galáctico', 'horizonte de eventos'],
+  });
+  const colors = {
+    O: '#a6c8ff',
+    B: '#bfd8ff',
+    A: '#e5edff',
+    F: '#fff0ce',
+    G: '#ffdf9d',
+    K: '#ffc18b',
+    M: '#f49c82',
   };
-  for(let i=0;i<24;i++)for(let j=-6;j<6;j++){
-   const a=point(i,j),b=point(i+1,j),c=point(i,j+1),d=point(i+1,j+1);
-   vertices.push(...a,...b,...c,...c,...b,...d);
-  }
-  return new Float32Array(vertices);
- }
- const diskAxes='vec3(17.,17.,5.6)';
- const diskVertex=`
-  attribute vec3 aShell;
-  uniform vec4 uBasis, uScreen;
-  uniform vec3 uEye;
-  varying vec3 vRay;
-  void main(){
-   vRay=aShell*${diskAxes}*1.03-uEye;
-   float y=dot(vRay.xy,uBasis.yx);
-   float depth=-uBasis.z*y-uBasis.w*vRay.z;
-   vec2 view=vec2(dot(vRay.xy,vec2(uBasis.x,-uBasis.y)),uBasis.z*vRay.z-uBasis.w*y);
-   gl_Position=vec4(uScreen.xy*depth+view*uScreen.zw,0.,depth);
-  }`;
- const diskFragment=`
-  precision highp float;
-  varying vec3 vRay;
-  uniform sampler2D uNoise;
-  uniform vec3 uEye;
-  uniform vec2 uSpiral;
-  uniform float uOpacity;
-
-  // For an ellipsoidal Gaussian the peak on a ray is its closest point
-  // in scaled space. This also works exactly in the plane of the galaxy.
-  vec3 peak(vec3 axes){
-   vec3 d=vRay/axes;
-   return uEye+vRay*max(0.,-dot(uEye/axes,d)/dot(d,d));
-  }
-  float density(vec3 p){return exp(-dot(p,p));}
-  vec3 noise(vec2 p){return texture2D(uNoise,p).rgb-.5;}
-  // Smooth the largest cells before warping the finer bands of gas.
-  vec3 smoothNoise(vec2 p){
-   vec2 q=p*256.-.5;
-   return noise((floor(q)+smoothstep(0.,1.,fract(q))+.5)/256.);
-  }
-  vec3 clouds(vec2 p){
-   mat2 spin=mat2(1.74,1.23,-1.23,1.74);
-   vec3 broad=smoothNoise(p);
-   p=spin*(p+broad.xy*.0025);
-   vec3 eddy=smoothNoise(p);
-   p=spin*(p+eddy.yz*.0021);
-   vec3 wisps=noise(p);
-   p=spin*(p+wisps.xz*.0019);
-   return broad*.33+eddy*.31+wisps*.26+noise(p)*.23+noise(spin*p)*.17;
-  }
-  void main(){
-   vec3 envelope=peak(${diskAxes})/${diskAxes};
-   float extent=dot(envelope,envelope);
-   float edge=1.-smoothstep(.035,.17,abs(uEye.z)/max(length(uEye),.001));
-   vec3 disk=peak(vec3(10.,10.,.52));
-   float r=max(.1,length(disk.xy));
-   float fade=1.-smoothstep(9.8,15.4,r);
-   float height=disk.z/.52;
-   float plane=fade*exp(-height*height);
-   float halo=density(peak(vec3(9.8,9.8,1.1))/vec3(9.8,9.8,1.1));
-   // Shear turbulent gas along the flow. Give it vertical structure
-   // for grazing lines of sight, without a seam at the polar meridian.
-   float turn=log(r/8.2)*1.97;
-   vec2 stream=mat2(cos(turn),sin(turn),-sin(turn),cos(turn))*disk.xy;
-   vec3 drift=smoothNoise(disk.xy/840.);
-   vec3 spurs=smoothNoise(stream/530.);
-   vec3 grain=noise(disk.xy/15.)+noise(disk.xy/6.7)*.65;
-   vec3 gas=clouds((stream+drift.xy*.62+grain.xy*.058)/280.);
-   vec2 patch=disk.xy+.24*gas.xy;
-   vec3 knots=noise(patch/52.)*.72+noise(patch/21.)*.51;
-   // At grazing angles many arms overlap. Sample a nearer cross-section
-   // of the disk for the vertical structure, avoiding foreshortened streaks.
-   float lane=0.;
-   if(edge>0.){
-    float distance=length(uEye.xy);
-    vec2 radial=uEye.xy/max(distance,.001);
-    vec2 tangent=vec2(-radial.y,radial.x);
-    float depth=max(distance-6.5,distance*.55);
-    vec3 ray=normalize(vRay);
-    vec3 front=uEye+ray*(depth/max(.25,-dot(ray.xy,radial)));
-    float arc=atan(uEye.y,uEye.x)/6.2831853;
-    vec2 section=vec2(arc+dot(tangent,front.xy)/59.,front.z/22.);
-    vec3 filaments=noise(section)*.52+noise(section*2.)*.37+noise(section*5.)*.26;
-    gas=mix(gas,filaments,edge);
-    grain=mix(grain,noise(section*8.),edge);
-    knots=mix(knots,noise(section*3.),edge);
-    drift*=1.-edge;
-    lane=front.z*4.7+filaments.z*.78;
-   }
-   float phase=atan(disk.y,disk.x+.00001)+log(r/2.2)*uSpiral.y;
-   float wave=phase*uSpiral.x+drift.x*1.65+gas.x*3.16+knots.z*.64;
-   float arms=mix(pow(.5+.5*cos(wave),2.),.26,edge);
-   float ridge=pow(.5+.5*cos(wave-.40+gas.z*3.5+spurs.y*3.4),7.);
-   float lanes=pow(.5+.5*cos(wave+.86+gas.y*3.1+spurs.z*1.35),6.);
-   float structure=max(.08,1.+3.4*gas.y+1.6*gas.z+knots.r*1.5+grain.g*1.2+drift.b*1.35);
-   float stars=smoothstep(.13,.54,grain.b+knots.r*.39+gas.y*.38);
-   float population=smoothstep(1.5,3.8,r)*plane;
-
-   // The central bar and bulge are thicker than the young spiral arms.
-   vec3 bar=peak(vec3(4.9,1.42,1.18))/vec3(4.9,1.42,1.18);
-   float core=length(peak(vec3(1.,1.,.79))/vec3(1.,1.,.79));
-   vec3 light=vec3(1.,.59,.29)*(.87*density(bar)+.78*exp(-core*.46));
-   light+=vec3(1.,.92,.78)*1.69*exp(-core*.97);
-   light+=vec3(.64,.63,1.)*halo*(.15+.25*edge);
-   light*=1.+plane*(gas.x*.7+stars*.68+grain.y*.4+knots.x*.23);
-   vec3 young=mix(vec3(.26,.47,1.),vec3(.68,.91,1.),smoothstep(-.05,.38,gas.y));
-   float emission=mix((.41*arms+.33*ridge)*(.95+spurs.x*.97)+.065,.58,edge);
-   light+=young*emission*structure*population;
-   light+=vec3(.68,.85,1.)*stars*(.17+.76*arms)*population;
-   light+=vec3(1.,.10,.32)*smoothstep(.18,.41,gas.z+knots.g*.46)*arms*population*1.7;
-
-   // A thin, irregular lane of foreground dust crosses the bulge in profile.
-   float dust=mix(lanes*population,exp(-lane*lane)*fade,edge);
-   dust*=smoothstep(-.41,.21,gas.z+knots.y*.4+grain.g*.2)+edge*.46;
-   light*=exp(-vec3(1.48,2.13,2.62)*dust);
-   light+=vec3(.09,.041,.036)*dust;
-   light=(1.-exp(-light))*uOpacity*(1.-smoothstep(.57,1.,extent));
-   gl_FragColor=vec4(light,max(light.r,max(light.g,light.b)));
-  }`;
- // A single transparent point-cloud pass replaces thousands of Canvas paths.
- // Positions and hit testing use the same projection as the GPU.
- class GalacticStarLayer{
-  constructor(){
-   this.available=false;this.data=new Float32Array(6500*7);
-   if(typeof WebGLRenderingContext==='undefined'||!window.document)return;
-   this.canvas=window.document.createElement('canvas');
-   this.canvas.addEventListener('webglcontextlost',event=>{event.preventDefault();this.available=false;});
-   this.canvas.addEventListener('webglcontextrestored',()=>this.initialize());
-   this.initialize();
-  }
-  initialize(){
-   this.available=false;this.error=null;
-   try{
-    const gl=this.canvas.getContext('webgl',{alpha:true,premultipliedAlpha:true,antialias:false,depth:false,stencil:false,preserveDrawingBuffer:false});if(!gl)return;
-    this.gl=gl;
-    const compile=(type,source)=>{const shader=gl.createShader(type);gl.shaderSource(shader,source);gl.compileShader(shader);if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS)){const log=gl.getShaderInfoLog(shader);gl.deleteShader(shader);throw new Error(log);}return shader;};
-    const vertex=compile(gl.VERTEX_SHADER,`
-     attribute vec3 aPoint;attribute vec4 aColor;uniform vec2 uSize;uniform float uDpr;
-     varying vec4 vColor;varying float vRadius;
-     void main(){gl_Position=vec4(aPoint.x/uSize.x*2.0-1.0,1.0-aPoint.y/uSize.y*2.0,0.0,1.0);
-      vRadius=aPoint.z*uDpr;gl_PointSize=ceil(vRadius*6.0+2.0);vColor=aColor;}
-    `);
-    const fragment=compile(gl.FRAGMENT_SHADER,`
-     precision mediump float;varying vec4 vColor;varying float vRadius;
-     void main(){float size=ceil(vRadius*6.0+2.0);float distance=length((gl_PointCoord-.5)*size);
-      float d=distance/max(vRadius,.62);
-      float core=exp(-1.8*d*d),halo=.17*exp(-.39*d*d)*smoothstep(.6,1.4,vRadius);
-      float alpha=vColor.a*min(1.,core+halo);
-      gl_FragColor=vec4(mix(vColor.rgb,vec3(1.),.53*core)*alpha,alpha);}
-    `);
-    this.program=gl.createProgram();gl.attachShader(this.program,vertex);gl.attachShader(this.program,fragment);gl.linkProgram(this.program);
-    gl.deleteShader(vertex);gl.deleteShader(fragment);
-    if(!gl.getProgramParameter(this.program,gl.LINK_STATUS))throw new Error('Galactic program');
-    this.buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,this.buffer);gl.bufferData(gl.ARRAY_BUFFER,this.data.byteLength,gl.DYNAMIC_DRAW);
-    this.point=gl.getAttribLocation(this.program,'aPoint');this.color=gl.getAttribLocation(this.program,'aColor');
-    this.size=gl.getUniformLocation(this.program,'uSize');this.dpr=gl.getUniformLocation(this.program,'uDpr');
-    this.initializeDisk(compile);
-    this.available=true;
-   }catch(error){this.error=error.message;this.available=false;}
-  }
-  initializeDisk(compile){
-   const gl=this.gl,program=gl.createProgram();
-   for(const [type,source] of [[gl.VERTEX_SHADER,diskVertex],[gl.FRAGMENT_SHADER,diskFragment]]){
-    const shader=compile(type,source);gl.attachShader(program,shader);gl.deleteShader(shader);
-   }
-   gl.linkProgram(program);
-   if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(program));
-   const shell=gl.createBuffer(),vertices=diskShell();
-   gl.bindBuffer(gl.ARRAY_BUFFER,shell);
-   gl.bufferData(gl.ARRAY_BUFFER,vertices,gl.STATIC_DRAW);
-   const noise=new Uint8Array(256*256*3),random=randomSeed(2841);
-   for(let i=0;i<noise.length;i++)noise[i]=random()*256;
-   const texture=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,texture);
-   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,256,256,0,gl.RGB,gl.UNSIGNED_BYTE,noise);
-   gl.generateMipmap(gl.TEXTURE_2D);
-   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
-   const uniforms=Object.fromEntries(['uBasis','uScreen','uEye','uSpiral','uOpacity'].map(k=>[k,gl.getUniformLocation(program,k)]));
-   this.disk={program,shell,count:vertices.length/3,attribute:gl.getAttribLocation(program,'aShell'),...uniforms};
-  }
-  drawDisk(width,height,c,days,alpha,selected){
-   const gl=this.gl,d=this.disk,yaw=c.yaw+c.frameRotation;
-   const pattern=wrap(TAU*days/SOLAR_TURN_DAYS*SPIRAL_MODEL.pattern_rate);
-   const angle=yaw+pattern,cp=Math.cos(c.pitch),sp=Math.sin(c.pitch);
-   const [x,y,z]=rotate(c.center,-pattern),radius=c.distance*cp;
-   const opacity=alpha*smooth(1500,6500,c.distance);
-   if(!opacity)return;
-   const focal=Math.min(width,height)*1.16;
-   gl.useProgram(d.program);gl.bindBuffer(gl.ARRAY_BUFFER,d.shell);
-   gl.enableVertexAttribArray(d.attribute);gl.vertexAttribPointer(d.attribute,3,gl.FLOAT,false,0,0);
-   gl.uniform4f(d.uBasis,Math.cos(angle),Math.sin(angle),cp,sp);
-   gl.uniform3f(d.uEye,(x+radius*Math.sin(angle))/1000,(y+radius*Math.cos(angle))/1000,(z+c.distance*sp)/1000);
-   gl.uniform4f(d.uScreen,width<760?.06:.16,width<760&&selected===CENTRAL_BLACK_HOLE.id?.32:.12,2*focal/width,2*focal/height);
-   gl.uniform2f(d.uSpiral,SPIRAL_MODEL.arms,1/Math.tan(SPIRAL_MODEL.pitch_degrees*Math.PI/180));
-   gl.uniform1f(d.uOpacity,opacity);
-   gl.disable(gl.BLEND);
-   gl.enable(gl.CULL_FACE);
-   gl.drawArrays(gl.TRIANGLES,0,d.count);
-   gl.disable(gl.CULL_FACE);
-   gl.disableVertexAttribArray(d.attribute);
-  }
-  attach(target){
-   if(!this.available||!target?.parentNode)return false;
-   if(!this.direct){
-    this.canvas.className='galaxy-star-layer';this.canvas.setAttribute('aria-hidden','true');
-    target.parentNode.insertBefore(this.canvas,target);this.direct=true;
-   }
-   return true;
-  }
-  draw(g,width,height,visible,selected,alpha,camera,days){
-   if(!this.available||this.gl.isContextLost())return false;
-   const gl=this.gl,dpr=Math.min(window.devicePixelRatio||1,2),w=Math.round(width*dpr),h=Math.round(height*dpr);
-   if(this.canvas.width!==w||this.canvas.height!==h){this.canvas.width=w;this.canvas.height=h;}
-   // Resolve fewer bright points per pixel when the entire disk is
-   // compressed into a narrow band or fits in a small viewport.
-   const tilt=camera?Math.abs(Math.sin(camera.pitch)+camera.center[2]/camera.distance):1;
-   const resolution=camera?Math.min(width,height)*42000/camera.distance:800;
-   const exposure=alpha*(.27+.73*smooth(200,1150,resolution));
-   const diskExposure=exposure*(.07+.93*smooth(0,.46,tilt));
-   const bulgeExposure=exposure*(.10+.39*smooth(.02,.32,tilt));
-   let offset=0;
-   for(const {star,p} of visible){
-    if(star.catalog||star.id===selected)continue;
-    const rgb=parseInt(star.color.slice(1),16),power=star.brightness**4;
-    this.data[offset++]=p.x;this.data[offset++]=p.y;this.data[offset++]=.38+power*.95;
-    this.data[offset++]=(rgb>>16)/255;this.data[offset++]=(rgb>>8&255)/255;this.data[offset++]=(rgb&255)/255;
-    this.data[offset++]=(star.orbit.population==='bulge'?bulgeExposure:diskExposure)*(.38+.62*power);
-   }
-   gl.viewport(0,0,w,h);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
-   if(alpha>0&&camera)this.drawDisk(width,height,camera,days,alpha,selected);
-   gl.useProgram(this.program);gl.bindBuffer(gl.ARRAY_BUFFER,this.buffer);
-   gl.bufferSubData(gl.ARRAY_BUFFER,0,this.data.subarray(0,offset));
-   gl.enableVertexAttribArray(this.point);gl.vertexAttribPointer(this.point,3,gl.FLOAT,false,28,0);
-   gl.enableVertexAttribArray(this.color);gl.vertexAttribPointer(this.color,4,gl.FLOAT,false,28,12);
-   gl.uniform2f(this.size,width,height);gl.uniform1f(this.dpr,dpr);
-   gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_COLOR);
-   gl.drawArrays(gl.POINTS,0,offset/7);
-   if(!this.direct){g.globalAlpha=1;g.drawImage(this.canvas,0,0,width,height);}
-   return true;
-  }
- }
- class GalaxyRenderer{
-  constructor(){
-   this.catalog=makeCatalog(window.ORBITA_STAR_CATALOG);this.structural=generateStars();this.blackHole=CENTRAL_BLACK_HOLE;this.horizonGuide=true;this.reducedMotion=window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches||false;this.objects=[...this.catalog,...this.structural,this.blackHole];this.byId=new Map(this.objects.map(s=>[s.id,s]));
-   this.camera={yaw:.35,pitch:.66,distance:42000,targetDistance:42000,center:[0,0,0],target:[0,0,0],anchor:null,frameRotation:0,frameActive:false,anchorAngle:0,panOffset:[0,0,0]};this.selected=null;this.lastNow=null;this.builds=0;this.key='';this.lastDays=0;
-  }
-  get(id){return this.byId.get(id)||null;}
-  position(star,days=0){return star.kind==='black_hole'?[...star.position]:star.catalog?rotate(star.position,wrap(TAU*days/SOLAR_TURN_DAYS)):modelPosition(star,days);}
-  project(point,width,height){
-   const c=this.camera,yaw=c.yaw+c.frameRotation,x=point[0]-c.center[0],y=point[1]-c.center[1],z=point[2]-c.center[2],rx=Math.cos(yaw)*x-Math.sin(yaw)*y,ry=Math.sin(yaw)*x+Math.cos(yaw)*y;
-   const up=Math.cos(c.pitch)*z-Math.sin(c.pitch)*ry,depth=c.distance-(Math.cos(c.pitch)*ry+Math.sin(c.pitch)*z);if(depth<=Math.max(.0001,c.distance*.005))return null;
-   const scale=Math.min(width,height)*1.16/depth;return {x:width*(width<760?.53:.58)+rx*scale,y:height*(width<760&&this.selected===this.blackHole.id ? .34 : .44)-up*scale,depth,scale};
-  }
-  overview(immediate=false){Object.assign(this.camera,{target:[0,0,0],targetDistance:42000,anchor:null,frameRotation:0,frameActive:false,anchorAngle:0,panOffset:[0,0,0],yaw:.35,pitch:.66});if(immediate){this.camera.center=[0,0,0];this.camera.distance=42000;}}
-  releaseFocus(){const c=this.camera;c.yaw+=c.frameRotation;c.frameRotation=0;c.frameActive=false;c.anchor=null;c.anchorAngle=0;c.panOffset=[0,0,0];}
-  focus(id,distance){
-   const star=this.get(id);if(!star)return false;this.releaseFocus();const c=this.camera,point=this.position(star,this.lastDays);
-   this.selected=id;c.frameActive=c.distance<900;c.anchor=id;c.anchorAngle=Math.atan2(point[1],point[0]);c.target=point;c.targetDistance=clamp(distance??(star.kind==='black_hole'?2:star.catalog?35:600),2,150000);return true;
-  }
-  neighborhood(){return this.focus('sun',180);}
-  zoom(factor){
-   const c=this.camera;c.targetDistance=clamp(c.targetDistance*factor,2,150000);
-   // An overview must not keep chasing a star around the galactic center.
-   if(factor>1&&c.targetDistance>=2500&&c.anchor){this.releaseFocus();c.target=[0,0,0];}
-  }
-  orbit(dx,dy){this.camera.yaw+=dx*.005;this.camera.pitch+=dy*.005;}
-  pan(dx,dy,width,height){
-   const c=this.camera,yaw=c.yaw+c.frameRotation,scale=c.distance/(Math.min(width,height)*1.16),right=[Math.cos(yaw),-Math.sin(yaw),0],up=[-Math.sin(c.pitch)*Math.sin(yaw),-Math.sin(c.pitch)*Math.cos(yaw),Math.cos(c.pitch)];
-   const displacement=right.map((n,k)=>-dx*scale*n+dy*scale*up[k]);
-   if(c.anchor){const local=rotate(displacement,c.frameRotation);c.panOffset=c.panOffset.map((n,k)=>n+local[k]);}
-   c.target=c.target.map((n,k)=>n+displacement[k]);
-  }
-  top(){this.camera.pitch=1.56;}
-  line(g,points,width,height,color,dashed=false){
-   g.beginPath();let active=false;for(const point of points){const p=this.project(point,width,height);if(!p||Math.abs(p.x)>width*10||Math.abs(p.y)>height*10){active=false;continue;}if(active)g.lineTo(p.x,p.y);else g.moveTo(p.x,p.y);active=true;}
-   g.strokeStyle=color;g.lineWidth=1;g.setLineDash(dashed?[3,5]:[]);g.stroke();g.setLineDash([]);
-  }
-  drawBlackHole(g,width,height,days,labels=true){
-   const p=this.project(this.blackHole.position,width,height);if(!p)return null;
-   const zoom=Math.log(Math.max(1,42000/this.camera.distance));
-   const radius=clamp(3.5+zoom*11+5.5*smooth(0,1.8,zoom),3.5,Math.max(9,Math.min(width*.15,height*.19)));
-   if(p.x+radius*3<0||p.x-radius*3>width||p.y+radius*3<0||p.y-radius*3>height)return null;
-   const detailed=this.selected===this.blackHole.id&&this.camera.distance<100;
-   const phase=this.reducedMotion?0:wrap(days*.08),flattening=clamp(Math.abs(Math.sin(this.camera.pitch))*.72,.12,.72);
-   const glow=g.createRadialGradient(p.x,p.y,0,p.x,p.y,radius*3.4);
-   glow.addColorStop(0,'#ffe6bc30');glow.addColorStop(.35,'#edb7751c');glow.addColorStop(.7,'#a87c7210');glow.addColorStop(1,'#a87c7200');
-   g.globalAlpha=1;g.fillStyle=glow;g.fillRect(p.x-radius*3.4,p.y-radius*3.4,radius*6.8,radius*6.8);
-   // Differential motion in the emitting gas. Draw the far arcs before
-   // the silhouette, then the foreground streams across its lower rim.
-   const streams=front=>{
-    const random=randomSeed(672);
-    g.save();g.translate(p.x,p.y);g.globalCompositeOperation='lighter';g.lineCap='butt';
-    // A broad base of unresolved streams supports the finer emitting arcs.
-    const path=(a,orbit,offset)=>{
-     const x=Math.cos(a)*orbit*radius,sine=Math.sin(a);
-     const lens=radius*(sine>0 ? .37 : 1.13)*sine*Math.exp(-x*x/(radius*radius*1.58))*(1-flattening);
-     return [x,radius*(sine*orbit*flattening+offset)+lens];
+  const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+  function randomSeed(seed) {
+    let n = seed >>> 0;
+    return () => {
+      n = (Math.imul(n, 1664525) + 1013904223) >>> 0;
+      return n / 4294967296;
     };
-    const start=front?0:Math.PI,steps=radius<18?16:64;
-    for(let band=0;band<8;band++){
-     const r=1.22+band*.095;
-     g.strokeStyle=band<2?'#ffe0ae':'#ff9044';g.globalAlpha=(.09+.15*(1-smooth(4,18,radius)))*(1-band/8);
-     g.lineWidth=Math.max(1,radius*.20);g.beginPath();
-     for(let k=0;k<=steps;k++){
-      const [x,y]=path(start+k*Math.PI/steps,r,0);
-      if(k)g.lineTo(x,y);else g.moveTo(x,y);
-     }
-     g.stroke();
-    }
-    if(radius<18){g.restore();return;}
-    g.lineCap='round';
-    for(let i=0;i<132;i++){
-     const orbit=1.16+random()**1.45*1.55;
-     const angle=random()*TAU+phase*(orbit<1.52?3:orbit<2?2:1);
-     const span=.19+random()*1.42,t=1-(orbit-1.16)/1.55;
-     const thickness=.025*(random()-.5),heat=(.055+.26*t*t)*(.62+.38*Math.cos(angle));
-     g.lineWidth=Math.max(.6,radius*(.003+.017*random()));
-     g.strokeStyle=orbit<1.42?'#ffe7bc':orbit<1.93?'#ffae62':'#e16b41';
-     g.globalAlpha=heat;
-     let pen=false;
-     g.beginPath();
-     for(let k=0;k<=20;k++){
-      const a=angle+span*k/20,sine=Math.sin(a);
-      if((sine>0)!==front){pen=false;continue;}
-      const [x,y]=path(a,orbit+thickness+.013*Math.sin(6*a+3*orbit),thickness);
-      if(pen)g.lineTo(x,y);else g.moveTo(x,y);
-      pen=true;
-     }
-     g.stroke();
-    }
-    g.restore();
-   };
-   g.save();g.translate(p.x,p.y);g.scale(1,flattening);
-   const gas=g.createRadialGradient(0,0,0,0,0,radius*2.9);
-   gas.addColorStop(0,'#ffe6b800');gas.addColorStop(.26,'#ffe6b870');
-   gas.addColorStop(.40,'#f8d5a66b');gas.addColorStop(.58,'#ddb18b38');
-   gas.addColorStop(.80,'#b4877615');gas.addColorStop(1,'#b4877600');
-   g.globalAlpha=this.reducedMotion?1:.96+.04*Math.cos(phase);
-   g.fillStyle=gas;g.fillRect(-radius*2.9,-radius*2.9,radius*5.8,radius*5.8);g.restore();
-   g.globalAlpha=1;
-   streams(false);
-   const silhouette=g.createRadialGradient(p.x,p.y,0,p.x,p.y,radius*1.02);
-   silhouette.addColorStop(0,'#010205');silhouette.addColorStop(.96,'#010205');silhouette.addColorStop(1,'#01020500');
-   g.fillStyle=silhouette;g.fillRect(p.x-radius*1.02,p.y-radius*1.02,radius*2.04,radius*2.04);
-   // Continuous radial emission gives an antialiased ivory/gold photon ring.
-   const ring=g.createRadialGradient(p.x,p.y,0,p.x,p.y,radius*1.5);
-   ring.addColorStop(0,'#ffd79a00');ring.addColorStop(.64,'#ffd79a00');
-   ring.addColorStop(.675,'#fff4dce6');ring.addColorStop(.70,'#ffe2b69e');
-   ring.addColorStop(.76,'#efb87830');ring.addColorStop(1,'#efb87800');
-   g.fillStyle=ring;g.fillRect(p.x-radius*1.5,p.y-radius*1.5,radius*3,radius*3);
-   streams(true);
-   // Schwarzschild shadow radius = sqrt(27)/2 times the event horizon radius.
-   const horizonRadius=radius*2/Math.sqrt(27),guide=detailed&&this.horizonGuide;
-   if(guide){
-    g.strokeStyle='#a8daf2b0';g.lineWidth=1;g.setLineDash([3,4]);g.beginPath();g.arc(p.x,p.y,horizonRadius,0,TAU);g.stroke();g.setLineDash([]);
-    g.font='12px system-ui';g.fillStyle='#c3e8fa';g.fillText('Horizonte de eventos · guia',p.x-78,p.y+radius*1.67);
-    g.font='10px system-ui';g.fillStyle='#b9b4ab';g.fillText('Silhueta aparente maior que o horizonte',p.x-100,p.y+radius*1.67+19);
-   }
-   const selected=this.selected===this.blackHole.id;
-   if((labels||selected)&&!detailed&&p.x>=0&&p.x<=width&&p.y>=0&&p.y<=height){
-    // The inspector already carries the description. On small screens
-    // place the name clear of the bright midplane and the Sun's callout.
-    const compact=width<760||p.x+radius+240>width;
-    const x=compact?clamp(p.x-42,8,width-100):p.x+radius*1.2+8;
-    const y=compact?p.y+radius*1.3+24:p.y-radius*.9;
-    g.save();g.lineWidth=3;g.lineJoin='round';g.strokeStyle='#060a16df';
-    g.font='12px system-ui';g.fillStyle='#ffd397';
-    g.strokeText(this.blackHole.name,x,y);g.fillText(this.blackHole.name,x,y);
-    if(!compact&&!selected){
-     const hint='Centro galáctico · clique para inspecionar';
-     g.font='10px system-ui';g.fillStyle='#c5ad93';g.strokeText(hint,x,y+17);g.fillText(hint,x,y+17);
-    }
-    g.restore();
-   }
-   return {id:this.blackHole.id,x:p.x,y:p.y,r:Math.max(12,radius*1.3),depth:p.depth,shadow_radius:radius,event_horizon_radius:horizonRadius,guide,phase,scale_exaggerated:true};
   }
-  stellarGlowSprite(){
-   if(this.glowSprite!==undefined)return this.glowSprite;
-   this.glowSprite=null;
-   const canvas=typeof OffscreenCanvas==='function'?new OffscreenCanvas(128,128):window.document?.createElement('canvas');
-   if(!canvas)return null;
-   canvas.width=canvas.height=128;
-   const context=canvas.getContext('2d');if(!context)return null;
-   const haze=context.createRadialGradient(64,64,0,64,64,64);
-   haze.addColorStop(0,'rgba(134,160,255,1)');haze.addColorStop(.45,'rgba(100,113,210,.466667)');haze.addColorStop(1,'#667bdd00');
-   context.fillStyle=haze;context.fillRect(0,0,128,128);
-   this.glowSprite=canvas;return canvas;
+  const rotationRate = (r) =>
+    Math.sqrt(0.55 * 0.55 + 0.075 * 0.075) / Math.sqrt(r * r + 0.075 * 0.075);
+  const rotate = (p, a) => [
+    p[0] * Math.cos(a) - p[1] * Math.sin(a),
+    p[0] * Math.sin(a) + p[1] * Math.cos(a),
+    p[2],
+  ];
+  function toGalactic(p) {
+    return EQUATORIAL_TO_GALACTIC.map((row) => row.reduce((sum, n, k) => sum + n * p[k], 0));
   }
-  drawStellarGlow(g,width,height,days,alpha){
-   if(alpha<=0)return;
-   // Diffuse starlight follows the same density-wave phase as the model stars.
-   // No occlusion or illumination changes are applied to planetary materials.
-   const sprite=this.stellarGlowSprite();
-   if(sprite)g.globalCompositeOperation='lighter';
-   g.globalAlpha=alpha;
-   for(let arm=0;arm<SPIRAL_MODEL.arms;arm++){
-    for(let i=0;i<30;i++){
-     const radius=1800+i*420,angle=spiralPhase(radius)+arm*TAU/SPIRAL_MODEL.arms+wrap(TAU*days/SOLAR_TURN_DAYS*SPIRAL_MODEL.pattern_rate);
-     const p=this.project([radius*Math.cos(angle),radius*Math.sin(angle),0],width,height);if(!p)continue;
-     const size=clamp(p.scale*(700+radius*.078),1,125),fade=Math.sin(i/30*Math.PI);
-     if(p.x+size<0||p.x-size>width||p.y+size<0||p.y-size>height)continue;
-     if(sprite){
-      g.globalAlpha=alpha*fade*.225;
-      g.drawImage(sprite,p.x-size,p.y-size,size*2,size*2);
-      continue;
-     }
-     const haze=g.createRadialGradient(p.x,p.y,0,p.x,p.y,size);
-     haze.addColorStop(0,`rgba(134,160,255,${.225*fade})`);haze.addColorStop(.45,`rgba(100,113,210,${.105*fade})`);haze.addColorStop(1,'#667bdd00');
-     g.fillStyle=haze;g.fillRect(p.x-size,p.y-size,size*2,size*2);
+  // Use the recorded class first. For an unclassified host, interpolate
+  // only its display color from the relative temperature; keep its label.
+  function stellarColor(spectral, luminosity, radius, fallback) {
+    if (colors[spectral]) return colors[spectral];
+    if (!(luminosity > 0 && radius > 0)) return fallback;
+    const temperatureRatio = (luminosity / (radius * radius)) ** 0.25;
+    /** @type {Array<[number,string]>} */
+    const stops = [
+      [0.45, '#f47a59'],
+      [0.65, colors.M],
+      [0.83, colors.K],
+      [1, colors.G],
+      [1.15, colors.F],
+      [1.38, colors.A],
+      [1.8, colors.B],
+      [3, colors.O],
+    ];
+    for (let i = 1; i < stops.length; i++) {
+      const [end, b] = stops[i];
+      const [start, a] = stops[i - 1];
+      if (temperatureRatio > end) continue;
+      const f = clamp((temperatureRatio - start) / (end - start), 0, 1);
+      return (
+        '#' +
+        [1, 3, 5]
+          .map((k) =>
+            Math.round(
+              parseInt(a.slice(k, k + 2), 16) * (1 - f) + parseInt(b.slice(k, k + 2), 16) * f,
+            )
+              .toString(16)
+              .padStart(2, '0'),
+          )
+          .join('')
+      );
     }
-   }
-   if(sprite)g.globalCompositeOperation='source-over';
-   g.globalAlpha=alpha;
-   const center=this.project([0,0,0],width,height);
-   if(center){
-    const size=clamp(center.scale*3300,1,300),core=g.createRadialGradient(center.x,center.y,0,center.x,center.y,size);
-    core.addColorStop(0,'#ffe9b78a');core.addColorStop(.16,'#f9c98b50');core.addColorStop(.45,'#cf9b8b24');core.addColorStop(1,'#bb8bc000');
-    g.fillStyle=core;g.fillRect(center.x-size,center.y-size,size*2,size*2);
-   }
-   g.globalAlpha=1;
+    return colors.O;
   }
-  draw(g,width,height,{days=0,now=0,labels=true,orbits=false,infrastructure=null,territories=[],missions=[]}={}){
-   if(width<=0||height<=0||!Number.isFinite(days))return null;
-   const c=this.camera,dt=this.lastNow==null?1/60:clamp((now-this.lastNow)/1000,1/240,.1),blend=1-Math.exp(-dt*10);this.lastNow=now;this.lastDays=days;
-   if(c.anchor&&this.get(c.anchor)){
-    c.target=this.position(this.get(c.anchor),days);
-    const angle=Math.atan2(c.target[1],c.target[0]);
-    // Stabilize only the local neighborhood, before the galactic structure appears.
-    // Carry the current orientation and pan into the inertial frame when zooming out.
-    const local=c.distance<900&&c.targetDistance<900;
-    if(!local||!c.frameActive){
-     c.yaw+=c.frameRotation;c.panOffset=rotate(c.panOffset,-c.frameRotation);
-     c.frameRotation=0;c.anchorAngle=angle;
-    }
-    c.frameActive=local;const delta=angle-c.anchorAngle;
-    // Co-rotate the viewing frame with the target instead of spinning its neighborhood.
-    // User yaw/pitch remain independent; wrapping is geometrically continuous.
-    if(local)c.frameRotation=-Math.atan2(Math.sin(delta),Math.cos(delta));
-    const offset=rotate(c.panOffset,-c.frameRotation);c.target=c.target.map((n,k)=>n+offset[k]);
-   }
-   // Follow a moving stellar reference exactly; smooth only user panning and zoom.
-   c.center=c.anchor?[...c.target]:c.center.map((n,k)=>n+(c.target[k]-n)*blend);c.distance+= (c.targetDistance-c.distance)*blend;
-   labels=labels&&c.distance<12000;
-   if(this.key!==`${width}:${height}`){this.key=`${width}:${height}`;this.builds++;}
-   this.starLayer??=new GalacticStarLayer();
-   const directStars=this.starLayer.available&&!this.starLayer.gl.isContextLost()&&this.starLayer.attach(g.canvas);
-   g.globalAlpha=1;
-   if(directStars){
-    g.clearRect(0,0,width,height);
-    if(this.starLayer.backgroundWidth!==width){this.starLayer.canvas.style.background=`radial-gradient(circle ${width*.7}px at 58% 44%, #0c1323, #030610)`;this.starLayer.backgroundWidth=width;}
-   }else{
-    g.fillStyle='#080c15';g.fillRect(0,0,width,height);
-    const glow=g.createRadialGradient(width*.58,height*.44,0,width*.58,height*.44,width*.7);glow.addColorStop(0,'#101a2b');glow.addColorStop(1,'#080c15');g.fillStyle=glow;g.fillRect(0,0,width,height);
-   }
-   window.OrbitaPlanetRenderer?.drawStarfield(g,width,height,c.yaw,c.pitch,.32,false);
-   if(orbits&&c.distance>1500){for(const r of [4000,8200,12000,16000])this.line(g,Array.from({length:129},(_,i)=>[r*Math.cos(i*TAU/128),r*Math.sin(i*TAU/128),0]),width,height,'#9bb1da24',true);}
-   const structuralAlpha=clamp((c.distance-900)/2600,0,1),visible=[];
-   // Territory boundaries are a strategic overlay, not shadows on celestial bodies.
-   if(c.distance>6000)for(const sector of territories){
-    const index=Number(sector.id.split('-')[1]),a=index*TAU/12,b=a+TAU/12-.025;
-    const points=[];
-    for(let j=0;j<=18;j++){const angle=a+(b-a)*j/18;points.push([14500*Math.cos(angle),14500*Math.sin(angle),0]);}
-    for(let j=18;j>=0;j--){const angle=a+(b-a)*j/18;points.push([4500*Math.cos(angle),4500*Math.sin(angle),0]);}
-    const projected=points.map(p=>this.project(p,width,height));if(projected.some(p=>!p))continue;
-    g.save();g.fillStyle=sector.progress===1?'#71e8bb24':'#ffc66e18';g.strokeStyle=sector.progress===1?'#87f3c4aa':'#ffd38caa';g.lineWidth=1.5;
-    g.beginPath();projected.forEach((p,i)=>i?g.lineTo(p.x,p.y):g.moveTo(p.x,p.y));g.closePath();g.fill();g.stroke();
-    const label=this.project([10000*Math.cos((a+b)/2),10000*Math.sin((a+b)/2),0],width,height);
-    if(label){g.fillStyle=sector.progress===1?'#b7ffdd':'#ffe0a1';g.font='11px sans-serif';g.fillText((window.OrbitaInterstellar?.SECTORS[index]?.name||'Setor')+' '+Math.round(sector.progress*100)+'%',label.x,label.y);}
-    // Industrial nodes appear as the sector is integrated.
-    for(let j=0;j<Math.ceil(sector.progress*20);j++){const angle=a+.04+(b-a-.08)*(j%5)/4,r=6000+Math.floor(j/5)*2100,p=this.project([r*Math.cos(angle),r*Math.sin(angle),0],width,height);if(p){g.fillStyle='#b2ffe5';g.fillRect(p.x-1.5,p.y-1.5,3,3);}}
-    g.restore();
-   }
-   for(const mission of missions){
-    const origin=this.get(mission.origin),target=this.get(mission.target);if(!origin||!target)continue;
-    const a=this.position(origin,days),b=this.position(target,days);
-    this.line(g,[a,b],width,height,mission.status==='outpost'?'#86edc56a':'#ffd38c8a');
-    const p=this.project(b,width,height);if(p&&c.distance<6000){g.save();g.strokeStyle=mission.status==='outpost'?'#91ffd3':'#ffd38c';g.lineWidth=1.5;g.beginPath();g.arc(p.x,p.y,13,0,TAU);g.stroke();g.restore();}
-   }
-   if(!this.starLayer.available)this.drawStellarGlow(g,width,height,days,structuralAlpha);
-   const selectedStar=this.get(this.selected);
-   const source=structuralAlpha>0?this.objects:selectedStar&&!selectedStar.catalog?[...this.catalog,selectedStar]:this.catalog;
-   const yaw=c.yaw+c.frameRotation,cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(c.pitch),sp=Math.sin(c.pitch),focal=Math.min(width,height)*1.16;
-   const screenX=width*(width<760?.53:.58),screenY=height*(width<760&&this.selected===this.blackHole.id?.34:.44);
-   const projectStar=point=>{const x=point[0]-c.center[0],y=point[1]-c.center[1],z=point[2]-c.center[2],rx=cy*x-sy*y,ry=sy*x+cy*y,depth=c.distance-(cp*ry+sp*z);if(depth<=Math.max(.0001,c.distance*.005))return null;const scale=focal/depth;return {x:screenX+rx*scale,y:screenY-(cp*z-sp*ry)*scale,depth,scale};};
-   for(const star of source){if(star.kind==='black_hole')continue;if(star.catalog&&c.distance>=2500&&star.id!=='sun'&&star.id!==this.selected&&!labels)continue;const p=projectStar(this.position(star,days));if(p&&p.x>-30&&p.x<width+30&&p.y>-30&&p.y<height+30)visible.push({star,p});}
 
-   const hits=[];
-   this.starLayer.draw(g,width,height,visible,this.selected,structuralAlpha,c,days);
-   for(const {star,p} of visible){
-    const prominent=star.catalog||star.id===this.selected;
-    const beacon=star.id==='sun'||star.id===this.selected;
-    const apparent=clamp(3.4-(star.magnitude||0)*.3,1.8,5);
-    const r=beacon?(star.id==='sun'?5.5:apparent):star.catalog?
-     apparent*clamp(Math.sqrt(90/p.depth),.27,.86):clamp((star.brightness**3+.15)*1.15,.35,1.35);
-    if(prominent){
-     g.globalAlpha=beacon?1:clamp(r*.62,.42,.92);g.fillStyle=star.color;
-     if(beacon||r>1.7){
-      const halo=g.createRadialGradient(p.x,p.y,0,p.x,p.y,r*5);
-      halo.addColorStop(0,star.color+'aa');halo.addColorStop(.25,star.color+'34');halo.addColorStop(1,star.color+'00');
-      g.fillStyle=halo;g.fillRect(p.x-r*5,p.y-r*5,r*10,r*10);
-      const sphere=g.createRadialGradient(p.x,p.y,0,p.x,p.y,r);
-      sphere.addColorStop(0,'#fff9ee');sphere.addColorStop(.62,star.color);sphere.addColorStop(1,star.color+'96');g.fillStyle=sphere;
-     }
-     g.beginPath();g.arc(p.x,p.y,r,0,TAU);g.fill();g.globalAlpha=1;
+  function createCamera() {
+    return {
+      yaw: 0.35,
+      pitch: 0.66,
+      distance: 42000,
+      targetDistance: 42000,
+      center: [0, 0, 0],
+      target: [0, 0, 0],
+      anchor: null,
+      frameRotation: 0,
+      frameActive: false,
+      anchorAngle: 0,
+      panOffset: [0, 0, 0],
+    };
+  }
+  // Precompute trigonometry once per stellar pass.
+  function createProjection(c, width, height, blackHoleSelected) {
+    const yaw = c.yaw + c.frameRotation;
+    const cy = Math.cos(yaw);
+    const sy = Math.sin(yaw);
+    const cp = Math.cos(c.pitch);
+    const sp = Math.sin(c.pitch);
+    const focal = Math.min(width, height) * 1.16;
+    const screenX = width * (width < 760 ? 0.53 : 0.58);
+    const screenY = height * (width < 760 && blackHoleSelected ? 0.34 : 0.44);
+    return (point) => {
+      const x = point[0] - c.center[0];
+      const y = point[1] - c.center[1];
+      const z = point[2] - c.center[2];
+      const rx = cy * x - sy * y;
+      const ry = sy * x + cy * y;
+      const depth = c.distance - (cp * ry + sp * z);
+      if (depth <= Math.max(0.0001, c.distance * 0.005)) return null;
+      const scale = focal / depth;
+      return { x: screenX + rx * scale, y: screenY - (cp * z - sp * ry) * scale, depth, scale };
+    };
+  }
+  function overview(camera, immediate = false) {
+    const defaults = createCamera();
+    if (!immediate) {
+      defaults.center = camera.center;
+      defaults.distance = camera.distance;
     }
-    if(prominent&&(c.distance<2500||star.id===this.selected))infrastructure?.(star,p,r);
-    // The catalogue occupies a small real neighborhood; don't select unresolved copies at galactic scale.
-    if(prominent&&(c.distance<2500||star.id==='sun'||star.id===this.selected)||!prominent&&structuralAlpha>.5)hits.push({id:star.id,x:p.x,y:p.y,r:Math.max(7,r+3),priority:prominent?1:0,depth:p.depth});
-   }
-   g.globalAlpha=1;
-   const picked=visible.find(s=>s.star.id===this.selected);if(picked){g.strokeStyle='#d2c3ffa0';g.lineWidth=1;g.setLineDash([3,4]);g.beginPath();g.arc(picked.p.x,picked.p.y,10,0,TAU);g.stroke();g.setLineDash([]);}
-   const blackHole=this.drawBlackHole(g,width,height,days,labels);if(blackHole)hits.push({...blackHole,priority:3});
-   // Prefer resolved systems. Crowded neighbourhoods get short leaders and
-   // a bounded set of labels, while every star keeps its original hit target.
-   const sun=this.project(this.position(this.get('sun'),days),width,height);
-   const mobile=width<760,markers=[],reserved=[],anchors=[];
-   const top=mobile?152:172,bottom=Math.max(top+28,height-(mobile?(this.selected?364:205):166));
-   const left=mobile?8:Math.min(286,width*.30);
-   const right=width-(this.selected&&!mobile?Math.min(306,width*.27):10);
-   const overview=c.distance>=2500;
-   const limit=clamp(Math.floor((right-left)*(bottom-top)/(overview?18000:28500)),2,mobile?5:overview?24:12);
-   if(blackHole)reserved.push({x:blackHole.x-blackHole.r*1.5,y:blackHole.y-blackHole.r,w:blackHole.r*3,h:blackHole.r*2});
-   if(sun&&sun.y>=90&&sun.y<=height-180){
-    const above=sun.y<height*.44&&sun.y>225;
-    reserved.push({x:sun.x-84,y:sun.y-(above?72:13),w:168,h:86});
-   }
-   const clear=box=>box.x>=left&&box.x+box.w<=right&&box.y>=top&&box.y+box.h<=bottom&&
-    !reserved.some(b=>box.x<b.x+b.w+6&&box.x+box.w+6>b.x&&box.y<b.y+b.h+6&&box.y+box.h+6>b.y);
-   const chosen=s=>s.star.id===this.selected;
-   const showNames=labels&&!(blackHole&&c.distance<100);
-   const explorers=showNames?visible.filter(s=>s.star.explorable).sort((a,b)=>chosen(b)-chosen(a)||
-    (b.star.id==='sun')-(a.star.id==='sun')||a.p.depth-b.p.depth):[];
-   const rows=overview?[0,-1,1,-2,2,-3,3,-4,4,-5,5]:[0,-1,1,-2,2,-3,3];
-   g.font='11px system-ui';
-   for(const {star,p} of explorers){
-    if(markers.length>=limit)break;
-    if(star.id==='sun'&&explorers.length>1&&sun&&sun.y>=90&&sun.y<=height-180)continue;
-    if(star.id!==this.selected&&(p.x<left||p.x>right||p.y<top||p.y>bottom))continue;
-    if(anchors.some(a=>Math.hypot(a.x-p.x,a.y-p.y)<(overview?33:52)))continue;
-    const w=clamp((g.measureText(star.name)?.width??star.name.length*7)+31,72,Math.min(170,right-left)),h=23;
-    let box;
-    for(const row of rows){
-     for(const side of [1,-1]){
-      const candidate={x:Math.round(p.x+(side>0?15:-w-15)),y:Math.round(p.y-h/2+row*29),w,h};
-      if(star.id===this.selected||!markers.length){
-       candidate.x=clamp(candidate.x,left,right-w);
-       candidate.y=clamp(candidate.y,top,bottom-h);
+    Object.assign(camera, defaults);
+  }
+
+  function releaseFocus(c) {
+    c.yaw += c.frameRotation;
+    c.frameRotation = 0;
+    c.frameActive = false;
+    c.anchor = null;
+    c.anchorAngle = 0;
+    c.panOffset = [0, 0, 0];
+  }
+
+  function focus(c, star, point, distance) {
+    releaseFocus(c);
+    c.frameActive = c.distance < 900;
+    c.anchor = star.id;
+    c.anchorAngle = Math.atan2(point[1], point[0]);
+    c.target = point;
+    c.targetDistance = clamp(
+      distance ?? (star.kind === 'black_hole' ? 2 : star.catalog ? 35 : 600),
+      2,
+      150000,
+    );
+  }
+  function zoom(c, factor) {
+    c.targetDistance = clamp(c.targetDistance * factor, 2, 150000);
+    // An overview must not keep chasing a star around the galactic center.
+    if (factor > 1 && c.targetDistance >= 2500 && c.anchor) {
+      releaseFocus(c);
+      c.target = [0, 0, 0];
+    }
+  }
+
+  function orbit(camera, dx, dy) {
+    camera.yaw += dx * 0.005;
+    camera.pitch += dy * 0.005;
+  }
+
+  function pan(c, dx, dy, width, height) {
+    const yaw = c.yaw + c.frameRotation;
+    const scale = c.distance / (Math.min(width, height) * 1.16);
+    const right = [Math.cos(yaw), -Math.sin(yaw), 0];
+    const up = [
+      -Math.sin(c.pitch) * Math.sin(yaw),
+      -Math.sin(c.pitch) * Math.cos(yaw),
+      Math.cos(c.pitch),
+    ];
+    const displacement = right.map((n, k) => -dx * scale * n + dy * scale * up[k]);
+    if (c.anchor) {
+      const local = rotate(displacement, c.frameRotation);
+      c.panOffset = c.panOffset.map((n, k) => n + local[k]);
+    }
+    c.target = c.target.map((n, k) => n + displacement[k]);
+  }
+
+  function updateCamera(c, anchorPosition, now, lastNow) {
+    const dt = lastNow == null ? 1 / 60 : clamp((now - lastNow) / 1000, 1 / 240, 0.1);
+    const blend = 1 - Math.exp(-dt * 10);
+
+    if (anchorPosition) {
+      c.target = anchorPosition;
+      const angle = Math.atan2(c.target[1], c.target[0]);
+      // Stabilize only the local neighborhood, before the galactic structure appears.
+      // Carry the current orientation and pan into the inertial frame when zooming out.
+      const local = c.distance < 900 && c.targetDistance < 900;
+      if (!local || !c.frameActive) {
+        c.yaw += c.frameRotation;
+        c.panOffset = rotate(c.panOffset, -c.frameRotation);
+        c.frameRotation = 0;
+        c.anchorAngle = angle;
       }
-      if(clear(candidate)){box=candidate;break;}
-     }
-     if(box)break;
+      c.frameActive = local;
+      const delta = angle - c.anchorAngle;
+      // Co-rotate the viewing frame with the target instead of spinning its neighborhood.
+      // User yaw/pitch remain independent; wrapping is geometrically continuous.
+      if (local) c.frameRotation = -Math.atan2(Math.sin(delta), Math.cos(delta));
+      const offset = rotate(c.panOffset, -c.frameRotation);
+      c.target = c.target.map((n, k) => n + offset[k]);
     }
-    if(!box)continue;
-    reserved.push(box);anchors.push(p);markers.push({...box,id:star.id});
-    g.strokeStyle='#9de4ce';g.lineWidth=1.25;g.beginPath();g.arc(p.x,p.y,8,0,TAU);g.stroke();
-    g.strokeStyle='#9de4ce88';g.lineWidth=1;g.beginPath();g.moveTo(p.x,p.y);
-    g.lineTo(clamp(p.x,box.x,box.x+w),box.y+h/2);g.stroke();
-    g.fillStyle=star.id===this.selected?'#28394d':'#0b1726f5';g.fillRect(box.x,box.y,w,h);
-    g.strokeStyle='#9de4ce70';g.strokeRect(box.x+.5,box.y+.5,w-1,h-1);g.fillStyle='#b9f4df';g.fillText('◉ '+star.name,box.x+7,box.y+16,w-12);
-    hits.push({id:star.id,x:box.x+w/2,y:box.y+h/2,w,h,r:10,priority:2,depth:p.depth});
-   }
-   if(showNames){
-    g.font='12px system-ui';
-    const named=visible.filter(s=>!s.star.explorable&&(chosen(s)||s.star.catalog&&c.distance<2500));
-    named.sort((a,b)=>chosen(b)-chosen(a)||(a.star.magnitude||0)-(b.star.magnitude||0));
-    let count=0;
-    for(const {star,p} of named){
-     const box={x:p.x+10,y:p.y-17,w:Math.max(48,star.name.length*7),h:17};
-     if(!clear(box))continue;
-     reserved.push(box);g.fillStyle=star.id===this.selected?'#e2d8ff':'#c8d4e5';g.fillText(star.name,box.x,box.y+12);
-     if(++count>=limit)break;
-    }
-   }
-   this.hits=hits;return {sun,hits,blackHole,labelsVisible:labels,explorableMarkers:markers,catalogCount:this.catalog.length,visibleCount:visible.length,scale_pc:c.distance};
+    // Follow a moving stellar reference exactly; smooth only user panning and zoom.
+    c.center = c.anchor ? [...c.target] : c.center.map((n, k) => n + (c.target[k] - n) * blend);
+    c.distance += (c.targetDistance - c.distance) * blend;
   }
- }
- GalaxyRenderer.StarLayer=GalacticStarLayer;
- GalaxyRenderer.CENTRAL_BLACK_HOLE=CENTRAL_BLACK_HOLE;GalaxyRenderer.SPIRAL_MODEL=SPIRAL_MODEL;GalaxyRenderer.orbitFrequencies=orbitFrequencies;GalaxyRenderer.spiralPhase=spiralPhase;GalaxyRenderer.armStrength=armStrength;GalaxyRenderer.modelPosition=modelPosition;
- GalaxyRenderer.randomSeed=randomSeed;GalaxyRenderer.rotationRate=rotationRate;GalaxyRenderer.generateStars=generateStars;GalaxyRenderer.toGalactic=toGalactic;GalaxyRenderer.makeCatalog=makeCatalog;GalaxyRenderer.SOLAR_TURN_DAYS=SOLAR_TURN_DAYS;GalaxyRenderer.PC_LY=PC_LY;
- GalaxyRenderer.stellarColor=stellarColor;
- window.OrbitaGalaxyRenderer=GalaxyRenderer;
-})();
 
-/* Build editable local scenarios from the documented exoplanet sample. */
-window.OrbitaExoplanets={
- stellarInfo(body){
-  const entry=window.ORBITA_STAR_CATALOG.stars.find(s=>s.name===body.name);
-  const spectral=entry?.spectral_type||entry?.spectral_class||(body.name==='Sol'?'G2V':'Não catalogada');
-  const size=body.radius/695700;
-  const family=entry?.id==='aavso-v1400-centauri'?'Pré-sequência principal':size>10?'Gigante':size>2?'Subgigante':spectral.startsWith('M')?'Anã vermelha':'Sequência principal';
-  const color=window.OrbitaGalaxyRenderer.stellarColor(entry?.spectral_class||spectral[0],body.luminosity_solar,size,body.color);
-  return {spectral,label:spectral==='Não catalogada'?spectral:family+' · '+spectral,color};
- },
- get(id){
-  const source=window.ORBITA_STAR_CATALOG.planetary_systems;
-  if(this.systemSource!==source){this.systemSource=source;this.systemIndex=new Map((source||[]).map(s=>[s.star_id,s]));}
-  return this.systemIndex.get(id);
- },
- create(id,epoch){
-  const system=this.get(id);if(!system)throw new Error('Sistema não disponível.');
-  const EARTH=3.0034896e-6,G=.0002959122082855911,AU=149597870.7;
-  const star={id:'sun',name:system.name,kind:'star',mass:system.stellar_mass_solar,radius:system.stellar_radius_solar*695700,luminosity_solar:system.luminosity_solar,color:system.stellar_mass_solar<.6?'#ffad82':'#ffdc9a',position:[0,0,0],velocity:[0,0,0]};
-  star.color=this.stellarInfo(star).color;
-  const colors=['#d6a37b','#c5b9aa','#db9e78','#92b4c6','#b9ac91','#abbed3','#c0b6cc'];
-  const bodies=[star,...system.planets.map((p,i)=>{
-   const mass=p.mass_earth??p.radius_earth**3,radius=p.radius_earth??(mass>30?11.209:Math.cbrt(mass));
-   const phase=i*2.3999632297,e=p.eccentricity,a=p.semimajor_au,r=a*(1-e),v=Math.sqrt(G*(star.mass+mass*EARTH)*(1+e)/r);
-   const body={id:id+'-planet-'+i,name:p.name,kind:'planet',exoplanet_class:mass>30?'gas':'rock',mass:mass*EARTH,radius:radius*6371,color:colors[i%colors.length],position:[r*Math.cos(phase),r*Math.sin(phase),0],velocity:[-v*Math.sin(phase),v*Math.cos(phase),0]};
-   if(window.OrbitaLab?.giant(body)||(radius*6371>=15000&&5514*mass/radius**3<3000))body.exoplanet_class='gas';
-   return body;
-  })];
-  // Put the complete system in its barycentric frame.
-  const total=bodies.reduce((s,b)=>s+b.mass,0),center=[0,1,2].map(k=>bodies.reduce((s,b)=>s+b.mass*b.position[k],0)/total),velocity=[0,1,2].map(k=>bodies.reduce((s,b)=>s+b.mass*b.velocity[k],0)/total);
-  for(const body of bodies){body.position=body.position.map((v,k)=>v-center[k]);body.velocity=body.velocity.map((v,k)=>v-velocity[k]);}
-  const scenario={version:1,clock_version:2,system_id:id,epoch,time:0,speed:.1,paused:true,collisions:true,bodies,events:[],collision_count:0,revision:0};
-  for(const body of bodies)window.OrbitaLab?.ensure(body,scenario);
-  return scenario;
- }
-};
+  // Prescribed density-wave kinematics, not self-consistent N-body gravity.
+  // A logarithmic potential supplies finite circular and epicyclic frequencies.
+  const SPIRAL_MODEL = Object.freeze({
+    arms: 4,
+    pitch_degrees: 15,
+    pattern_rate: 0.7,
+    core_pc: 1125,
+    solar_radius_pc: 8200,
+    strength: 0.82,
+    vertical_flattening: 0.85,
+  });
+  const smooth = (a, b, x) => {
+    const u = clamp((x - a) / (b - a), 0, 1);
+    return u * u * (3 - 2 * u);
+  };
+  const wrap = (angle) => ((angle % TAU) + TAU) % TAU;
+  function orbitFrequencies(radius) {
+    const { core_pc: core, solar_radius_pc: sun, vertical_flattening: q } = SPIRAL_MODEL;
+    const radiusSquared = radius * radius;
+    const coreSquared = core * core;
+    const omega = Math.sqrt(sun * sun + coreSquared) / Math.sqrt(radiusSquared + coreSquared);
+    return {
+      omega,
+      kappa:
+        omega * Math.sqrt((2 * (radiusSquared + 2 * coreSquared)) / (radiusSquared + coreSquared)),
+      nu: omega / q,
+    };
+  }
+  function spiralPhase(radius) {
+    return (
+      -Math.log(Math.max(100, radius) / 2200) / Math.tan((SPIRAL_MODEL.pitch_degrees * Math.PI) / 180)
+    );
+  }
+  function armStrength(radius) {
+    return (
+      SPIRAL_MODEL.strength * smooth(1400, 3000, radius) * (1 - 0.35 * smooth(10000, 15000, radius))
+    );
+  }
+  const orbitConstants = new WeakMap();
+  function modelPosition(star, days) {
+    const orbit = star.orbit;
+    if (!orbit)
+      return rotate(
+        star.position,
+        wrap(
+          ((TAU * days) / SOLAR_TURN_DAYS) *
+            rotationRate(Math.hypot(...star.position.slice(0, 2)) / 15000),
+        ),
+      );
+    let constants = orbitConstants.get(orbit);
+    if (!constants || constants.radius !== orbit.radius) {
+      constants = {
+        ...orbitFrequencies(orbit.radius),
+        radius: orbit.radius,
+        strength: armStrength(orbit.radius),
+        spiral: spiralPhase(orbit.radius),
+      };
+      orbitConstants.set(orbit, constants);
+    }
+    const time = (TAU * days) / SOLAR_TURN_DAYS;
+    const { omega, kappa, nu } = constants;
+    const pattern = SPIRAL_MODEL.pattern_rate;
+    const radial = orbit.radial_eccentricity * Math.cos(wrap(orbit.radial_phase + kappa * time));
+    const radius = orbit.radius * (1 + radial);
+    let angle;
+    if (orbit.population === 'bulge') angle = wrap(orbit.phase + omega * time);
+    else {
+      const phase = wrap(orbit.phase + (omega - pattern) * time);
+      const strength = constants.strength;
+      // d(theta)/d(phase)=1-A*cos(m*phase)>0: stars crowd into arms and flow out
+      // continuously. The phase map preserves particle IDs and never resets orbits.
+      angle = wrap(
+        pattern * time +
+          constants.spiral +
+          phase -
+          (strength / SPIRAL_MODEL.arms) * Math.sin(SPIRAL_MODEL.arms * phase),
+      );
+    }
+    angle -=
+      ((2 * omega) / kappa) *
+      orbit.radial_eccentricity *
+      Math.sin(wrap(orbit.radial_phase + kappa * time));
+    return [
+      radius * Math.cos(angle),
+      radius * Math.sin(angle),
+      orbit.vertical_amplitude * Math.cos(wrap(orbit.vertical_phase + nu * time)),
+    ];
+  }
+  function generateStars(count = 6500) {
+    const random = randomSeed(735182);
+    const normal = () => random() + random() + random() + random() + random() + random() - 3;
+    const result = [];
+    for (let i = 0; i < count; i++) {
+      const bulge = i % 7 === 0;
+      const r = bulge
+        ? Math.max(40, Math.abs(normal()) * 1600)
+        : 700 + Math.sqrt(-Math.log(1 - random() * 0.98)) * 6100;
+      const orbit = {
+        population: bulge ? 'bulge' : 'disk',
+        radius: r,
+        phase: random() * TAU,
+        radial_phase: random() * TAU,
+        radial_eccentricity: bulge ? 0.04 : 0.005 + random() * 0.02,
+        vertical_amplitude: Math.abs(normal()) * (bulge ? 700 : 110),
+        vertical_phase: random() * TAU,
+      };
+      const spectral = bulge ? 'K' : ['B', 'A', 'F', 'G', 'K', 'M'][Math.floor(random() * 6)];
+      const star = {
+        id: 'galactic-model-' + i,
+        name: 'Estrela ilustrativa ' + (i + 1),
+        kind: 'star',
+        catalog: false,
+        orbit,
+        color: colors[spectral],
+        spectral_class: spectral,
+        brightness: 0.35 + random() * 0.65,
+      };
+      star.position = modelPosition(star, 0);
+      result.push(star);
+    }
+    return result;
+  }
+
+  function drawBlackHole(view, g, width, height, days, labels = true) {
+    const p = view.project(view.blackHole.position, width, height);
+    if (!p) return null;
+    const zoom = Math.log(Math.max(1, 42000 / view.camera.distance));
+    const radius = clamp(
+      3.5 + zoom * 11 + 5.5 * smooth(0, 1.8, zoom),
+      3.5,
+      Math.max(9, Math.min(width * 0.15, height * 0.19)),
+    );
+    if (
+      p.x + radius * 3 < 0 ||
+      p.x - radius * 3 > width ||
+      p.y + radius * 3 < 0 ||
+      p.y - radius * 3 > height
+    )
+      return null;
+    const detailed = view.selected === view.blackHole.id && view.camera.distance < 100;
+    const phase = view.reducedMotion ? 0 : wrap(days * 0.08);
+    const flattening = clamp(Math.abs(Math.sin(view.camera.pitch)) * 0.72, 0.12, 0.72);
+    const glow = g.createRadialGradient(p.x, p.y, 0, p.x, p.y, radius * 3.4);
+    glow.addColorStop(0, '#ffe6bc30');
+    glow.addColorStop(0.35, '#edb7751c');
+    glow.addColorStop(0.7, '#a87c7210');
+    glow.addColorStop(1, '#a87c7200');
+    g.globalAlpha = 1;
+    g.fillStyle = glow;
+    g.fillRect(p.x - radius * 3.4, p.y - radius * 3.4, radius * 6.8, radius * 6.8);
+    // Differential motion in the emitting gas. Draw the far arcs before
+    // the silhouette, then the foreground streams across its lower rim.
+    const streams = (front) => {
+      const random = randomSeed(672);
+      g.save();
+      g.translate(p.x, p.y);
+      g.globalCompositeOperation = 'lighter';
+      g.lineCap = 'butt';
+      // A broad base of unresolved streams supports the finer emitting arcs.
+      const path = (a, orbit, offset) => {
+        const x = Math.cos(a) * orbit * radius;
+        const sine = Math.sin(a);
+        const lens =
+          radius *
+          (sine > 0 ? 0.37 : 1.13) *
+          sine *
+          Math.exp((-x * x) / (radius * radius * 1.58)) *
+          (1 - flattening);
+        return [x, radius * (sine * orbit * flattening + offset) + lens];
+      };
+      const start = front ? 0 : Math.PI;
+      const steps = radius < 18 ? 16 : 64;
+      for (let band = 0; band < 8; band++) {
+        const r = 1.22 + band * 0.095;
+        g.strokeStyle = band < 2 ? '#ffe0ae' : '#ff9044';
+        g.globalAlpha = (0.09 + 0.15 * (1 - smooth(4, 18, radius))) * (1 - band / 8);
+        g.lineWidth = Math.max(1, radius * 0.2);
+        g.beginPath();
+        for (let k = 0; k <= steps; k++) {
+          const [x, y] = path(start + (k * Math.PI) / steps, r, 0);
+          if (k) g.lineTo(x, y);
+          else g.moveTo(x, y);
+        }
+        g.stroke();
+      }
+      if (radius < 18) {
+        g.restore();
+        return;
+      }
+      g.lineCap = 'round';
+      for (let i = 0; i < 132; i++) {
+        const orbit = 1.16 + random() ** 1.45 * 1.55;
+        const angle = random() * TAU + phase * (orbit < 1.52 ? 3 : orbit < 2 ? 2 : 1);
+        const span = 0.19 + random() * 1.42;
+        const t = 1 - (orbit - 1.16) / 1.55;
+        const thickness = 0.025 * (random() - 0.5);
+        const heat = (0.055 + 0.26 * t * t) * (0.62 + 0.38 * Math.cos(angle));
+        g.lineWidth = Math.max(0.6, radius * (0.003 + 0.017 * random()));
+        g.strokeStyle = orbit < 1.42 ? '#ffe7bc' : orbit < 1.93 ? '#ffae62' : '#e16b41';
+        g.globalAlpha = heat;
+        let pen = false;
+        g.beginPath();
+        for (let k = 0; k <= 20; k++) {
+          const a = angle + (span * k) / 20;
+          const sine = Math.sin(a);
+          if (sine > 0 !== front) {
+            pen = false;
+            continue;
+          }
+          const [x, y] = path(a, orbit + thickness + 0.013 * Math.sin(6 * a + 3 * orbit), thickness);
+          if (pen) g.lineTo(x, y);
+          else g.moveTo(x, y);
+          pen = true;
+        }
+        g.stroke();
+      }
+      g.restore();
+    };
+    g.save();
+    g.translate(p.x, p.y);
+    g.scale(1, flattening);
+    const gas = g.createRadialGradient(0, 0, 0, 0, 0, radius * 2.9);
+    gas.addColorStop(0, '#ffe6b800');
+    gas.addColorStop(0.26, '#ffe6b870');
+    gas.addColorStop(0.4, '#f8d5a66b');
+    gas.addColorStop(0.58, '#ddb18b38');
+    gas.addColorStop(0.8, '#b4877615');
+    gas.addColorStop(1, '#b4877600');
+    g.globalAlpha = view.reducedMotion ? 1 : 0.96 + 0.04 * Math.cos(phase);
+    g.fillStyle = gas;
+    g.fillRect(-radius * 2.9, -radius * 2.9, radius * 5.8, radius * 5.8);
+    g.restore();
+    g.globalAlpha = 1;
+    streams(false);
+    const silhouette = g.createRadialGradient(p.x, p.y, 0, p.x, p.y, radius * 1.02);
+    silhouette.addColorStop(0, '#010205');
+    silhouette.addColorStop(0.96, '#010205');
+    silhouette.addColorStop(1, '#01020500');
+    g.fillStyle = silhouette;
+    g.fillRect(p.x - radius * 1.02, p.y - radius * 1.02, radius * 2.04, radius * 2.04);
+    // Continuous radial emission gives an antialiased ivory/gold photon ring.
+    const ring = g.createRadialGradient(p.x, p.y, 0, p.x, p.y, radius * 1.5);
+    ring.addColorStop(0, '#ffd79a00');
+    ring.addColorStop(0.64, '#ffd79a00');
+    ring.addColorStop(0.675, '#fff4dce6');
+    ring.addColorStop(0.7, '#ffe2b69e');
+    ring.addColorStop(0.76, '#efb87830');
+    ring.addColorStop(1, '#efb87800');
+    g.fillStyle = ring;
+    g.fillRect(p.x - radius * 1.5, p.y - radius * 1.5, radius * 3, radius * 3);
+    streams(true);
+    // Schwarzschild shadow radius = sqrt(27)/2 times the event horizon radius.
+    const horizonRadius = (radius * 2) / Math.sqrt(27);
+    const guide = detailed && view.horizonGuide;
+    if (guide) {
+      g.strokeStyle = '#a8daf2b0';
+      g.lineWidth = 1;
+      g.setLineDash([3, 4]);
+      g.beginPath();
+      g.arc(p.x, p.y, horizonRadius, 0, TAU);
+      g.stroke();
+      g.setLineDash([]);
+      g.font = '12px system-ui';
+      g.fillStyle = '#c3e8fa';
+      g.fillText('Horizonte de eventos · guia', p.x - 78, p.y + radius * 1.67);
+      g.font = '10px system-ui';
+      g.fillStyle = '#b9b4ab';
+      g.fillText('Silhueta aparente maior que o horizonte', p.x - 100, p.y + radius * 1.67 + 19);
+    }
+    const selected = view.selected === view.blackHole.id;
+    if ((labels || selected) && !detailed && p.x >= 0 && p.x <= width && p.y >= 0 && p.y <= height) {
+      // The inspector already carries the description. On small screens
+      // place the name clear of the bright midplane and the Sun's callout.
+      const compact = width < 760 || p.x + radius + 240 > width;
+      const x = compact ? clamp(p.x - 42, 8, width - 100) : p.x + radius * 1.2 + 8;
+      const y = compact ? p.y + radius * 1.3 + 24 : p.y - radius * 0.9;
+      g.save();
+      g.lineWidth = 3;
+      g.lineJoin = 'round';
+      g.strokeStyle = '#060a16df';
+      g.font = '12px system-ui';
+      g.fillStyle = '#ffd397';
+      g.strokeText(view.blackHole.name, x, y);
+      g.fillText(view.blackHole.name, x, y);
+      if (!compact && !selected) {
+        const hint = 'Centro galáctico · clique para inspecionar';
+        g.font = '10px system-ui';
+        g.fillStyle = '#c5ad93';
+        g.strokeText(hint, x, y + 17);
+        g.fillText(hint, x, y + 17);
+      }
+      g.restore();
+    }
+    return {
+      id: view.blackHole.id,
+      x: p.x,
+      y: p.y,
+      r: Math.max(12, radius * 1.3),
+      depth: p.depth,
+      shadow_radius: radius,
+      event_horizon_radius: horizonRadius,
+      guide,
+      phase,
+      scale_exaggerated: true,
+    };
+  }
+
+  function createGlowSprite() {
+    const canvas =
+      typeof OffscreenCanvas === 'function'
+        ? new OffscreenCanvas(128, 128)
+        : globalThis.window?.document?.createElement('canvas');
+    if (!canvas) return null;
+    canvas.width = canvas.height = 128;
+    const context = canvas.getContext('2d');
+    if (!context) return null;
+    const haze = context.createRadialGradient(64, 64, 0, 64, 64, 64);
+    haze.addColorStop(0, 'rgba(134,160,255,1)');
+    haze.addColorStop(0.45, 'rgba(100,113,210,.466667)');
+    haze.addColorStop(1, '#667bdd00');
+    context.fillStyle = haze;
+    context.fillRect(0, 0, 128, 128);
+
+    return canvas;
+  }
+  function drawStellarGlow(view, g, width, height, days, alpha) {
+    if (alpha <= 0) return;
+    // Diffuse starlight follows the same density-wave phase as the model stars.
+    // No occlusion or illumination changes are applied to planetary materials.
+    const sprite = view.stellarGlowSprite();
+    if (sprite) g.globalCompositeOperation = 'lighter';
+    g.globalAlpha = alpha;
+    for (let arm = 0; arm < SPIRAL_MODEL.arms; arm++) {
+      for (let i = 0; i < 30; i++) {
+        const radius = 1800 + i * 420;
+        const angle =
+          spiralPhase(radius) +
+          (arm * TAU) / SPIRAL_MODEL.arms +
+          wrap(((TAU * days) / SOLAR_TURN_DAYS) * SPIRAL_MODEL.pattern_rate);
+        const p = view.project(
+          [radius * Math.cos(angle), radius * Math.sin(angle), 0],
+          width,
+          height,
+        );
+        if (!p) continue;
+        const size = clamp(p.scale * (700 + radius * 0.078), 1, 125);
+        const fade = Math.sin((i / 30) * Math.PI);
+        if (p.x + size < 0 || p.x - size > width || p.y + size < 0 || p.y - size > height) continue;
+        if (sprite) {
+          g.globalAlpha = alpha * fade * 0.225;
+          g.drawImage(sprite, p.x - size, p.y - size, size * 2, size * 2);
+          continue;
+        }
+        const haze = g.createRadialGradient(p.x, p.y, 0, p.x, p.y, size);
+        haze.addColorStop(0, `rgba(134,160,255,${0.225 * fade})`);
+        haze.addColorStop(0.45, `rgba(100,113,210,${0.105 * fade})`);
+        haze.addColorStop(1, '#667bdd00');
+        g.fillStyle = haze;
+        g.fillRect(p.x - size, p.y - size, size * 2, size * 2);
+      }
+    }
+    if (sprite) g.globalCompositeOperation = 'source-over';
+    g.globalAlpha = alpha;
+    const center = view.project([0, 0, 0], width, height);
+    if (center) {
+      const size = clamp(center.scale * 3300, 1, 300);
+      const core = g.createRadialGradient(center.x, center.y, 0, center.x, center.y, size);
+      core.addColorStop(0, '#ffe9b78a');
+      core.addColorStop(0.16, '#f9c98b50');
+      core.addColorStop(0.45, '#cf9b8b24');
+      core.addColorStop(1, '#bb8bc000');
+      g.fillStyle = core;
+      g.fillRect(center.x - size, center.y - size, size * 2, size * 2);
+    }
+    g.globalAlpha = 1;
+  }
+
+  function drawGalaxyLabels(
+    context,
+    { width, height, selected, distance, sun, blackHole, labels, visible, hits },
+  ) {
+    // Prefer resolved systems. Crowded neighbourhoods get short leaders and
+    // a bounded set of labels, while every star keeps its original hit target.
+    const mobile = width < 760;
+    const markers = [];
+    const reserved = [];
+    const anchors = [];
+    const top = mobile ? 152 : 172;
+    const bottom = Math.max(top + 28, height - (mobile ? (selected ? 364 : 205) : 166));
+    const left = mobile ? 8 : Math.min(286, width * 0.3);
+    const right = width - (selected && !mobile ? Math.min(306, width * 0.27) : 10);
+    const overview = distance >= 2500;
+    const limit = clamp(
+      Math.floor(((right - left) * (bottom - top)) / (overview ? 18000 : 28500)),
+      2,
+      mobile ? 5 : overview ? 24 : 12,
+    );
+    if (blackHole)
+      reserved.push({
+        x: blackHole.x - blackHole.r * 1.5,
+        y: blackHole.y - blackHole.r,
+        w: blackHole.r * 3,
+        h: blackHole.r * 2,
+      });
+    if (sun && sun.y >= 90 && sun.y <= height - 180) {
+      const above = sun.y < height * 0.44 && sun.y > 225;
+      reserved.push({ x: sun.x - 84, y: sun.y - (above ? 72 : 13), w: 168, h: 86 });
+    }
+    const clear = (box) =>
+      box.x >= left &&
+      box.x + box.w <= right &&
+      box.y >= top &&
+      box.y + box.h <= bottom &&
+      !reserved.some(
+        (b) =>
+          box.x < b.x + b.w + 6 &&
+          box.x + box.w + 6 > b.x &&
+          box.y < b.y + b.h + 6 &&
+          box.y + box.h + 6 > b.y,
+      );
+    const chosen = (s) => Number(s.star.id === selected);
+    const showNames = labels && !(blackHole && distance < 100);
+    const explorers = showNames
+      ? visible
+          .filter((s) => s.star.explorable)
+          .sort(
+            (a, b) =>
+              chosen(b) - chosen(a) ||
+              Number(b.star.id === 'sun') - Number(a.star.id === 'sun') ||
+              a.p.depth - b.p.depth,
+          )
+      : [];
+    const rows = overview ? [0, -1, 1, -2, 2, -3, 3, -4, 4, -5, 5] : [0, -1, 1, -2, 2, -3, 3];
+    context.font = '11px system-ui';
+    for (const { star, p } of explorers) {
+      if (markers.length >= limit) break;
+      if (star.id === 'sun' && explorers.length > 1 && sun && sun.y >= 90 && sun.y <= height - 180)
+        continue;
+      if (star.id !== selected && (p.x < left || p.x > right || p.y < top || p.y > bottom)) continue;
+      if (anchors.some((a) => Math.hypot(a.x - p.x, a.y - p.y) < (overview ? 33 : 52))) continue;
+      const w = clamp(
+        (context.measureText(star.name)?.width ?? star.name.length * 7) + 31,
+        72,
+        Math.min(170, right - left),
+      );
+      const h = 23;
+      let box;
+      for (const row of rows) {
+        for (const side of [1, -1]) {
+          const candidate = {
+            x: Math.round(p.x + (side > 0 ? 15 : -w - 15)),
+            y: Math.round(p.y - h / 2 + row * 29),
+            w,
+            h,
+          };
+          if (star.id === selected || !markers.length) {
+            candidate.x = clamp(candidate.x, left, right - w);
+            candidate.y = clamp(candidate.y, top, bottom - h);
+          }
+          if (clear(candidate)) {
+            box = candidate;
+            break;
+          }
+        }
+        if (box) break;
+      }
+      if (!box) continue;
+      reserved.push(box);
+      anchors.push(p);
+      markers.push({ ...box, id: star.id });
+      context.strokeStyle = '#9de4ce';
+      context.lineWidth = 1.25;
+      context.beginPath();
+      context.arc(p.x, p.y, 8, 0, TAU);
+      context.stroke();
+      context.strokeStyle = '#9de4ce88';
+      context.lineWidth = 1;
+      context.beginPath();
+      context.moveTo(p.x, p.y);
+      context.lineTo(clamp(p.x, box.x, box.x + w), box.y + h / 2);
+      context.stroke();
+      context.fillStyle = star.id === selected ? '#28394d' : '#0b1726f5';
+      context.fillRect(box.x, box.y, w, h);
+      context.strokeStyle = '#9de4ce70';
+      context.strokeRect(box.x + 0.5, box.y + 0.5, w - 1, h - 1);
+      context.fillStyle = '#b9f4df';
+      context.fillText('◉ ' + star.name, box.x + 7, box.y + 16, w - 12);
+      hits.push({
+        id: star.id,
+        x: box.x + w / 2,
+        y: box.y + h / 2,
+        w,
+        h,
+        r: 10,
+        priority: 2,
+        depth: p.depth,
+      });
+    }
+    if (showNames) {
+      context.font = '12px system-ui';
+      const named = visible.filter(
+        (s) => !s.star.explorable && (chosen(s) || (s.star.catalog && distance < 2500)),
+      );
+      named.sort(
+        (a, b) => chosen(b) - chosen(a) || (a.star.magnitude || 0) - (b.star.magnitude || 0),
+      );
+      let count = 0;
+      for (const { star, p } of named) {
+        const box = { x: p.x + 10, y: p.y - 17, w: Math.max(48, star.name.length * 7), h: 17 };
+        if (!clear(box)) continue;
+        reserved.push(box);
+        context.fillStyle = star.id === selected ? '#e2d8ff' : '#c8d4e5';
+        context.fillText(star.name, box.x, box.y + 12);
+        if (++count >= limit) break;
+      }
+    }
+
+    return markers;
+  }
+
+  // These scripts are loaded in stages. Resolve them on demand so late assets
+  // and optional services work in the offline launcher and isolated render tests.
+  const getInterstellar = () => window.OrbitaInterstellar;
+  const getLab = () => window.OrbitaLab;
+  const getPlanetRenderer = () => window.OrbitaPlanetRenderer;
+  const getStarCatalog = () => window.ORBITA_STAR_CATALOG;
+
+  function makeCatalog(source) {
+    const sun = source?.sun_galactocentric_pc || [-8200, 0, 17];
+    const hosts = new Map((source?.planetary_systems || []).map((s) => [s.star_id, s]));
+    return [
+      {
+        id: 'sun',
+        name: 'Sol',
+        kind: 'star',
+        catalog: true,
+        explorable: true,
+        spectral_class: 'G',
+        color: colors.G,
+        magnitude: -26.74,
+        distance_pc: 0,
+        position: [...sun],
+      },
+      ...(source?.stars || []).map((s) => {
+        const host = hosts.get(s.id);
+        const color = stellarColor(
+          s.spectral_class,
+          host?.luminosity_solar,
+          host?.stellar_radius_solar,
+          colors.A,
+        );
+        return {
+          ...s,
+          catalog_distance_pc: s.distance_pc,
+          distance_pc: Math.hypot(...s.equatorial_pc),
+          kind: 'star',
+          catalog: true,
+          color,
+          position: toGalactic(s.equatorial_pc).map((v, k) => v + sun[k]),
+        };
+      }),
+    ];
+  }
+
+  function diskShell() {
+    const vertices = [];
+    const step = TAU / 24;
+    const point = (i, j) => {
+      const a = i * step;
+      const b = j * step;
+      const r = Math.cos(b);
+      return [r * Math.cos(a), r * Math.sin(a), Math.sin(b)];
+    };
+    for (let i = 0; i < 24; i++)
+      for (let j = -6; j < 6; j++) {
+        const a = point(i, j);
+        const b = point(i + 1, j);
+        const c = point(i, j + 1);
+        const d = point(i + 1, j + 1);
+        vertices.push(...a, ...b, ...c, ...c, ...b, ...d);
+      }
+    return new Float32Array(vertices);
+  }
+  const diskAxes = 'vec3(17.,17.,5.6)';
+  const diskVertex = `
+attribute vec3 aShell;
+uniform vec4 uBasis, uScreen;
+uniform vec3 uEye;
+varying vec3 vRay;
+void main() {
+  vRay = aShell * ${diskAxes} * 1.03 - uEye;
+  float y = dot(vRay.xy, uBasis.yx);
+  float depth = -uBasis.z * y - uBasis.w * vRay.z;
+  vec2 view = vec2(dot(vRay.xy, vec2(uBasis.x, -uBasis.y)), uBasis.z * vRay.z - uBasis.w * y);
+  gl_Position = vec4(uScreen.xy * depth + view * uScreen.zw, 0., depth);
+}
+`;
+  const diskFragment = `
+precision highp float;
+varying vec3 vRay;
+uniform sampler2D uNoise;
+uniform vec3 uEye;
+uniform vec2 uSpiral;
+uniform float uOpacity;
+
+// For an ellipsoidal Gaussian the peak on a ray is its closest point
+// in scaled space. This also works exactly in the plane of the galaxy.
+vec3 peak(vec3 axes) {
+  vec3 d = vRay / axes;
+  return uEye + vRay * max(0., -dot(uEye / axes, d) / dot(d, d));
+}
+float density(vec3 p) {
+  return exp(-dot(p, p));
+}
+vec3 noise(vec2 p) {
+  return texture2D(uNoise, p).rgb - .5;
+}
+// Smooth the largest cells before warping the finer bands of gas.
+vec3 smoothNoise(vec2 p) {
+  vec2 q = p * 256. - .5;
+  return noise((floor(q) + smoothstep(0., 1., fract(q)) + .5) / 256.);
+}
+vec3 clouds(vec2 p) {
+  mat2 spin = mat2(1.74, 1.23, -1.23, 1.74);
+  vec3 broad = smoothNoise(p);
+  p = spin * (p + broad.xy * .0025);
+  vec3 eddy = smoothNoise(p);
+  p = spin * (p + eddy.yz * .0021);
+  vec3 wisps = noise(p);
+  p = spin * (p + wisps.xz * .0019);
+  return broad * .33 + eddy * .31 + wisps * .26 + noise(p) * .23 + noise(spin * p) * .17;
+}
+void main() {
+  vec3 envelope = peak(${diskAxes}) / ${diskAxes};
+  float extent = dot(envelope, envelope);
+  float edge = 1. - smoothstep(.035, .17, abs(uEye.z) / max(length(uEye), .001));
+  vec3 disk = peak(vec3(10., 10., .52));
+  float r = max(.1, length(disk.xy));
+  float fade = 1. - smoothstep(9.8, 15.4, r);
+  float height = disk.z / .52;
+  float plane = fade * exp(-height * height);
+  float halo = density(peak(vec3(9.8, 9.8, 1.1)) / vec3(9.8, 9.8, 1.1));
+  // Shear turbulent gas along the flow. Give it vertical structure
+  // for grazing lines of sight, without a seam at the polar meridian.
+  float turn = log(r / 8.2) * 1.97;
+  vec2 stream = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * disk.xy;
+  vec3 drift = smoothNoise(disk.xy / 840.);
+  vec3 spurs = smoothNoise(stream / 530.);
+  vec3 grain = noise(disk.xy / 15.) + noise(disk.xy / 6.7) * .65;
+  vec3 gas = clouds((stream + drift.xy * .62 + grain.xy * .058) / 280.);
+  vec2 patch = disk.xy + .24 * gas.xy;
+  vec3 knots = noise(patch / 52.) * .72 + noise(patch / 21.) * .51;
+  // At grazing angles many arms overlap. Sample a nearer cross-section
+  // of the disk for the vertical structure, avoiding foreshortened streaks.
+  float lane = 0.;
+  if (edge > 0.) {
+    float distance = length(uEye.xy);
+    vec2 radial = uEye.xy / max(distance, .001);
+    vec2 tangent = vec2(-radial.y, radial.x);
+    float depth = max(distance - 6.5, distance * .55);
+    vec3 ray = normalize(vRay);
+    vec3 front = uEye + ray * (depth / max(.25, -dot(ray.xy, radial)));
+    float arc = atan(uEye.y, uEye.x) / 6.2831853;
+    vec2 section = vec2(arc + dot(tangent, front.xy) / 59., front.z / 22.);
+    vec3 filaments = noise(section) * .52 + noise(section * 2.) * .37 + noise(section * 5.) * .26;
+    gas = mix(gas, filaments, edge);
+    grain = mix(grain, noise(section * 8.), edge);
+    knots = mix(knots, noise(section * 3.), edge);
+    drift *= 1. - edge;
+    lane = front.z * 4.7 + filaments.z * .78;
+  }
+  float phase = atan(disk.y, disk.x + .00001) + log(r / 2.2) * uSpiral.y;
+  float wave = phase * uSpiral.x + drift.x * 1.65 + gas.x * 3.16 + knots.z * .64;
+  float arms = mix(pow(.5 + .5 * cos(wave), 2.), .26, edge);
+  float ridge = pow(.5 + .5 * cos(wave - .40 + gas.z * 3.5 + spurs.y * 3.4), 7.);
+  float lanes = pow(.5 + .5 * cos(wave + .86 + gas.y * 3.1 + spurs.z * 1.35), 6.);
+  float structure =
+      max(.08, 1. + 3.4 * gas.y + 1.6 * gas.z + knots.r * 1.5 + grain.g * 1.2 + drift.b * 1.35);
+  float stars = smoothstep(.13, .54, grain.b + knots.r * .39 + gas.y * .38);
+  float population = smoothstep(1.5, 3.8, r) * plane;
+
+  // The central bar and bulge are thicker than the young spiral arms.
+  vec3 bar = peak(vec3(4.9, 1.42, 1.18)) / vec3(4.9, 1.42, 1.18);
+  float core = length(peak(vec3(1., 1., .79)) / vec3(1., 1., .79));
+  vec3 light = vec3(1., .59, .29) * (.87 * density(bar) + .78 * exp(-core * .46));
+  light += vec3(1., .92, .78) * 1.69 * exp(-core * .97);
+  light += vec3(.64, .63, 1.) * halo * (.15 + .25 * edge);
+  light *= 1. + plane * (gas.x * .7 + stars * .68 + grain.y * .4 + knots.x * .23);
+  vec3 young = mix(vec3(.26, .47, 1.), vec3(.68, .91, 1.), smoothstep(-.05, .38, gas.y));
+  float emission = mix((.41 * arms + .33 * ridge) * (.95 + spurs.x * .97) + .065, .58, edge);
+  light += young * emission * structure * population;
+  light += vec3(.68, .85, 1.) * stars * (.17 + .76 * arms) * population;
+  light +=
+      vec3(1., .10, .32) * smoothstep(.18, .41, gas.z + knots.g * .46) * arms * population * 1.7;
+
+  // A thin, irregular lane of foreground dust crosses the bulge in profile.
+  float dust = mix(lanes * population, exp(-lane * lane) * fade, edge);
+  dust *= smoothstep(-.41, .21, gas.z + knots.y * .4 + grain.g * .2) + edge * .46;
+  light *= exp(-vec3(1.48, 2.13, 2.62) * dust);
+  light += vec3(.09, .041, .036) * dust;
+  light = (1. - exp(-light)) * uOpacity * (1. - smoothstep(.57, 1., extent));
+  gl_FragColor = vec4(light, max(light.r, max(light.g, light.b)));
+}
+`;
+
+  // A single transparent point-cloud pass replaces thousands of Canvas paths.
+  // Positions and hit testing use the same projection as the GPU.
+  class GalacticStarLayer {
+    constructor() {
+      /** @type {number} */
+      this.backgroundWidth;
+      this.available = false;
+      this.data = new Float32Array(6500 * 7);
+      if (typeof WebGLRenderingContext === 'undefined' || !window.document) return;
+      this.canvas = window.document.createElement('canvas');
+      this.canvas.addEventListener('webglcontextlost', (event) => {
+        event.preventDefault();
+        this.available = false;
+      });
+      this.canvas.addEventListener('webglcontextrestored', () => this.initialize());
+      this.initialize();
+    }
+    initialize() {
+      this.available = false;
+      this.error = null;
+      try {
+        const gl = this.canvas.getContext('webgl', {
+          alpha: true,
+          premultipliedAlpha: true,
+          antialias: false,
+          depth: false,
+          stencil: false,
+          preserveDrawingBuffer: false,
+        });
+        if (!gl) return;
+        this.gl = gl;
+        const compile = (type, source) => {
+          const shader = gl.createShader(type);
+          gl.shaderSource(shader, source);
+          gl.compileShader(shader);
+          if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+            const log = gl.getShaderInfoLog(shader);
+            gl.deleteShader(shader);
+            throw new Error(log);
+          }
+          return shader;
+        };
+        const vertex = compile(
+          gl.VERTEX_SHADER,
+          `
+attribute vec3 aPoint;
+attribute vec4 aColor;
+uniform vec2 uSize;
+uniform float uDpr;
+varying vec4 vColor;
+varying float vRadius;
+void main() {
+  gl_Position = vec4(aPoint.x / uSize.x * 2.0 - 1.0, 1.0 - aPoint.y / uSize.y * 2.0, 0.0, 1.0);
+  vRadius = aPoint.z * uDpr;
+  gl_PointSize = ceil(vRadius * 6.0 + 2.0);
+  vColor = aColor;
+}
+`,
+        );
+        const fragment = compile(
+          gl.FRAGMENT_SHADER,
+          `
+precision mediump float;
+varying vec4 vColor;
+varying float vRadius;
+void main() {
+  float size = ceil(vRadius * 6.0 + 2.0);
+  float distance = length((gl_PointCoord - .5) * size);
+  float d = distance / max(vRadius, .62);
+  float core = exp(-1.8 * d * d), halo = .17 * exp(-.39 * d * d) * smoothstep(.6, 1.4, vRadius);
+  float alpha = vColor.a * min(1., core + halo);
+  gl_FragColor = vec4(mix(vColor.rgb, vec3(1.), .53 * core) * alpha, alpha);
+}
+`,
+        );
+        this.program = gl.createProgram();
+        gl.attachShader(this.program, vertex);
+        gl.attachShader(this.program, fragment);
+        gl.linkProgram(this.program);
+        gl.deleteShader(vertex);
+        gl.deleteShader(fragment);
+        if (!gl.getProgramParameter(this.program, gl.LINK_STATUS))
+          throw new Error('Galactic program');
+        this.buffer = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
+        gl.bufferData(gl.ARRAY_BUFFER, this.data.byteLength, gl.DYNAMIC_DRAW);
+        this.point = gl.getAttribLocation(this.program, 'aPoint');
+        this.color = gl.getAttribLocation(this.program, 'aColor');
+        this.size = gl.getUniformLocation(this.program, 'uSize');
+        this.dpr = gl.getUniformLocation(this.program, 'uDpr');
+        this.initializeDisk(compile);
+        this.available = true;
+      } catch (error) {
+        this.error = error.message;
+        this.available = false;
+      }
+    }
+    initializeDisk(compile) {
+      const gl = this.gl;
+      const program = gl.createProgram();
+      for (const [type, source] of [
+        [gl.VERTEX_SHADER, diskVertex],
+        [gl.FRAGMENT_SHADER, diskFragment],
+      ]) {
+        const shader = compile(type, source);
+        gl.attachShader(program, shader);
+        gl.deleteShader(shader);
+      }
+      gl.linkProgram(program);
+      if (!gl.getProgramParameter(program, gl.LINK_STATUS))
+        throw new Error(gl.getProgramInfoLog(program));
+      const shell = gl.createBuffer();
+      const vertices = diskShell();
+      gl.bindBuffer(gl.ARRAY_BUFFER, shell);
+      gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW);
+      const noise = new Uint8Array(256 * 256 * 3);
+      const random = randomSeed(2841);
+      for (let i = 0; i < noise.length; i++) noise[i] = random() * 256;
+      const texture = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, 256, 256, 0, gl.RGB, gl.UNSIGNED_BYTE, noise);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      const uniforms =
+        /** @type {Record<'uBasis'|'uScreen'|'uEye'|'uSpiral'|'uOpacity',WebGLUniformLocation>} */ (
+          Object.fromEntries(
+            ['uBasis', 'uScreen', 'uEye', 'uSpiral', 'uOpacity'].map((k) => [
+              k,
+              gl.getUniformLocation(program, k),
+            ]),
+          )
+        );
+      this.disk = {
+        program,
+        shell,
+        count: vertices.length / 3,
+        attribute: gl.getAttribLocation(program, 'aShell'),
+        ...uniforms,
+      };
+    }
+    drawDisk(width, height, c, days, alpha, selected) {
+      const gl = this.gl;
+      const d = this.disk;
+      const yaw = c.yaw + c.frameRotation;
+      const pattern = wrap(((TAU * days) / SOLAR_TURN_DAYS) * SPIRAL_MODEL.pattern_rate);
+      const angle = yaw + pattern;
+      const cp = Math.cos(c.pitch);
+      const sp = Math.sin(c.pitch);
+      const [x, y, z] = rotate(c.center, -pattern);
+      const radius = c.distance * cp;
+      const opacity = alpha * smooth(1500, 6500, c.distance);
+      if (!opacity) return;
+      const focal = Math.min(width, height) * 1.16;
+      gl.useProgram(d.program);
+      gl.bindBuffer(gl.ARRAY_BUFFER, d.shell);
+      gl.enableVertexAttribArray(d.attribute);
+      gl.vertexAttribPointer(d.attribute, 3, gl.FLOAT, false, 0, 0);
+      gl.uniform4f(d.uBasis, Math.cos(angle), Math.sin(angle), cp, sp);
+      gl.uniform3f(
+        d.uEye,
+        (x + radius * Math.sin(angle)) / 1000,
+        (y + radius * Math.cos(angle)) / 1000,
+        (z + c.distance * sp) / 1000,
+      );
+      gl.uniform4f(
+        d.uScreen,
+        width < 760 ? 0.06 : 0.16,
+        width < 760 && selected === CENTRAL_BLACK_HOLE.id ? 0.32 : 0.12,
+        (2 * focal) / width,
+        (2 * focal) / height,
+      );
+      gl.uniform2f(
+        d.uSpiral,
+        SPIRAL_MODEL.arms,
+        1 / Math.tan((SPIRAL_MODEL.pitch_degrees * Math.PI) / 180),
+      );
+      gl.uniform1f(d.uOpacity, opacity);
+      gl.disable(gl.BLEND);
+      gl.enable(gl.CULL_FACE);
+      gl.drawArrays(gl.TRIANGLES, 0, d.count);
+      gl.disable(gl.CULL_FACE);
+      gl.disableVertexAttribArray(d.attribute);
+    }
+    attach(target) {
+      if (!this.available || !target?.parentNode) return false;
+      if (!this.direct) {
+        this.canvas.className = 'galaxy-star-layer';
+        this.canvas.setAttribute('aria-hidden', 'true');
+        target.parentNode.insertBefore(this.canvas, target);
+        this.direct = true;
+      }
+      return true;
+    }
+    draw(context, width, height, visible, selected, alpha, camera, days) {
+      if (!this.available || this.gl.isContextLost()) return false;
+      const gl = this.gl;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = Math.round(width * dpr);
+      const h = Math.round(height * dpr);
+      if (this.canvas.width !== w || this.canvas.height !== h) {
+        this.canvas.width = w;
+        this.canvas.height = h;
+      }
+      // Resolve fewer bright points per pixel when the entire disk is
+      // compressed into a narrow band or fits in a small viewport.
+      const tilt = camera ? Math.abs(Math.sin(camera.pitch) + camera.center[2] / camera.distance) : 1;
+      const resolution = camera ? (Math.min(width, height) * 42000) / camera.distance : 800;
+      const exposure = alpha * (0.27 + 0.73 * smooth(200, 1150, resolution));
+      const diskExposure = exposure * (0.07 + 0.93 * smooth(0, 0.46, tilt));
+      const bulgeExposure = exposure * (0.1 + 0.39 * smooth(0.02, 0.32, tilt));
+      let offset = 0;
+      for (const { star, p } of visible) {
+        if (star.catalog || star.id === selected) continue;
+        const rgb = parseInt(star.color.slice(1), 16);
+        const power = star.brightness ** 4;
+        this.data[offset++] = p.x;
+        this.data[offset++] = p.y;
+        this.data[offset++] = 0.38 + power * 0.95;
+        this.data[offset++] = (rgb >> 16) / 255;
+        this.data[offset++] = ((rgb >> 8) & 255) / 255;
+        this.data[offset++] = (rgb & 255) / 255;
+        this.data[offset++] =
+          (star.orbit.population === 'bulge' ? bulgeExposure : diskExposure) * (0.38 + 0.62 * power);
+      }
+      gl.viewport(0, 0, w, h);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      if (alpha > 0 && camera) this.drawDisk(width, height, camera, days, alpha, selected);
+      gl.useProgram(this.program);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.data.subarray(0, offset));
+      gl.enableVertexAttribArray(this.point);
+      gl.vertexAttribPointer(this.point, 3, gl.FLOAT, false, 28, 0);
+      gl.enableVertexAttribArray(this.color);
+      gl.vertexAttribPointer(this.color, 4, gl.FLOAT, false, 28, 12);
+      gl.uniform2f(this.size, width, height);
+      gl.uniform1f(this.dpr, dpr);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_COLOR);
+      gl.drawArrays(gl.POINTS, 0, offset / 7);
+      if (!this.direct) {
+        context.globalAlpha = 1;
+        context.drawImage(this.canvas, 0, 0, width, height);
+      }
+      return true;
+    }
+  }
+
+  /* Build editable local scenarios from the documented exoplanet sample. */
+  const exoplanets = {
+    stellarInfo(body) {
+      const entry = getStarCatalog().stars.find((s) => s.name === body.name);
+      const spectral =
+        entry?.spectral_type ||
+        entry?.spectral_class ||
+        (body.name === 'Sol' ? 'G2V' : 'Não catalogada');
+      const size = body.radius / 695700;
+      const family =
+        entry?.id === 'aavso-v1400-centauri'
+          ? 'Pré-sequência principal'
+          : size > 10
+            ? 'Gigante'
+            : size > 2
+              ? 'Subgigante'
+              : spectral.startsWith('M')
+                ? 'Anã vermelha'
+                : 'Sequência principal';
+      const color = stellarColor(
+        entry?.spectral_class || spectral[0],
+        body.luminosity_solar,
+        size,
+        body.color,
+      );
+      return {
+        spectral,
+        label: spectral === 'Não catalogada' ? spectral : family + ' · ' + spectral,
+        color,
+      };
+    },
+    get(id) {
+      const source = getStarCatalog().planetary_systems;
+      if (this.systemSource !== source) {
+        this.systemSource = source;
+        this.systemIndex = new Map((source || []).map((s) => [s.star_id, s]));
+      }
+      return this.systemIndex.get(id);
+    },
+    create(id, epoch) {
+      const system = this.get(id);
+      if (!system) throw new Error('Sistema não disponível.');
+      const earthMassInSolarMasses = 3.0034896e-6;
+      const G = 0.0002959122082855911;
+      const star = {
+        id: 'sun',
+        name: system.name,
+        kind: 'star',
+        mass: system.stellar_mass_solar,
+        radius: system.stellar_radius_solar * 695700,
+        luminosity_solar: system.luminosity_solar,
+        color: system.stellar_mass_solar < 0.6 ? '#ffad82' : '#ffdc9a',
+        position: [0, 0, 0],
+        velocity: [0, 0, 0],
+      };
+      star.color = this.stellarInfo(star).color;
+      const colors = ['#d6a37b', '#c5b9aa', '#db9e78', '#92b4c6', '#b9ac91', '#abbed3', '#c0b6cc'];
+      const bodies = [
+        star,
+        ...system.planets.map((p, i) => {
+          const mass = p.mass_earth ?? p.radius_earth ** 3;
+          const radius = p.radius_earth ?? (mass > 30 ? 11.209 : Math.cbrt(mass));
+          const phase = i * 2.3999632297;
+          const e = p.eccentricity;
+          const a = p.semimajor_au;
+          const r = a * (1 - e);
+          const v = Math.sqrt((G * (star.mass + mass * earthMassInSolarMasses) * (1 + e)) / r);
+          const body = {
+            id: id + '-planet-' + i,
+            name: p.name,
+            kind: 'planet',
+            exoplanet_class: mass > 30 ? 'gas' : 'rock',
+            mass: mass * earthMassInSolarMasses,
+            radius: radius * 6371,
+            color: colors[i % colors.length],
+            position: [r * Math.cos(phase), r * Math.sin(phase), 0],
+            velocity: [-v * Math.sin(phase), v * Math.cos(phase), 0],
+          };
+          if (getLab()?.giant(body) || (radius * 6371 >= 15000 && (5514 * mass) / radius ** 3 < 3000))
+            body.exoplanet_class = 'gas';
+          return body;
+        }),
+      ];
+      // Put the complete system in its barycentric frame.
+      const total = bodies.reduce((s, b) => s + b.mass, 0);
+      const center = [0, 1, 2].map(
+        (k) => bodies.reduce((s, b) => s + b.mass * b.position[k], 0) / total,
+      );
+      const velocity = [0, 1, 2].map(
+        (k) => bodies.reduce((s, b) => s + b.mass * b.velocity[k], 0) / total,
+      );
+      for (const body of bodies) {
+        body.position = body.position.map((v, k) => v - center[k]);
+        body.velocity = body.velocity.map((v, k) => v - velocity[k]);
+      }
+      const scenario = {
+        version: 1,
+        clock_version: 2,
+        system_id: id,
+        epoch,
+        time: 0,
+        speed: 0.1,
+        paused: true,
+        collisions: true,
+        bodies,
+        events: [],
+        collision_count: 0,
+        revision: 0,
+      };
+      for (const body of bodies) getLab()?.ensure(body, scenario);
+      return scenario;
+    },
+  };
+
+  /* Object-based galactic scene. Coordinates are parsecs; perspective matches the solar view. */
+
+  class GalaxyRenderer {
+    constructor() {
+      /** @type {GalacticStarLayer} */
+      this.starLayer;
+      this.catalog = makeCatalog(getStarCatalog());
+      this.structural = generateStars();
+      this.blackHole = CENTRAL_BLACK_HOLE;
+      this.horizonGuide = true;
+      this.reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches || false;
+      this.objects = [...this.catalog, ...this.structural, this.blackHole];
+      this.byId = new Map(this.objects.map((s) => [s.id, s]));
+      this.camera = createCamera();
+      this.selected = null;
+      this.lastNow = null;
+      this.builds = 0;
+      this.key = '';
+      this.lastDays = 0;
+    }
+    get(id) {
+      return this.byId.get(id) || null;
+    }
+    position(star, days = 0) {
+      return star.kind === 'black_hole'
+        ? [...star.position]
+        : star.catalog
+          ? rotate(star.position, wrap((TAU * days) / SOLAR_TURN_DAYS))
+          : modelPosition(star, days);
+    }
+    project(point, width, height) {
+      return createProjection(
+        this.camera,
+        width,
+        height,
+        this.selected === this.blackHole.id,
+      )(point);
+    }
+    overview(immediate = false) {
+      overview(this.camera, immediate);
+    }
+    releaseFocus() {
+      releaseFocus(this.camera);
+    }
+    focus(id, distance) {
+      const star = this.get(id);
+      if (!star) return false;
+      focus(this.camera, star, this.position(star, this.lastDays), distance);
+      this.selected = id;
+      return true;
+    }
+    neighborhood() {
+      return this.focus('sun', 180);
+    }
+    zoom(factor) {
+      zoom(this.camera, factor);
+    }
+    orbit(dx, dy) {
+      orbit(this.camera, dx, dy);
+    }
+    pan(dx, dy, width, height) {
+      pan(this.camera, dx, dy, width, height);
+    }
+    top() {
+      this.camera.pitch = 1.56;
+    }
+    line(g, points, width, height, color, dashed = false) {
+      g.beginPath();
+      let active = false;
+      for (const point of points) {
+        const p = this.project(point, width, height);
+        if (!p || Math.abs(p.x) > width * 10 || Math.abs(p.y) > height * 10) {
+          active = false;
+          continue;
+        }
+        if (active) g.lineTo(p.x, p.y);
+        else g.moveTo(p.x, p.y);
+        active = true;
+      }
+      g.strokeStyle = color;
+      g.lineWidth = 1;
+      g.setLineDash(dashed ? [3, 5] : []);
+      g.stroke();
+      g.setLineDash([]);
+    }
+    drawBlackHole(g, width, height, days, labels = true) {
+      return drawBlackHole(this, g, width, height, days, labels);
+    }
+    stellarGlowSprite() {
+      if (this.glowSprite === undefined) this.glowSprite = createGlowSprite();
+      return this.glowSprite;
+    }
+    drawStellarGlow(g, width, height, days, alpha) {
+      return drawStellarGlow(this, g, width, height, days, alpha);
+    }
+    draw(
+      context,
+      width,
+      height,
+      {
+        days = 0,
+        now = 0,
+        labels = true,
+        orbits = false,
+        infrastructure = null,
+        territories = [],
+        missions = [],
+      } = {},
+    ) {
+      if (width <= 0 || height <= 0 || !Number.isFinite(days)) return null;
+      const c = this.camera;
+      const anchor = c.anchor && this.get(c.anchor);
+      updateCamera(c, anchor && this.position(anchor, days), now, this.lastNow);
+      this.lastNow = now;
+      this.lastDays = days;
+      labels = labels && c.distance < 12000;
+      if (this.key !== `${width}:${height}`) {
+        this.key = `${width}:${height}`;
+        this.builds++;
+      }
+      this.starLayer ??= new GalacticStarLayer();
+      const directStars =
+        this.starLayer.available &&
+        !this.starLayer.gl.isContextLost() &&
+        this.starLayer.attach(context.canvas);
+      context.globalAlpha = 1;
+      if (directStars) {
+        context.clearRect(0, 0, width, height);
+        if (this.starLayer.backgroundWidth !== width) {
+          this.starLayer.canvas.style.background = `radial-gradient(circle ${width * 0.7}px at 58% 44%, #0c1323, #030610)`;
+          this.starLayer.backgroundWidth = width;
+        }
+      } else {
+        context.fillStyle = '#080c15';
+        context.fillRect(0, 0, width, height);
+        const glow = context.createRadialGradient(
+          width * 0.58,
+          height * 0.44,
+          0,
+          width * 0.58,
+          height * 0.44,
+          width * 0.7,
+        );
+        glow.addColorStop(0, '#101a2b');
+        glow.addColorStop(1, '#080c15');
+        context.fillStyle = glow;
+        context.fillRect(0, 0, width, height);
+      }
+      getPlanetRenderer()?.drawStarfield(context, width, height, c.yaw, c.pitch, 0.32, false);
+      if (orbits && c.distance > 1500) {
+        for (const r of [4000, 8200, 12000, 16000])
+          this.line(
+            context,
+            Array.from({ length: 129 }, (_, i) => [
+              r * Math.cos((i * TAU) / 128),
+              r * Math.sin((i * TAU) / 128),
+              0,
+            ]),
+            width,
+            height,
+            '#9bb1da24',
+            true,
+          );
+      }
+      const structuralAlpha = clamp((c.distance - 900) / 2600, 0, 1);
+      const visible = [];
+      // Territory boundaries are a strategic overlay, not shadows on celestial bodies.
+      if (c.distance > 6000)
+        for (const sector of territories) {
+          const index = Number(sector.id.split('-')[1]);
+          const a = (index * TAU) / 12;
+          const b = a + TAU / 12 - 0.025;
+          const points = [];
+          for (let j = 0; j <= 18; j++) {
+            const angle = a + ((b - a) * j) / 18;
+            points.push([14500 * Math.cos(angle), 14500 * Math.sin(angle), 0]);
+          }
+          for (let j = 18; j >= 0; j--) {
+            const angle = a + ((b - a) * j) / 18;
+            points.push([4500 * Math.cos(angle), 4500 * Math.sin(angle), 0]);
+          }
+          const projected = points.map((p) => this.project(p, width, height));
+          if (projected.some((p) => !p)) continue;
+          context.save();
+          context.fillStyle = sector.progress === 1 ? '#71e8bb24' : '#ffc66e18';
+          context.strokeStyle = sector.progress === 1 ? '#87f3c4aa' : '#ffd38caa';
+          context.lineWidth = 1.5;
+          context.beginPath();
+          projected.forEach((p, i) => (i ? context.lineTo(p.x, p.y) : context.moveTo(p.x, p.y)));
+          context.closePath();
+          context.fill();
+          context.stroke();
+          const label = this.project(
+            [10000 * Math.cos((a + b) / 2), 10000 * Math.sin((a + b) / 2), 0],
+            width,
+            height,
+          );
+          if (label) {
+            context.fillStyle = sector.progress === 1 ? '#b7ffdd' : '#ffe0a1';
+            context.font = '11px sans-serif';
+            context.fillText(
+              (getInterstellar()?.SECTORS[index]?.name || 'Setor') +
+                ' ' +
+                Math.round(sector.progress * 100) +
+                '%',
+              label.x,
+              label.y,
+            );
+          }
+          // Industrial nodes appear as the sector is integrated.
+          for (let j = 0; j < Math.ceil(sector.progress * 20); j++) {
+            const angle = a + 0.04 + ((b - a - 0.08) * (j % 5)) / 4;
+            const r = 6000 + Math.floor(j / 5) * 2100;
+            const p = this.project([r * Math.cos(angle), r * Math.sin(angle), 0], width, height);
+            if (p) {
+              context.fillStyle = '#b2ffe5';
+              context.fillRect(p.x - 1.5, p.y - 1.5, 3, 3);
+            }
+          }
+          context.restore();
+        }
+      for (const mission of missions) {
+        const origin = this.get(mission.origin);
+        const target = this.get(mission.target);
+        if (!origin || !target) continue;
+        const a = this.position(origin, days);
+        const b = this.position(target, days);
+        this.line(
+          context,
+          [a, b],
+          width,
+          height,
+          mission.status === 'outpost' ? '#86edc56a' : '#ffd38c8a',
+        );
+        const p = this.project(b, width, height);
+        if (p && c.distance < 6000) {
+          context.save();
+          context.strokeStyle = mission.status === 'outpost' ? '#91ffd3' : '#ffd38c';
+          context.lineWidth = 1.5;
+          context.beginPath();
+          context.arc(p.x, p.y, 13, 0, TAU);
+          context.stroke();
+          context.restore();
+        }
+      }
+      if (!this.starLayer.available)
+        this.drawStellarGlow(context, width, height, days, structuralAlpha);
+      const selectedStar = this.get(this.selected);
+      const source =
+        structuralAlpha > 0
+          ? this.objects
+          : selectedStar && !selectedStar.catalog
+            ? [...this.catalog, selectedStar]
+            : this.catalog;
+      const projectStar = createProjection(
+        c,
+        width,
+        height,
+        this.selected === this.blackHole.id,
+      );
+      for (const star of source) {
+        if (star.kind === 'black_hole') continue;
+        if (
+          star.catalog &&
+          c.distance >= 2500 &&
+          star.id !== 'sun' &&
+          star.id !== this.selected &&
+          !labels
+        )
+          continue;
+        const p = projectStar(this.position(star, days));
+        if (p && p.x > -30 && p.x < width + 30 && p.y > -30 && p.y < height + 30)
+          visible.push({ star, p });
+      }
+
+      const hits = [];
+      this.starLayer.draw(context, width, height, visible, this.selected, structuralAlpha, c, days);
+      for (const { star, p } of visible) {
+        const prominent = star.catalog || star.id === this.selected;
+        const beacon = star.id === 'sun' || star.id === this.selected;
+        const apparent = clamp(3.4 - (star.magnitude || 0) * 0.3, 1.8, 5);
+        const r = beacon
+          ? star.id === 'sun'
+            ? 5.5
+            : apparent
+          : star.catalog
+            ? apparent * clamp(Math.sqrt(90 / p.depth), 0.27, 0.86)
+            : clamp((star.brightness ** 3 + 0.15) * 1.15, 0.35, 1.35);
+        if (prominent) {
+          context.globalAlpha = beacon ? 1 : clamp(r * 0.62, 0.42, 0.92);
+          context.fillStyle = star.color;
+          if (beacon || r > 1.7) {
+            const halo = context.createRadialGradient(p.x, p.y, 0, p.x, p.y, r * 5);
+            halo.addColorStop(0, star.color + 'aa');
+            halo.addColorStop(0.25, star.color + '34');
+            halo.addColorStop(1, star.color + '00');
+            context.fillStyle = halo;
+            context.fillRect(p.x - r * 5, p.y - r * 5, r * 10, r * 10);
+            const sphere = context.createRadialGradient(p.x, p.y, 0, p.x, p.y, r);
+            sphere.addColorStop(0, '#fff9ee');
+            sphere.addColorStop(0.62, star.color);
+            sphere.addColorStop(1, star.color + '96');
+            context.fillStyle = sphere;
+          }
+          context.beginPath();
+          context.arc(p.x, p.y, r, 0, TAU);
+          context.fill();
+          context.globalAlpha = 1;
+        }
+        if (prominent && (c.distance < 2500 || star.id === this.selected))
+          infrastructure?.(star, p, r);
+        // The catalogue occupies a small real neighborhood; don't select unresolved copies at galactic scale.
+        if (
+          (prominent && (c.distance < 2500 || star.id === 'sun' || star.id === this.selected)) ||
+          (!prominent && structuralAlpha > 0.5)
+        )
+          hits.push({
+            id: star.id,
+            x: p.x,
+            y: p.y,
+            r: Math.max(7, r + 3),
+            priority: prominent ? 1 : 0,
+            depth: p.depth,
+          });
+      }
+      context.globalAlpha = 1;
+      const picked = visible.find((s) => s.star.id === this.selected);
+      if (picked) {
+        context.strokeStyle = '#d2c3ffa0';
+        context.lineWidth = 1;
+        context.setLineDash([3, 4]);
+        context.beginPath();
+        context.arc(picked.p.x, picked.p.y, 10, 0, TAU);
+        context.stroke();
+        context.setLineDash([]);
+      }
+      const blackHole = this.drawBlackHole(context, width, height, days, labels);
+      if (blackHole) hits.push({ ...blackHole, priority: 3 });
+      const sun = this.project(this.position(this.get('sun'), days), width, height);
+      const markers = drawGalaxyLabels(context, {
+        width,
+        height,
+        selected: this.selected,
+        distance: c.distance,
+        sun,
+        blackHole,
+        labels,
+        visible,
+        hits,
+      });
+      this.hits = hits;
+      return {
+        sun,
+        hits,
+        blackHole,
+        labelsVisible: labels,
+        explorableMarkers: markers,
+        catalogCount: this.catalog.length,
+        visibleCount: visible.length,
+        scale_pc: c.distance,
+      };
+    }
+  }
+  GalaxyRenderer.StarLayer = GalacticStarLayer;
+  GalaxyRenderer.CENTRAL_BLACK_HOLE = CENTRAL_BLACK_HOLE;
+  GalaxyRenderer.SPIRAL_MODEL = SPIRAL_MODEL;
+  GalaxyRenderer.orbitFrequencies = orbitFrequencies;
+  GalaxyRenderer.spiralPhase = spiralPhase;
+  GalaxyRenderer.armStrength = armStrength;
+  GalaxyRenderer.modelPosition = modelPosition;
+  GalaxyRenderer.randomSeed = randomSeed;
+  GalaxyRenderer.rotationRate = rotationRate;
+  GalaxyRenderer.generateStars = generateStars;
+  GalaxyRenderer.toGalactic = toGalactic;
+  GalaxyRenderer.makeCatalog = makeCatalog;
+  GalaxyRenderer.SOLAR_TURN_DAYS = SOLAR_TURN_DAYS;
+  GalaxyRenderer.PC_LY = PC_LY;
+  GalaxyRenderer.stellarColor = stellarColor;
+
+  window.OrbitaGalaxyRenderer = GalaxyRenderer;
+  window.OrbitaExoplanets = exoplanets;
+
+})();

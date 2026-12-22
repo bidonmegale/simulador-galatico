@@ -1,0 +1,35 @@
+import { KM_PER_AU } from '../core/physics/units.js';
+/* Shared calculation for a live, unmodified reference scenario. */
+function orbitaReferenceStep(reference, actual) {
+  const remaining = actual.time - reference.state.time;
+  if (remaining < -1e-7) return { ready: false, time: reference.state.time };
+  if (remaining > 1e-10) reference.advance(remaining);
+  if (Math.abs(reference.state.time - actual.time) > 1e-7)
+    return { ready: false, time: reference.state.time };
+  const sun = actual.bodies.find((b) => b.id === 'sun');
+  const referenceSun = reference.state.bodies.find((b) => b.id === 'sun');
+  const lookup = new Map(reference.state.bodies.map((b) => [b.id, b]));
+  const differences = actual.bodies
+    .filter((b) => b.kind === 'planet' && lookup.has(b.id))
+    .map((b) => {
+      const before = lookup.get(b.id);
+      const frame = actual.reference_frame;
+      const inertial = frame
+        ? frame.position.map((p, k) => p + frame.velocity[k] * (actual.time - frame.time))
+        : [0, 0, 0];
+      const origin = sun && referenceSun ? sun.position : inertial;
+      const referenceOrigin = sun && referenceSun ? referenceSun.position : inertial;
+      const position = b.position.map((v, k) => v - origin[k]);
+      const previous = before.position.map((v, k) => v - referenceOrigin[k]);
+      return {
+        id: b.id,
+        name: b.name,
+        color: b.color,
+        position,
+        reference: previous,
+        km: Math.hypot(...position.map((v, k) => v - previous[k])) * KM_PER_AU,
+      };
+    });
+  return { ready: true, time: actual.time, differences };
+}
+export { orbitaReferenceStep };

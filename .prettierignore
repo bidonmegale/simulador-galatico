@@ -1,0 +1,10 @@
+# Gerados por build_offline.cjs
+/Abrir Galaxy Simulator.html
+/dist/
+/static/*.js
+/static/vendor/
+/static/assets/
+/previews/
+/docs/
+# Catálogos e dados de entrada
+/*.json

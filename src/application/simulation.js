@@ -1,0 +1,270 @@
+/** @import {SimulationState, SavedScenario, InitialState} from '../types/simulation' */
+/** @import {SimulationCommand, CommandData} from '../types/commands' */
+/** @typedef {{percent:number,time:number}} TimeProgress */
+import { driftConic } from '../core/physics/conics.js';
+import { integrate } from './integration.js';
+import { jumpOrbits, advanceYearSteps } from './time-jump.js';
+import { updateCatalog } from './catalog.js';
+import { cloneJson, validateNumber } from '../core/validation.js';
+import { parseScenario } from '../infrastructure/persistence/scenario.js';
+import { totalEnergy, accelerationsFor } from '../core/physics/gravity.js';
+import { placeSatellite } from '../core/physics/satellites.js';
+import { addBody } from './commands/add-body.js';
+import { launchCollision, launchDemoImpact } from './commands/launch-collision.js';
+/* Standalone browser engine: adaptive Velocity Verlet. */
+
+/**
+ * @param {object} dependencies
+ * @param {() => InitialState} dependencies.initialState
+ * @param {typeof import('../domain/planets/lab.js').lab} dependencies.lab
+ * @param {typeof import('../domain/collisions/collisions.js').collisions} dependencies.collisions
+ * @param {typeof import('../domain/planets/lab.js').interstellar} dependencies.interstellar
+ * @param {() => number} dependencies.nowMilliseconds
+ */
+export function createSimulation({
+  initialState,
+  lab,
+  collisions,
+  interstellar: expeditions,
+  nowMilliseconds,
+}) {
+  class LocalSimulation {
+    constructor() {
+      /** @type {SimulationState} */
+      this.state;
+      /** @type {(state: SimulationState, seconds:number) => number} */
+      this.playbackSpeed;
+      /** @type {(progress: TimeProgress) => void} */
+      this.onTimeProgress;
+      this.reset();
+    }
+
+    reset() {
+      this.state = Object.assign(cloneJson(initialState()), {
+        interstellar: expeditions.fresh(),
+        collisions: true,
+        events: [],
+        collision_count: 0,
+        clock_version: 2,
+      });
+      const today = new Date();
+      this.state.epoch = new Date(Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()))
+        .toISOString()
+        .replace('.000Z', 'Z');
+      this.state.engine = 'N-corpos + luas keplerianas';
+      this.referenceEnergy = this.energy();
+      this.last = nowMilliseconds();
+    }
+
+    energy() {
+      return totalEnergy(this.state.bodies);
+    }
+    acceleration() {
+      return accelerationsFor(this.state.bodies);
+    }
+
+    /** @param {number} days */
+    advance(days) {
+      return integrate(this, days, lab, collisions);
+    }
+    jumpOrbits(days, landings) {
+      return jumpOrbits(this, days, landings);
+    }
+    /** @param {number} years
+     * @param {(progress: TimeProgress) => void} [onProgress] */
+    advanceYears(years, onProgress) {
+      const steps = this.advanceYearSteps(years);
+      let step;
+      do {
+        step = steps.next();
+        if (step.done === false && step.value.percent % 10 === 0) onProgress?.(step.value);
+      } while (!step.done);
+      return step.value;
+    }
+    advanceYearSteps(years) {
+      return advanceYearSteps(this, years, lab, nowMilliseconds);
+    }
+    async replayYears(path, data, onFrame) {
+      if (path !== 'time-jump' && !(path === 'lab-action' && data.action === 'game_evolve'))
+        throw new Error('Reprodução de tempo inválida.');
+      const years = validateNumber(data.years, 'Anos do sistema', 1, 10000000);
+      const previousTime = this.state.time;
+      const run = async () => {
+        for (const progress of this.advanceYearSteps(years)) {
+          const frame = cloneJson(this.state);
+          expeditions.update(frame, frame.time - previousTime);
+          await onFrame({ progress, state: frame });
+        }
+      };
+      try {
+        if (path === 'lab-action') await lab.apply(this.state, data, run);
+        else await run();
+        expeditions.update(this.state, this.state.time - previousTime);
+        this.edit();
+        this.state.energy_error = this.referenceEnergy
+          ? Math.abs((this.energy() - this.referenceEnergy) / this.referenceEnergy)
+          : 0;
+        this.last = nowMilliseconds();
+        return cloneJson(this.state);
+      } finally {
+        this.last = nowMilliseconds();
+      }
+    }
+    static placeSatellite(body, parent, time) {
+      return placeSatellite(body, parent, time);
+    }
+
+    updateCatalog(landings) {
+      return updateCatalog(this.state, landings, collisions);
+    }
+
+    /** @param {CommandData['add']} data */
+    add(data) {
+      addBody(this.state, data);
+      this.edit();
+    }
+
+    edit() {
+      this.state.revision++;
+      this.referenceEnergy = this.energy();
+    }
+
+    /** @param {SavedScenario} data */
+    load(data) {
+      const restored = parseScenario(data, { collisions, lab, expeditions });
+      Object.assign(this.state, restored);
+      this.updateCatalog();
+      this.edit();
+    }
+
+    /** @param {CommandData['collision-launch']} data */
+    launchCollision(data) {
+      launchCollision(this.state, data, { lab, updateCatalog: () => this.updateCatalog() });
+      this.edit();
+    }
+    demoImpact(id) {
+      launchDemoImpact(this.state, id);
+      this.edit();
+    }
+
+    /** @param {SimulationCommand} args
+     * @returns {SimulationState} */
+    request(...args) {
+      const [path, data] = args;
+      const now = nowMilliseconds();
+      const elapsed = Math.min((now - this.last) / 1000, 0.15);
+      this.last = now;
+      const previousTime = this.state.time;
+      switch (path) {
+        case 'state': {
+          // A view may slow playback without changing the saved/manual speed or
+          // the shared physical clock. Explicit steps and time jumps bypass it.
+          const requested =
+            this.playbackSpeed?.(this.state, Math.max(0, elapsed)) ?? this.state.speed;
+          const speed = Number.isFinite(requested)
+            ? Math.max(0, Math.min(this.state.speed, requested))
+            : this.state.speed;
+          if (!this.state.paused) this.advance(Math.max(0, elapsed) * speed);
+          break;
+        }
+        case 'control': {
+          const controls = data ?? {};
+          const speed =
+            'speed' in controls
+              ? validateNumber(controls.speed, 'Velocidade', 0.1, 365)
+              : this.state.speed;
+          if ('paused' in controls && typeof controls.paused !== 'boolean')
+            throw new Error('Estado de pausa inválido.');
+          this.state.speed = speed;
+          if ('paused' in controls) this.state.paused = controls.paused;
+          break;
+        }
+        case 'campaign-start':
+          expeditions.startCampaign(this.state);
+          this.edit();
+          break;
+        case 'sector-conquer':
+          expeditions.conquer(this.state, data);
+          this.edit();
+          break;
+        case 'interstellar-build':
+          expeditions.build(this.state, data);
+          this.edit();
+          break;
+        case 'interstellar-launch':
+          expeditions.launch(this.state, data);
+          this.edit();
+          break;
+        case 'lab-open': {
+          const body = this.state.bodies.find((b) => b.id === data.target);
+          if (!body) throw new Error('Corpo não encontrado.');
+          lab.ensure(body, this.state);
+          break;
+        }
+        case 'lab-action':
+          lab.apply(this.state, data, (years) => this.advanceYears(years, this.onTimeProgress));
+          this.edit();
+          break;
+        case 'time-jump':
+          this.advanceYears(
+            validateNumber(data.years, 'Anos do sistema', 1, 10000000),
+            this.onTimeProgress,
+          );
+          this.edit();
+          break;
+        case 'lab-step':
+          this.advance(validateNumber(data.days, 'Dias', 0.01, 365));
+          break;
+        case 'collision-launch':
+          this.launchCollision(data);
+          break;
+        case 'impact-demo':
+          this.demoImpact(data.target);
+          break;
+        case 'add':
+          this.add(data);
+          break;
+        case 'remove': {
+          if (data.id === 'sun') {
+            const sun = this.state.bodies.find((b) => b.id === 'sun');
+            if (sun)
+              this.state.reference_frame = {
+                position: [...sun.position],
+                velocity: [...sun.velocity],
+                time: this.state.time,
+              };
+          }
+          if (!this.state.bodies.some((b) => b.id === data.id))
+            throw new Error('Corpo não encontrado.');
+          const removed = new Set([data.id]);
+          if (data.id === 'sun') {
+            for (const b of this.state.bodies) if (b.parent === 'sun') delete b.parent;
+          } else
+            for (let i = 0; i < this.state.bodies.length; i++)
+              for (const b of this.state.bodies) if (removed.has(b.parent)) removed.add(b.id);
+          this.state.bodies = this.state.bodies.filter((b) => !removed.has(b.id));
+          this.edit();
+          break;
+        }
+        case 'reset':
+          this.reset();
+          break;
+        case 'load':
+          this.load(data);
+          break;
+        default:
+          throw new Error('Operação desconhecida.');
+      }
+      expeditions.update(
+        this.state,
+        ['load', 'reset'].includes(path) ? 0 : this.state.time - previousTime,
+      );
+      this.state.energy_error = this.referenceEnergy
+        ? Math.abs((this.energy() - this.referenceEnergy) / this.referenceEnergy)
+        : 0;
+      return cloneJson(this.state);
+    }
+  }
+  LocalSimulation.driftConic = driftConic;
+  return LocalSimulation;
+}

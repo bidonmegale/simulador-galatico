@@ -1,0 +1,270 @@
+import { getLab } from '../../infrastructure/browser/services.js';
+import { createLabState } from './state.js';
+import { createCollisionControlsController } from './collision-controls.js';
+import { createExperimentsController } from './experiments.js';
+import { createSessionController } from './session.js';
+import { createHabitabilityController } from './habitability.js';
+import { createImpactReportController } from './impact-report.js';
+import { createDashboardController } from './dashboard.js';
+import { createGlobeController } from './globe.js';
+
+/* Planetary laboratory UI; state-changing experiments use the existing API. */
+export function createLabUI({
+  getState,
+  api,
+  renderer,
+  drawSphere,
+  toast,
+  calendar,
+  selected,
+  updateCivilization,
+  observeSite,
+  orbitalView,
+  showCollision,
+}) {
+  const stateGroups = createLabState();
+  const { labSession, previewState } = stateGroups;
+  const $ = (id) => document.getElementById(id);
+  const evolveButton = /** @type {HTMLButtonElement} */ ($('game-evolve-submit'));
+  const labModel = getLab();
+
+  const scene =
+    /** @type {HTMLElement & {showScene:()=>void,close:()=>void,readonly open:boolean}} */ (
+      $('lab-dialog')
+    );
+  scene.hidden = true;
+  const sphereFlights = [];
+
+  scene.classList.toggle('lab-overlay', true);
+  Object.defineProperty(scene, 'open', { get: () => !scene.hidden });
+  let returnFocus = null;
+  scene.showScene = () => {
+    returnFocus = document.activeElement;
+    scene.hidden = false;
+    document.body.classList.toggle('lab-active', true);
+  };
+  scene.close = () => {
+    sphereFlights.length = 0;
+    const hadFocus = scene.contains?.(document.activeElement);
+    scene.hidden = true;
+    labSession.dismissed = labSession.target;
+    document.body.classList.toggle('lab-active', false);
+    if (!labSession.busy && !labSession.timeJumpBusy) evolveButton.disabled = false;
+    scene.dispatchEvent(new Event('close'));
+    if (hadFocus) returnFocus?.focus?.();
+  };
+  $('lab-back').onclick = () => scene.close();
+  scene.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      scene.close();
+    }
+  });
+  // A persistent observation bench and an independently scrolling experiment workspace.
+  const stage = document.createElement('div');
+  stage.className = 'lab-stage';
+  stage.append($('lab-canvas'));
+  scene.append(stage);
+  const overview = document.createElement('aside');
+  overview.className = 'lab-planet-overview';
+  overview.setAttribute('aria-label', 'Informações e evolução do planeta');
+  scene.append(overview);
+  const overviewLabel = document.createElement('span');
+  const overviewTitle = document.createElement('h3');
+  const overviewStats = document.createElement('div');
+  overviewLabel.className = 'eyebrow';
+  overviewLabel.textContent = 'EVOLUÇÃO DO PLANETA';
+  const reportSlot = document.createElement('div');
+  const report = $('impact-report');
+  reportSlot.append(report);
+  overview.append(overviewLabel, overviewTitle, reportSlot, overviewStats);
+  const sidebar = document.createElement('aside');
+  sidebar.className = 'lab-interactions';
+  sidebar.innerHTML =
+    '<span class="eyebrow">BANCADA EXPERIMENTAL</span><h3>Transforme. Observe. Compare.</h3><p class="field-hint">Prepare uma intervenção, aplique e avance o tempo para testar sua hipótese.</p>';
+  scene.append(sidebar);
+  const nav = document.createElement('nav');
+  nav.className = 'lab-tabs';
+  nav.setAttribute('aria-label', 'Áreas do laboratório');
+  sidebar.append(nav);
+  const panels = {};
+  for (const [key, label, icon] of [
+    ['life', 'Vida', '🌱'],
+    ['space', 'Civilização', '🏛️'],
+    ['experiments', 'Experimentos', '🧪'],
+  ]) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = icon + ' ' + label;
+    button.setAttribute('aria-label', label);
+    button.id = 'lab-tab-' + key;
+    button.setAttribute('aria-controls', 'lab-page-' + key);
+    nav.append(button);
+    const panel = document.createElement('div');
+    panel.id = 'lab-page-' + key;
+    panel.className = 'lab-workspace';
+    nav.append(panel);
+    panels[key] = panel;
+    button.onclick = () => selectPage(scene.dataset.area === key ? '' : key);
+  }
+  function selectPage(key) {
+    scene.dataset.area = key;
+    for (const [name, panel] of Object.entries(panels)) {
+      panel.hidden = name !== key;
+      $('lab-tab-' + name).setAttribute('aria-expanded', String(name === key));
+    }
+    if (key === 'space') updateCivilization(true);
+  }
+  panels.experiments.append($('lab-experiments'));
+
+  const { updateCollision } = createCollisionControlsController({
+    labSession,
+    getState,
+    api,
+    showCollision,
+    $,
+    body: () => body(),
+    update: () => update(),
+  });
+
+  const { sphereHint, spherePreview, updateSpace } = createExperimentsController({
+    labSession,
+    $,
+    labModel,
+    scene,
+    stage,
+    sidebar,
+    panels,
+    selectPage,
+    formatNumber: (...args) => formatNumber(...args),
+    body: () => body(),
+    experiment: (...args) => experiment(...args),
+  });
+
+  const {
+    body,
+    formatNumber,
+    big,
+    temperature,
+    controls,
+    defaults,
+    open,
+    experiment,
+    setAim,
+    pickMode,
+  } = createSessionController({
+    labSession,
+    previewState,
+    getState,
+    api,
+    renderer,
+    toast,
+    orbitalView,
+    $,
+    scene,
+    sphereFlights,
+    selectPage,
+    sphereHint,
+    update: () => update(),
+    homeView: (...args) => homeView(...args),
+    getGlobeControls: () => globeControls,
+  });
+
+  const { gameUpdate, populationText } = createHabitabilityController({
+    labSession,
+    $,
+    labModel,
+    updateSpace,
+    formatNumber,
+    big,
+  });
+
+  const { updateImpact, leaveImpact } = createImpactReportController({
+    labSession,
+    getState,
+    api,
+    observeSite,
+    $,
+    labModel,
+    overview,
+    reportSlot,
+    report,
+    formatNumber,
+    body,
+    update: () => update(),
+  });
+
+  const { update } = createDashboardController({
+    labSession,
+    getState,
+    renderer,
+    calendar,
+    $,
+    labModel,
+    overview,
+    overviewTitle,
+    overviewStats,
+    updateCollision,
+    spherePreview,
+    updateSpace,
+    formatNumber,
+    big,
+    temperature,
+    body,
+    controls,
+    defaults,
+    gameUpdate,
+    populationText,
+    updateImpact,
+    shadePreview: () => shadePreview(),
+    mirrorPreview: () => mirrorPreview(),
+  });
+
+  const { homeView, globeControls, shadePreview, mirrorPreview, render, navigation, pickSpace } =
+    createGlobeController({
+      labSession,
+      previewState,
+      getState,
+      api,
+      renderer,
+      drawSphere,
+      toast,
+      $,
+      labModel,
+      scene,
+      sphereFlights,
+      formatNumber,
+      temperature,
+      body,
+      controls,
+      open,
+      experiment,
+      setAim,
+      pickMode,
+      update,
+    });
+
+  return {
+    open,
+    update,
+    render,
+    navigation,
+    pickSpace,
+    leaveImpact,
+    get target() {
+      return labSession.target;
+    },
+    get civilizationOpen() {
+      return scene.open && scene.dataset.area === 'space';
+    },
+    progress(value) {
+      evolveButton.textContent = `${formatNumber(value.percent, 0)}%`;
+      $('lab-error').textContent = '';
+    },
+    resetUndo() {
+      labSession.undo = [];
+      labSession.lastFormTarget = null;
+      previewState.previewKey = '';
+    },
+  };
+}

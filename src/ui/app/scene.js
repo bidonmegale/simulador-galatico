@@ -1,0 +1,452 @@
+import { pickBody, pickGalaxyObject } from './selection.js';
+import { getInterstellar, getPlanetRenderer } from '../../infrastructure/browser/services.js';
+import { zoomScene } from './zoom.js';
+export function createSceneController({
+  simulationSession,
+  navigationState,
+  galaxyState,
+  sceneState,
+  surfaceState,
+  $,
+  canvas,
+  ctx,
+  planetRenderer,
+  galaxyRenderer,
+  galaxyDays,
+  currentSystemName,
+  galaxyViewOptions,
+  AU,
+  number,
+  simulationCalendar,
+  camera,
+  genesis,
+  labUI,
+  buildList,
+  sceneOrigin,
+  viewBodies,
+  updateSystemNavigation,
+  navigationSpeed,
+  beginCameraTransition,
+  selectBody,
+  updateInspector,
+  project,
+  line,
+  orbitPoints,
+  background,
+  rgba,
+  renderSurface,
+  bodyVisualRadius,
+  projectSceneBody,
+  drawTrail,
+  drawBodyLabels,
+  drawBody,
+  drawOrbitComparison,
+  updateGraphicsStatus,
+  selectGalaxyStar,
+  updateGalaxyTime,
+  updateCivilization,
+}) {
+  let startupDialog = $('galaxy-loading');
+  function render(now = performance.now()) {
+    if (simulationSession.timePlayback) {
+      simulationSession.snapshot = simulationSession.timePlayback.sample(performance.now());
+      if (now - simulationSession.lastPlaybackUI >= 200) {
+        simulationSession.lastPlaybackUI = now;
+        const date = simulationCalendar(simulationSession.snapshot.time);
+        $('sim-date').textContent = date.date;
+        $('sim-clock').textContent = date.clock;
+        $('sim-time').textContent =
+          `Dia ${number(simulationSession.snapshot.time, 1)} da simulação`;
+        labUI.update();
+        updateGalaxyTime();
+        updateCivilization();
+      }
+    }
+    updateGraphicsStatus();
+    if (navigationState.viewMode === 'galaxy') {
+      if (!galaxyState.civilizationMap) labUI.navigation(null, false, true);
+      sceneState.hits = [];
+      const displayDays =
+        galaxyDays() +
+        (simulationSession.snapshot && !simulationSession.snapshot.paused && !galaxyState.galaxyBusy
+          ? Math.max(0, Math.min(0.12, (now - simulationSession.lastStateAt) / 1000)) *
+            simulationSession.snapshot.speed
+          : 0);
+      const scene = galaxyRenderer.draw(ctx, sceneState.width, sceneState.height, {
+        days: displayDays,
+        now,
+        ...galaxyViewOptions,
+        territories: simulationSession.snapshot?.interstellar?.sectors || [],
+        missions: simulationSession.snapshot?.interstellar?.missions || [],
+        infrastructure: (star, p, r) => {
+          if (simulationSession.snapshot)
+            planetRenderer.drawInfrastructure(
+              ctx,
+              { kind: 'star' },
+              p.x,
+              p.y,
+              Math.max(12, r * 2),
+              {
+                now,
+                yaw: 0.35,
+                pitch: 0.4,
+                spaceProjects: getInterstellar().visualProjects(
+                  simulationSession.snapshot,
+                  star.id,
+                ),
+              },
+            );
+        },
+      });
+      if (scene) {
+        sceneState.hits = scene.hits;
+        const entry = $('galaxy-sun');
+        const sun = scene.sun;
+        entry.hidden =
+          !sun ||
+          sun.x < 20 ||
+          sun.x > sceneState.width - 20 ||
+          sun.y < 90 ||
+          sun.y > sceneState.height - 180;
+        if (!entry.hidden) {
+          entry.classList.toggle('above', sun.y < sceneState.height * 0.44 && sun.y > 225);
+          entry.style.transform = `translate3d(${Math.round(sun.x)}px,${Math.round(sun.y)}px,0) translate(-50%,-12px)`;
+        }
+      }
+      if (startupDialog) updateGraphicsStatus();
+      if (
+        startupDialog &&
+        ((!galaxyState.initialGalaxyView && scene) || !$('webgl-required').hidden)
+      ) {
+        $('loading-progress').value = 3;
+        startupDialog.close();
+        startupDialog = null;
+      }
+      requestAnimationFrame(render);
+      return;
+    }
+    // The physics/poll loop continues independently. Give the visible globe the GPU.
+    if ($('surface-dialog').open) {
+      renderSurface(now);
+      requestAnimationFrame(render);
+      return;
+    }
+    if (genesis.active) {
+      sceneState.hits = [];
+      if (genesis.render(ctx, sceneState.width, sceneState.height, now)) {
+        requestAnimationFrame(render);
+        return;
+      }
+    }
+    background();
+    sceneState.hits = [];
+    if (simulationSession.snapshot) {
+      const root = simulationSession.snapshot.bodies.find(
+        (b) => b.id === navigationState.systemRoot,
+      );
+      const followed = navigationState.following
+        ? simulationSession.snapshot.bodies.find((b) => b.id === navigationState.selected)
+        : null;
+      const target = followed?.position || root?.position || sceneOrigin();
+      const elapsed = navigationState.lastCameraFrame
+        ? Math.max(1 / 240, Math.min(0.1, (now - navigationState.lastCameraFrame) / 1000))
+        : 1 / 60;
+      navigationState.lastCameraFrame = now;
+      if (!simulationSession.snapshot.paused && !planetRenderer.reducedMotion)
+        sceneState.compactAnimationTime += elapsed;
+      const damping = 1 - Math.exp(-elapsed * 9);
+      if (navigationState.cameraTransition) {
+        const move = navigationState.cameraTransition;
+        const t = Math.max(0, Math.min(1, (now - move.started) / 800));
+        const ease = t * t * (3 - 2 * t);
+        navigationState.distance = Math.exp(
+          Math.log(move.distance) +
+            (Math.log(navigationState.targetDistance) - Math.log(move.distance)) * ease,
+        );
+        const offsetLength = Math.hypot(...move.offset);
+        const zoomingIn = navigationState.targetDistance < move.distance;
+        const pan = zoomingIn
+          ? (1 - ease) * Math.min(1, navigationState.distance / move.distance)
+          : 1 -
+            Math.pow(Math.min(1, navigationState.distance / Math.max(offsetLength, 0.0001)), 2) *
+              (3 - 2 * Math.min(1, navigationState.distance / Math.max(offsetLength, 0.0001)));
+        camera.center = target.map((v, k) => v + move.offset[k] * pan);
+        navigationState.yaw = move.yaw + move.angle * ease;
+        navigationState.pitch = move.pitch + (move.toPitch - move.pitch) * ease;
+        if (t >= 1) {
+          camera.center = [...target];
+          navigationState.distance = navigationState.targetDistance;
+          navigationState.cameraTransition = null;
+        }
+      } else {
+        camera.center =
+          root || followed || simulationSession.snapshot.bodies.some((b) => b.id === 'sun')
+            ? [...target]
+            : camera.center.map((x, k) => x + (target[k] - x) * damping);
+        navigationState.distance +=
+          (navigationState.targetDistance - navigationState.distance) * damping;
+      }
+      const labFocus = followed || root;
+      const labRange = labFocus ? Math.max(0.000008, (labFocus.radius / AU) * 8) : 0;
+      const labEligible =
+        labFocus && ['planet', 'moon'].includes(labFocus.kind) && !$('surface-dialog').open;
+      labUI.navigation(
+        labEligible ? labFocus.id : null,
+        navigationState.distance < labRange,
+        navigationState.distance > labRange * 1.35,
+      );
+      camera.focal = Math.min(sceneState.width, sceneState.height) * 1.16;
+      camera.sx =
+        sceneState.width * (sceneState.width <= 760 || surfaceState.focusInterface ? 0.5 : 0.58);
+      camera.sy = sceneState.height * 0.47;
+      if (sceneState.showOrbits) {
+        if (root) {
+          for (const b of viewBodies().filter((b) => b.parent === root.id)) {
+            ctx.setLineDash([3, 5]);
+            line(orbitPoints(b, root), rgba(b.color, 0.55), 1);
+            ctx.setLineDash([]);
+            const history = sceneState.trails.get(b.id) || [];
+            const relative = history
+              .filter((x) => x.root)
+              .map((x) => x.p.map((v, k) => v - x.root[k] + root.position[k]));
+            drawTrail(relative, b);
+          }
+        } else {
+          if (now - sceneState.orbitStamp > 900) {
+            sceneState.orbitCache = viewBodies()
+              .filter((b) => b.id !== 'sun')
+              .map((b) => ({
+                id: b.id,
+                color: b.color,
+                points: orbitPoints(
+                  b,
+                  simulationSession.snapshot.bodies.find((x) => x.id === 'sun'),
+                ),
+              }));
+            sceneState.orbitStamp = now;
+          }
+          ctx.setLineDash([2, 4]);
+          for (const o of sceneState.orbitCache)
+            line(o.points, rgba(o.color, o.id === navigationState.selected ? 0.65 : 0.32), 0.9);
+          ctx.setLineDash([]);
+          for (const b of viewBodies().filter((b) => b.id !== 'sun')) {
+            const history = sceneState.trails.get(b.id);
+            if (history?.length > 1)
+              drawTrail(
+                history.filter((x) => !x.root).map((x) => x.p),
+                b,
+              );
+          }
+        }
+      }
+      drawOrbitComparison();
+      const solarBody = simulationSession.snapshot.bodies.find((b) => b.id === 'sun');
+      const sunScreen = solarBody ? project(solarBody.position) : null;
+      const visible = viewBodies()
+        .map((b) => ({ b, s: projectSceneBody(b) }))
+        .filter((x) => x.s)
+        .sort((a, b) => b.s.depth - a.s.depth);
+      const labels = [];
+      for (const { b, s } of visible) drawBody(b, s, sunScreen, now, labels);
+      if (sceneState.showLabels) drawBodyLabels(labels);
+      renderSurface();
+      labUI.render(now);
+    }
+    requestAnimationFrame(render);
+  }
+  requestAnimationFrame(render);
+
+  // Camera controls: pointer rotation, pinch zoom, scroll, and keyboard shortcuts.
+
+  canvas.addEventListener('pointerdown', (e) => {
+    if (navigationState.viewMode === 'galaxy') {
+      canvas.setPointerCapture(e.pointerId);
+      sceneState.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (sceneState.pointers.size === 1) {
+        sceneState.drag = {
+          x: e.clientX,
+          y: e.clientY,
+          startX: e.clientX,
+          startY: e.clientY,
+          moved: false,
+          pan: e.button === 2 || e.shiftKey,
+        };
+        sceneState.pinched = false;
+      }
+      if (sceneState.pointers.size === 2) sceneState.pinched = true;
+      return;
+    }
+    if (navigationState.cameraTransition) {
+      navigationState.cameraTransition = null;
+      navigationState.targetDistance = navigationState.distance;
+    }
+    canvas.setPointerCapture(e.pointerId);
+    sceneState.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (sceneState.pointers.size === 1) {
+      sceneState.drag = {
+        x: e.clientX,
+        y: e.clientY,
+        startX: e.clientX,
+        startY: e.clientY,
+        moved: false,
+      };
+      sceneState.pinched = false;
+    }
+    if (sceneState.pointers.size === 2) sceneState.pinched = true;
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (navigationState.viewMode === 'galaxy') {
+      if (!sceneState.pointers.has(e.pointerId)) {
+        canvas.style.cursor = sceneState.hits.some(
+          (h) => Math.hypot(h.x - e.clientX, h.y - e.clientY) < h.r,
+        )
+          ? 'pointer'
+          : 'grab';
+        return;
+      }
+      const previous = [...sceneState.pointers.values()];
+      sceneState.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (sceneState.pointers.size === 2) {
+        const next = [...sceneState.pointers.values()];
+        const before = Math.hypot(previous[0].x - previous[1].x, previous[0].y - previous[1].y);
+        const after = Math.hypot(next[0].x - next[1].x, next[0].y - next[1].y);
+        if (after > 0) galaxyRenderer.zoom(before / after);
+        galaxyRenderer.pan(
+          (next[0].x + next[1].x - previous[0].x - previous[1].x) / 2,
+          (next[0].y + next[1].y - previous[0].y - previous[1].y) / 2,
+          sceneState.width,
+          sceneState.height,
+        );
+        return;
+      }
+      if (!sceneState.drag || sceneState.pinched) return;
+      const dx = e.clientX - sceneState.drag.x;
+      const dy = e.clientY - sceneState.drag.y;
+      if (Math.hypot(e.clientX - sceneState.drag.startX, e.clientY - sceneState.drag.startY) > 4)
+        sceneState.drag.moved = true;
+      if (sceneState.drag.pan) galaxyRenderer.pan(dx, dy, sceneState.width, sceneState.height);
+      else galaxyRenderer.orbit(dx, dy);
+      sceneState.drag.x = e.clientX;
+      sceneState.drag.y = e.clientY;
+      return;
+    }
+    if (!sceneState.pointers.has(e.pointerId)) {
+      canvas.style.cursor = sceneState.hits.some(
+        (h) => Math.hypot(h.x - e.clientX, h.y - e.clientY) < h.r,
+      )
+        ? 'pointer'
+        : 'grab';
+      return;
+    }
+    const previous = [...sceneState.pointers.values()];
+    sceneState.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (sceneState.pointers.size === 2) {
+      const current = [...sceneState.pointers.values()];
+      const before = Math.hypot(previous[0].x - previous[1].x, previous[0].y - previous[1].y);
+      const after = Math.hypot(current[0].x - current[1].x, current[0].y - current[1].y);
+      if (after > 0) zoom(before / after);
+      return;
+    }
+    if (!sceneState.drag || sceneState.pinched) return;
+    if (Math.hypot(e.clientX - sceneState.drag.startX, e.clientY - sceneState.drag.startY) > 4)
+      sceneState.drag.moved = true;
+    ({
+      yaw: navigationState.yaw,
+      pitch: navigationState.pitch,
+      roll: navigationState.roll,
+    } = getPlanetRenderer().rotateView(
+      { yaw: navigationState.yaw, pitch: navigationState.pitch, roll: navigationState.roll },
+      -(e.clientX - sceneState.drag.x) * 0.005,
+      (e.clientY - sceneState.drag.y) * 0.005,
+    ));
+    sceneState.drag.x = e.clientX;
+    sceneState.drag.y = e.clientY;
+  });
+  canvas.addEventListener('pointerup', (e) => {
+    if (navigationState.viewMode === 'galaxy') {
+      sceneState.pointers.delete(e.pointerId);
+      if (!sceneState.pinched && sceneState.drag && !sceneState.drag.moved) {
+        const hit = pickGalaxyObject(sceneState.hits, e.clientX, e.clientY);
+        if (hit) selectGalaxyStar(hit.id);
+      }
+      if (sceneState.pointers.size === 0) {
+        sceneState.drag = null;
+        sceneState.pinched = false;
+      }
+      return;
+    }
+    sceneState.pointers.delete(e.pointerId);
+    if (!sceneState.pinched && sceneState.drag && !sceneState.drag.moved && $('lab-dialog').open) {
+      const b = simulationSession.snapshot.bodies.find((b) => b.id === labUI.target);
+      const screen = b && projectSceneBody(b);
+      if (
+        screen &&
+        labUI.pickSpace(
+          (e.clientX - screen.x) / (screen.lunarRadius ?? bodyVisualRadius(b, screen)),
+          (screen.y - e.clientY) / (screen.lunarRadius ?? bodyVisualRadius(b, screen)),
+          { yaw: navigationState.yaw, pitch: navigationState.pitch, roll: navigationState.roll },
+        )
+      ) {
+        if (sceneState.pointers.size === 0) {
+          sceneState.drag = null;
+          sceneState.pinched = false;
+        }
+        return;
+      }
+    }
+    if (!sceneState.pinched && sceneState.drag && !sceneState.drag.moved) {
+      const hit = pickBody(sceneState.hits, e.clientX, e.clientY);
+      if (hit) selectBody(hit.id);
+    }
+    if (sceneState.pointers.size === 0) {
+      sceneState.drag = null;
+      sceneState.pinched = false;
+    }
+  });
+  canvas.addEventListener('pointercancel', (e) => {
+    sceneState.pointers.delete(e.pointerId);
+    sceneState.drag = null;
+  });
+  canvas.addEventListener(
+    'wheel',
+    (e) => {
+      e.preventDefault();
+      zoom(Math.exp(Math.max(-100, Math.min(100, e.deltaY)) * 0.0018));
+    },
+    { passive: false },
+  );
+  const zoomSceneDependencies = { navigationState, simulationSession, galaxyRenderer, $ };
+  function zoom(factor) {
+    zoomScene(factor, zoomSceneDependencies);
+  }
+  function home() {
+    if (navigationState.viewMode === 'galaxy') {
+      galaxyRenderer.overview();
+      return;
+    }
+    if (navigationState.systemRoot) navigationSpeed(35);
+    $('body-search').value = '';
+    if (navigationState.systemRoot) navigationState.selected = navigationState.systemRoot;
+    navigationState.systemRoot = null;
+    navigationState.following = false;
+    navigationState.targetDistance = currentSystemName()
+      ? Math.max(
+          0.08,
+          ...simulationSession.snapshot.bodies
+            .filter((b) => b.kind === 'planet')
+            .map((b) => Math.hypot(...b.position) * 3.6),
+        )
+      : 42;
+    beginCameraTransition(sceneOrigin(), 0.35, 0.66);
+    sceneState.orbitStamp = -Infinity;
+    sceneState.trails.clear();
+    sceneState.lastTrail = -Infinity;
+    if (simulationSession.snapshot) {
+      updateSystemNavigation();
+      buildList();
+      updateInspector();
+    }
+  }
+
+  return { home, zoom, render };
+}

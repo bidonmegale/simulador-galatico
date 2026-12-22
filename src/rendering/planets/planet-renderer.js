@@ -1,0 +1,319 @@
+import { getCollisions } from '../../infrastructure/browser/services.js';
+import { loadEarthPixels, drawEarthCanvas } from './earth-canvas.js';
+import { initializeGL, surfaceMap } from './webgl.js';
+import {
+  observeImpacts,
+  activeImpacts,
+  sceneImpacts,
+  hasActiveEffects,
+  impactMaterial,
+  impactView,
+} from './impact-playback.js';
+import { visualNow, craterHeat, drawMeteorHead, incomingStrength } from './meteors.js';
+import { drawImpactOverlay } from './impact-overlay.js';
+import { drawOrbitalSunshade, drawOrbitalMirrors, drawInfrastructure } from './infrastructure.js';
+import { projectileImage, drawGenesis, drawIncoming } from './projectiles.js';
+import { profile } from './profiles.js';
+import {
+  debrisDustSprite,
+  impactCloud,
+  drawImpactArm,
+  orbitalDust,
+  drawDebrisStreams,
+} from './dust.js';
+import { lunarCrust, drawLunarMineral, drawLunarContact, drawMagmaRain } from './lunar-surface.js';
+import { drawDebris } from './debris-layer.js';
+import { renderGlobe } from './globe.js';
+import { tidalResponse, mergingFrame, impactStrain } from './tides.js';
+import { contactView } from './contact.js';
+import {
+  magmaDrop,
+  giantShard,
+  debrisGrain,
+  DEBRIS_GRAINS,
+  debrisFlight,
+  debrisAccretion,
+  debrisStructure,
+} from './debris.js';
+import { diskPlayback } from './disk-playback.js';
+import { drawStarfield, drawBackdrop } from './sky.js';
+import { homeView, civilizationAppearance, blendView } from './climate.js';
+import { GlobeControls } from './controls.js';
+import { shockCloudSample, impactEffect, impactEnvelope } from './impacts.js';
+import { IMPACT_LEAD, impactAge, impactTiming, IMPACT_DURATION } from './timing.js';
+import {
+  ejectaLanding,
+  ejectaCurtain,
+  impactFront,
+  ejectaPosition,
+  isVisiblePoint,
+} from './ejecta.js';
+import { impactBasis } from './vectors.js';
+import {
+  surfaceToWorld,
+  worldToSurface,
+  surfaceCoordinates,
+  surfaceProjection,
+  pickSurface,
+  viewMatrix,
+  rotateView,
+} from './coordinates.js';
+import { sharedShader, vertex } from './materials.js';
+import { terrainShader } from './terrain.js';
+import { fragment } from './shaders.js';
+
+/* Native WebGL spherical surfaces. Geography is local; other detail is procedural. */
+
+class PlanetRenderer {
+  constructor({ deferGraphics = false } = {}) {
+    /** @type {Map<string, number>} */
+    this.playbackRotation;
+    this.qualityLevel = 0;
+    this.effectCost = 8;
+    this.fastFrames = 0;
+    this.impactVisuals = new Map();
+    this.knownImpacts = new Set();
+    this.diskClips = new Map();
+    this.lunarFlashes = new Map();
+    this.knownContacts = new Set();
+    this.rotationLocks = new Map();
+    this.reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches || false;
+    this.available = false;
+    this.canvas = document.createElement('canvas');
+    this.canvas.width = this.canvas.height = 64;
+    this.canvas.addEventListener?.('webglcontextlost', (event) => {
+      event.preventDefault();
+      this.available = false;
+      this.earthReady = false;
+    });
+    this.canvas.addEventListener?.('webglcontextrestored', () => this.initializeGL());
+    this.graphicsDeferred = deferGraphics;
+    this.loadEarthPixels();
+    if (!deferGraphics) this.initializeGL();
+  }
+  loadEarthPixels() {
+    return loadEarthPixels(this);
+  }
+
+  drawEarthCanvas(target, body, x, y, radius, options) {
+    return drawEarthCanvas(this, target, body, x, y, radius, options);
+  }
+
+  initializeGL() {
+    return initializeGL(this);
+  }
+
+  surfaceMap(body, forContact = false) {
+    return surfaceMap(this, body, forContact);
+  }
+
+  recordDrawCost(milliseconds) {
+    if (!Number.isFinite(milliseconds) || milliseconds < 0) return;
+    this.effectCost = this.effectCost * 0.85 + milliseconds * 0.15;
+    if (this.effectCost > 35) {
+      this.qualityLevel = 2;
+      this.fastFrames = 0;
+    } else if (this.effectCost > 21) {
+      this.qualityLevel = Math.max(1, this.qualityLevel);
+      this.fastFrames = 0;
+    } else if (this.effectCost < 11) {
+      if (++this.fastFrames >= 45) {
+        this.qualityLevel = Math.max(0, this.qualityLevel - 1);
+        this.fastFrames = 0;
+      }
+    } else this.fastFrames = 0;
+  }
+  freezeRotation(body, time, reason = 'lab') {
+    let lock = this.rotationLocks.get(body.id);
+    if (!lock) {
+      lock = { time, reasons: new Set() };
+      this.rotationLocks.set(body.id, lock);
+    }
+    lock.reasons.add(reason);
+  }
+  resumeRotation(id, reason = 'lab') {
+    const lock = this.rotationLocks.get(id);
+    if (!lock) return;
+    lock.reasons.delete(reason);
+    if (!lock.reasons.size) this.rotationLocks.delete(id);
+  }
+  rotationTime(body, time) {
+    return this.rotationLocks.get(body.id)?.time ?? this.playbackRotation?.get(body.id) ?? time;
+  }
+  stopLunarPlayback() {
+    // Keep the contact IDs so a clock change cannot replay past mergers.
+    this.diskClips.clear();
+    this.lunarFlashes.clear();
+  }
+  observeImpacts(state, silent = false, silentContacts = silent, previousBodies, replayFrom) {
+    return observeImpacts(this, state, silent, silentContacts, previousBodies, replayFrom);
+  }
+
+  activeImpacts(id, now = visualNow()) {
+    return activeImpacts(this, id, now);
+  }
+
+  sceneImpacts(body, options) {
+    return sceneImpacts(this, body, options);
+  }
+
+  hasActiveEffects(id) {
+    return hasActiveEffects(this, id);
+  }
+
+  impactMaterial(body, point, event) {
+    return impactMaterial(this, body, point, event);
+  }
+
+  impactView(body, now = visualNow(), projectile = null) {
+    return impactView(this, body, now, projectile);
+  }
+
+  drawImpactOverlay(context, body, x, y, radius, options = {}) {
+    return drawImpactOverlay(this, context, body, x, y, radius, options);
+  }
+
+  drawOrbitalSunshade(context, body, x, y, radius, options = {}) {
+    return drawOrbitalSunshade(context, body, x, y, radius, options);
+  }
+
+  drawOrbitalMirrors(context, body, x, y, radius, options = {}) {
+    return drawOrbitalMirrors(this, context, body, x, y, radius, options);
+  }
+
+  drawInfrastructure(context, body, x, y, radius, options = {}) {
+    return drawInfrastructure(this, context, body, x, y, radius, options);
+  }
+
+  projectileImage(body, options) {
+    return projectileImage(this, body, options);
+  }
+
+  drawGenesis(context, body, bodies, x, y, radius, options = {}) {
+    return drawGenesis(this, context, body, bodies, x, y, radius, options);
+  }
+
+  drawIncoming(context, body, bodies, x, y, radius, options = {}) {
+    return drawIncoming(this, context, body, bodies, x, y, radius, options);
+  }
+
+  weatherTime(body, options = {}) {
+    if (this.reducedMotion || options.bake || options.comparison) return 0;
+    return (options.now ?? visualNow()) / 1000;
+  }
+  weatherFrame(body, now = visualNow()) {
+    if (!body || this.reducedMotion) return 0;
+    return [1, 3, 4, 6, 7, 8, 9, 14].includes(profile(body).type) ? Math.floor(now / 66) : 0;
+  }
+  debrisDustSprite(hot) {
+    return debrisDustSprite(this, hot);
+  }
+
+  impactCloud(body, options, effects, scale, frameScale = 1) {
+    return impactCloud(this, body, options, effects, scale, frameScale);
+  }
+
+  drawImpactArm(effect, seconds, scale, frameScale, center, project, volume, parcels, plates) {
+    return drawImpactArm(
+      this,
+      effect,
+      seconds,
+      scale,
+      frameScale,
+      center,
+      project,
+      volume,
+      parcels,
+      plates,
+    );
+  }
+
+  orbitalDust(body, time, scale, project, parcels) {
+    return orbitalDust(this, body, time, scale, project, parcels);
+  }
+
+  drawDebrisStreams(context, body, x, y, scale, options, front, cloud) {
+    return drawDebrisStreams(this, context, body, x, y, scale, options, front, cloud);
+  }
+
+  lunarCrust(seed) {
+    return lunarCrust(this, seed);
+  }
+
+  drawLunarMineral(context, id, cx, cy, r, temperature, rotation = 0) {
+    return drawLunarMineral(this, context, id, cx, cy, r, temperature, rotation);
+  }
+
+  drawLunarContact(g, c, t, m, x, y, scale, front) {
+    return drawLunarContact(this, g, c, t, m, x, y, scale, front);
+  }
+
+  drawMagmaRain(context, packet, time, cameraMatrix, x, y, scale, front) {
+    return drawMagmaRain(this, context, packet, time, cameraMatrix, x, y, scale, front);
+  }
+
+  drawDebris(target, body, x, y, radius, options, front, cloud) {
+    return drawDebris(this, target, body, x, y, radius, options, front, cloud);
+  }
+
+  /** @param {CanvasRenderingContext2D} target
+   * @param {import('../../types/simulation').CelestialBody} body
+   * @param {number} x
+   * @param {number} y
+   * @param {number} radius
+   * @param {import('../../types/simulation').RendererOptions} [options] */
+  draw(target, body, x, y, radius, options = {}) {
+    return renderGlobe(this, target, body, x, y, radius, options);
+  }
+}
+PlanetRenderer.tideSettings = getCollisions()?.tideSettings;
+PlanetRenderer.tidalResponse = tidalResponse;
+PlanetRenderer.mergingFrame = mergingFrame;
+PlanetRenderer.contactView = contactView;
+PlanetRenderer.magmaDrop = magmaDrop;
+PlanetRenderer.diskPlayback = diskPlayback;
+PlanetRenderer.giantShard = giantShard;
+PlanetRenderer.debrisGrain = debrisGrain;
+PlanetRenderer.DEBRIS_GRAINS = DEBRIS_GRAINS;
+PlanetRenderer.debrisFlight = debrisFlight;
+PlanetRenderer.debrisAccretion = debrisAccretion;
+PlanetRenderer.debrisStructure = debrisStructure;
+PlanetRenderer.drawStarfield = drawStarfield;
+PlanetRenderer.homeView = homeView;
+PlanetRenderer.GlobeControls = GlobeControls;
+PlanetRenderer.drawBackdrop = drawBackdrop;
+PlanetRenderer.civilizationAppearance = civilizationAppearance;
+PlanetRenderer.shockCloudSample = shockCloudSample;
+PlanetRenderer.craterHeat = craterHeat;
+PlanetRenderer.impactStrain = impactStrain;
+PlanetRenderer.blendView = blendView;
+PlanetRenderer.IMPACT_LEAD = IMPACT_LEAD;
+PlanetRenderer.impactEffect = impactEffect;
+PlanetRenderer.impactEnvelope = impactEnvelope;
+PlanetRenderer.impactAge = impactAge;
+PlanetRenderer.impactTiming = impactTiming;
+PlanetRenderer.ejectaLanding = ejectaLanding;
+PlanetRenderer.ejectaCurtain = ejectaCurtain;
+PlanetRenderer.impactFront = impactFront;
+PlanetRenderer.drawMeteorHead = drawMeteorHead;
+PlanetRenderer.ejectaPosition = ejectaPosition;
+PlanetRenderer.impactBasis = impactBasis;
+PlanetRenderer.isVisiblePoint = isVisiblePoint;
+PlanetRenderer.IMPACT_DURATION = IMPACT_DURATION;
+PlanetRenderer.incomingStrength = incomingStrength;
+PlanetRenderer.surfaceToWorld = surfaceToWorld;
+PlanetRenderer.worldToSurface = worldToSurface;
+PlanetRenderer.surfaceCoordinates = surfaceCoordinates;
+PlanetRenderer.surfaceProjection = surfaceProjection;
+PlanetRenderer.pickSurface = pickSurface;
+PlanetRenderer.materialShader =
+  '#define ORBITA_AUTHORING\n' +
+  sharedShader +
+  terrainShader +
+  ' return vec4(clamp(color*bump,0.,1.),1.);\n}\nvoid main(){gl_FragColor=planet(vec2(0.));}';
+PlanetRenderer.vertexShader = vertex;
+PlanetRenderer.fragmentShader = fragment;
+PlanetRenderer.profile = profile;
+PlanetRenderer.viewMatrix = viewMatrix;
+PlanetRenderer.rotateView = rotateView;
+export { PlanetRenderer };
