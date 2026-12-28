@@ -21,8 +21,11 @@ float nucleusDistance(vec3 p, vec3 traits) {
 }
 vec4 smallBody(vec2 q) {
   float pixel = uPixelSize;
+#ifndef ORBITA_OVERVIEW
   if (uDetail < .5)
+#endif
     return vec4(uTint, 1. - smoothstep(.90 - pixel, .90 + pixel, length(q)));
+#ifndef ORBITA_OVERVIEW
   if (dot(q, q) > 1.24)
     return vec4(0.);
   vec3 traits = fract(uSurfaceSeed * vec3(.7548777, .5698403, .438579));
@@ -71,6 +74,7 @@ vec4 smallBody(vec2 q) {
     color += vec3(.10, .15, .18) * vein * dust;
   }
   return vec4(color, 1. - smoothstep(.05 * pixel, pixel, best));
+#endif
 }
 
 uniform float uRingCount;

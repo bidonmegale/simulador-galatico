@@ -60,7 +60,8 @@ function blendView(from, to, seconds) {
 function homeView(body, time = 0) {
   const p = profile(body);
   if (p.ringCount) return { yaw: 0.35, pitch: 1.1, zoom: 1 };
-  if (p.type === 4) return { yaw: 0.35, pitch: -0.38, zoom: 1 };
+  // Cross the near arc over the globe while keeping the northern jet in view.
+  if (p.type === 4) return { yaw: 0.62, pitch: 0.77, zoom: 1 };
   if (p.type === 7) return { yaw: 0.76, pitch: -0.22, zoom: 1 };
   let feature = null;
   if (p.type === 17 || p.type === 18) feature = [Math.PI / 2, 0.16];

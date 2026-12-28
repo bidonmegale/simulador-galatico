@@ -1,7 +1,8 @@
 import { getCollisions } from '../../infrastructure/browser/services.js';
 import { loadEarthPixels, drawEarthCanvas } from './earth-canvas.js';
-import { initializeGL, surfaceMap } from './webgl.js';
+import { initializeGL, requestDetail, surfaceMap, warmGlobePrograms } from './webgl.js';
 import {
+  beginImpactFrame,
   observeImpacts,
   activeImpacts,
   sceneImpacts,
@@ -24,6 +25,7 @@ import {
 import { lunarCrust, drawLunarMineral, drawLunarContact, drawMagmaRain } from './lunar-surface.js';
 import { drawDebris } from './debris-layer.js';
 import { renderGlobe } from './globe.js';
+import { prepareOverview } from './overview.js';
 import { tidalResponse, mergingFrame, impactStrain } from './tides.js';
 import { contactView } from './contact.js';
 import {
@@ -36,7 +38,7 @@ import {
   debrisStructure,
 } from './debris.js';
 import { diskPlayback } from './disk-playback.js';
-import { drawStarfield, drawBackdrop } from './sky.js';
+import { drawStarfield, drawBackdrop, prepareSky } from './sky.js';
 import { homeView, civilizationAppearance, blendView } from './climate.js';
 import { GlobeControls } from './controls.js';
 import { shockCloudSample, impactEffect, impactEnvelope } from './impacts.js';
@@ -66,11 +68,14 @@ import { fragment } from './shaders.js';
 
 class PlanetRenderer {
   constructor({ deferGraphics = false } = {}) {
+    this.tideSettings = { ...PlanetRenderer.tideSettings };
     /** @type {Map<string, number>} */
     this.playbackRotation;
     this.qualityLevel = 0;
     this.effectCost = 8;
     this.fastFrames = 0;
+    this.encounterResolution = Infinity;
+    this.fastEncounterFrames = 0;
     this.impactVisuals = new Map();
     this.knownImpacts = new Set();
     this.diskClips = new Map();
@@ -79,16 +84,25 @@ class PlanetRenderer {
     this.rotationLocks = new Map();
     this.reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches || false;
     this.available = false;
+    /** @type {{key: string, texture: WebGLTexture, ready: boolean, requested?: boolean, detailed?: boolean}} */
+    this.cloudMap;
     this.canvas = document.createElement('canvas');
+    /** @type {HTMLCanvasElement} */
+    this.overviewCanvas;
     this.canvas.width = this.canvas.height = 64;
     this.canvas.addEventListener?.('webglcontextlost', (event) => {
       event.preventDefault();
       this.available = false;
       this.earthReady = false;
+      this.earthCloudsReady = false;
+      this.loadEarthPixels();
     });
-    this.canvas.addEventListener?.('webglcontextrestored', () => this.initializeGL());
+    this.canvas.addEventListener?.('webglcontextrestored', () => {
+      this.initializeGL();
+      if (this.available && deferGraphics) void warmGlobePrograms(this);
+    });
     this.graphicsDeferred = deferGraphics;
-    this.loadEarthPixels();
+    if (deferGraphics) this.loadEarthPixels();
     if (!deferGraphics) this.initializeGL();
   }
   loadEarthPixels() {
@@ -103,12 +117,53 @@ class PlanetRenderer {
     return initializeGL(this);
   }
 
-  surfaceMap(body, forContact = false) {
-    return surfaceMap(this, body, forContact);
+  async prepareSystem(host, onStage = undefined) {
+    if (!this.graphicsDeferred) return;
+    this.initializeGL();
+    if (!this.available) return;
+    const ready = warmGlobePrograms(this, onStage);
+    prepareSky(host);
+    this.debrisDustSprite(false);
+    this.debrisDustSprite(true);
+    await ready;
   }
 
-  recordDrawCost(milliseconds) {
+  surfaceMap(body, forContact = false, detailed = true) {
+    return surfaceMap(this, body, forContact, detailed);
+  }
+
+  prepareCollision(target, source) {
+    if (!this.available || !target || !source) return;
+    // Durante a aproximação há tempo para decodificar os dois mapas. Alguns
+    // mundos (como Vênus) só usam o albedo de contato ao começar a fusão.
+    if (target.name === 'Terra') requestDetail(this, this.cloudMap);
+    else this.surfaceMap(target);
+    if (source.name === 'Terra') requestDetail(this, this.cloudMap);
+    else if (source.kind === 'planet' || source.kind === 'moon') this.surfaceMap(source, true);
+  }
+
+  recordDrawCost(milliseconds, resolution = 0) {
     if (!Number.isFinite(milliseconds) || milliseconds < 0) return;
+    if (resolution >= 128) {
+      // O custo de um globo cresce aproximadamente com a área. Use o custo
+      // da aproximação para dimensionar já o primeiro quadro do contato.
+      if (milliseconds > 45) {
+        const side = resolution * Math.sqrt(32 / milliseconds);
+        this.encounterResolution = Math.min(
+          this.encounterResolution,
+          Math.max(128, Math.ceil(side / 16) * 16),
+        );
+        this.fastEncounterFrames = 0;
+      } else if (resolution >= this.encounterResolution) {
+        // Evite oscilações e não estime a capacidade da GPU a partir de luas pequenas.
+        if (milliseconds >= 19) this.fastEncounterFrames = 0;
+        else if (++this.fastEncounterFrames >= 8) {
+          const next = Math.ceil((this.encounterResolution * 1.25) / 16) * 16;
+          this.encounterResolution = next >= 1536 ? Infinity : next;
+          this.fastEncounterFrames = 0;
+        }
+      }
+    }
     this.effectCost = this.effectCost * 0.85 + milliseconds * 0.15;
     if (this.effectCost > 35) {
       this.qualityLevel = 2;
@@ -147,6 +202,10 @@ class PlanetRenderer {
   }
   observeImpacts(state, silent = false, silentContacts = silent, previousBodies, replayFrom) {
     return observeImpacts(this, state, silent, silentContacts, previousBodies, replayFrom);
+  }
+
+  beginImpactFrame(now) {
+    beginImpactFrame(this, now);
   }
 
   activeImpacts(id, now = visualNow()) {
@@ -261,9 +320,34 @@ class PlanetRenderer {
    * @param {number} x
    * @param {number} y
    * @param {number} radius
-   * @param {import('../../types/simulation').RendererOptions} [options] */
+   * @param {import('../../types/rendering').RendererOptions} [options] */
   draw(target, body, x, y, radius, options = {}) {
     return renderGlobe(this, target, body, x, y, radius, options);
+  }
+
+  prepareOverview(items) {
+    return prepareOverview(this, items);
+  }
+
+  drawOverview(target, body, x, y, radius, options, tile) {
+    if (!tile) return this.draw(target, body, x, y, radius, options);
+    const { left, bottom, size, span } = tile;
+    const atlas = this.overviewCanvas;
+    target.drawImage(
+      atlas,
+      left,
+      atlas.height - bottom - size,
+      size,
+      size,
+      x - span / 2,
+      y - span / 2,
+      span,
+      span,
+    );
+    this.drawOrbitalMirrors(target, body, x, y, radius, options);
+    this.drawOrbitalSunshade(target, body, x, y, radius, options);
+    this.drawInfrastructure(target, body, x, y, radius, options);
+    return true;
   }
 }
 PlanetRenderer.tideSettings = getCollisions()?.tideSettings;

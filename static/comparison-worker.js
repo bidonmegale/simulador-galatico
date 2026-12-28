@@ -2,7 +2,8 @@
 (function () {
   'use strict';
 
-  // Positions in AU, velocities in AU/day, masses in solar masses and radii in km.
+  // Orbital state uses AU, days and solar masses. Body radii stay in km.
+  // See docs/tecnica/unidades.md for reference values and compatibility rounding.
   const KM_PER_AU = 149597870.7;
 
   /* Shared calculation for a live, unmodified reference scenario. */
@@ -48,6 +49,7 @@
           self.ORBITA_INITIAL = event.data.initial;
           reference = new self.OrbitaLocalSimulation();
           reference.load(event.data.initial);
+          if (event.data.tideSettings) reference.request('tides', event.data.tideSettings);
         }
         self.postMessage(orbitaReferenceStep(reference, event.data.actual));
       } catch (error) {

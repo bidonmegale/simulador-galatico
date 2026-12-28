@@ -267,6 +267,54 @@ assert.equal(
 );
 console.log('Debris rendering OK: finite geometry and complementary front/back passes.');
 
+// The launcher moves only the projectile, even when its satellite family
+// exceeds the number of dynamic slots available in a saved scenario.
+for (const [projectileName, targetName] of [
+  ['Marte', 'Terra'],
+  ['Saturno', 'Júpiter'],
+]) {
+  const launch = new env.window.OrbitaLocalSimulation();
+  launch.advance(0.1);
+  const [projectile, target] = [projectileName, targetName].map((name) =>
+    launch.state.bodies.find((b) => b.name === name),
+  );
+  const moons = launch.state.bodies.filter((b) => b.parent === projectile.id);
+  const beforeLaunch = structuredClone(moons);
+  const originalSatellites = launch.state.bodies.filter((b) => b.parent === target.id);
+  if (projectileName === 'Marte')
+    assert.deepEqual(beforeLaunch.map((b) => b.name).sort(), ['Deimos', 'Phobos']);
+  launch.request('collision-launch', {
+    source: projectile.id,
+    target: target.id,
+    speed: 12,
+    angle: 25,
+  });
+  launch.updateCatalog();
+  for (const [index, moon] of moons.entries()) {
+    for (const key of ['position', 'velocity']) {
+      assert(
+        Math.hypot(...moon[key].map((x, k) => x - beforeLaunch[index][key][k])) < 1e-10,
+        moon.name + ' ' + key,
+      );
+    }
+    if (projectileName === 'Marte') assert(!moon.catalog && !moon.kepler && !moon.parent);
+    else assert(!moon.parent || moon.parent === 'sun');
+  }
+  assert(launch.state.bodies.filter((b) => !b.catalog).length <= 60);
+  if (projectileName === 'Marte') {
+    launch.advance(0.02);
+    assert.equal(launch.state.events.at(-1).removed, projectile.id);
+  }
+  launch.request('load', launch.request('state'));
+  const restored = new Map(launch.state.bodies.map((b) => [b.id, b]));
+  for (const moon of moons) {
+    const savedMoon = restored.get(moon.id);
+    assert.equal(savedMoon.parent, moon.parent);
+    assert(Math.hypot(...savedMoon.position.map((x, k) => x - target.position[k])) > 1);
+  }
+  for (const moon of originalSatellites) assert.equal(restored.get(moon.id).parent, target.id);
+}
+
 const family = new env.window.OrbitaLocalSimulation(),
   jupiter = family.state.bodies.find((b) => b.name === 'Júpiter'),
   terrestrial = family.state.bodies.find((b) => b.name === 'Terra');
@@ -280,10 +328,10 @@ family.request('collision-launch', {
 });
 for (let i = 0; i < 20 && !family.state.collision_count; i++) family.advance(0.05);
 assert(family.state.collision_count > 0);
-assert(family.state.bodies.some((b) => b.id === satellite.id && b.parent === jupiter.id));
+assert(family.state.bodies.some((b) => b.id === satellite.id && !b.parent && !b.catalog));
 assert(Math.abs(family.state.bodies.reduce((n, b) => n + b.mass, 0) - familyMass) < 1e-14);
 family.request('load', family.request('state'));
-console.log('Planet launch OK: original satellites survive, reparent and retain their mass.');
+console.log('Planet launch OK: original satellites survive independently and retain their mass.');
 
 // Flight begins at contact with finite nonzero velocity, independent of cooling.
 const flight = env.window.OrbitaPlanetRenderer.debrisFlight;
@@ -560,7 +608,8 @@ console.log(
 
 // Both player-loadable snapshots must converge across the final conjunction.
 {
-  const read = (stage) => JSON.parse(fs.readFileSync('previews/lua-' + stage + '.json', 'utf8'));
+  const read = (stage) =>
+    JSON.parse(fs.readFileSync('tests/fixtures/lua-' + stage + '.json', 'utf8'));
   const before = read('antes'),
     after = read('depois'),
     birth = after.bodies.find((b) => b.impact_origin?.birth_a);

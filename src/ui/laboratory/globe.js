@@ -84,7 +84,7 @@ export function createGlobeController({
       return;
     }
     if (labSession.timeJumpBusy || labSession.busy) return;
-    if (scene.open)
+    if (scene.open && labSession.target !== 'sun')
       return experiment({ action: 'game_evolve', years, replaySeconds }, 'evoluir civilização');
     labSession.timeJumpBusy = true;
     $('game-evolve-submit').disabled = true;

@@ -3,9 +3,23 @@ const assert = require('node:assert/strict'),
   vm = require('node:vm'),
   crypto = require('node:crypto');
 const { encode, decode } = require('../tools/png.cjs');
+const { textureFiles } = require('../tools/planet-textures.cjs');
 const manifest = JSON.parse(fs.readFileSync('static/assets/surfaces/manifest.json'));
 const env = { window: {}, document: { createElement: () => ({}) } };
 vm.createContext(env);
+vm.runInContext(fs.readFileSync('static/planet-assets.js', 'utf8'), env);
+const assets = env.window.ORBITA_PLANET_ASSETS;
+// Ao iniciar a aproximação, cada mapa reduzido precisa apontar para o
+// pacote local completo. Confira também as nuvens usadas na Terra.
+for (const { name, script, file } of textureFiles()) {
+  const preview = name === 'earthClouds' ? assets.earthClouds : assets.surfaces[name];
+  const image = decode(Buffer.from(preview.split(',')[1], 'base64'));
+  assert.equal(image.width, 128);
+  assert.equal(image.height, 64);
+  assert.equal(assets.detailFiles[name], script);
+  const detail = fs.readFileSync('static/' + script, 'utf8');
+  assert(detail.includes(fs.readFileSync('static/' + file).toString('base64')), name);
+}
 vm.runInContext(fs.readFileSync('static/planet-renderer.js', 'utf8'), env);
 const R = env.window.OrbitaPlanetRenderer;
 assert.equal(

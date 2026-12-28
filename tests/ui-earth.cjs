@@ -298,6 +298,14 @@ module.exports = (async () => {
   await element('galaxy-pause').onclick();
   assert.equal(vm.runInContext('state.paused', sandbox), false);
 
+  let preparations = 0;
+  sandbox.window.preparePlanetTextures = async () => {
+    preparations++;
+    // O último passo ocorreu oito segundos antes. Os próximos RAFs da
+    // câmera usam marcas fixas que precisam permanecer no mesmo relógio.
+    vm.runInContext('localSimulation.last -= 8000', sandbox);
+    await vm.runInContext('poll()', sandbox);
+  };
   await element('galaxy-sun').onclick();
   assert.equal(vm.runInContext('viewMode', sandbox), 'solar');
   assert.equal(element('galaxy-view').hidden, true);
@@ -310,6 +318,8 @@ module.exports = (async () => {
   assert.equal(vm.runInContext('galaxyRenderer.camera.anchor', sandbox), null);
   assert.equal(vm.runInContext('galaxyRenderer.camera.distance', sandbox), 42000);
   await element('galaxy-sun').onclick();
+  assert.equal(preparations, 1, 'A entrada seguinte deve reutilizar a preparação');
+  delete sandbox.window.preparePlanetTextures;
   console.log(
     'Galaxy UI OK: shared date, independent 3D camera, rotation and zoom preserve the solar camera and scenario.',
   );
@@ -1345,6 +1355,21 @@ module.exports = (async () => {
   assert(evaluate('adaptiveSpeedLimit(state)') <= 35);
   evaluate('distance=targetDistance=420');
   assert.equal(evaluate('adaptiveSpeedLimit(state)'), 35);
+  // The Sun is the default camera center even without an explicit follow.
+  evaluate("selected='sun';following=false;zoom(.000001)");
+  const solarLimit = 25.05 / 60;
+  assert.equal(
+    evaluate('adaptiveSpeedLimit(state)'),
+    solarLimit,
+    'Brake before solar zoom arrives',
+  );
+  evaluate('following=true;distance=targetDistance');
+  assert.equal(evaluate('localSimulation.playbackSpeed(state,.1)'), solarLimit);
+  element('adaptive-time').onchange({ target: { checked: false } });
+  assert.equal(evaluate('localSimulation.playbackSpeed(state,.1)'), 35);
+  element('adaptive-time').onchange({ target: { checked: true } });
+  assert.equal(evaluate('localSimulation.playbackSpeed(state,.1)'), solarLimit);
+  evaluate('following=false;distance=targetDistance=420');
   // Pause-safe navigation, moon following, custom speeds and renderer unavailability.
   await evaluate("api('control',{paused:true})");
   evaluate("enterSystem(state.bodies.find(b=>b.name==='Marte').id)");
@@ -1366,7 +1391,7 @@ module.exports = (async () => {
   assert(!Object.hasOwn(adaptiveSaved, 'playbackSpeed'));
   assert(!Object.hasOwn(adaptiveSaved, 'effectivePlaybackSpeed'));
   console.log(
-    'Adaptive time OK: Earth/Jupiter close-ups, lunar motion limits, zoom anticipation, gradual recovery, shared calendar/physics, pause, manual override, exact steps, modal bypass, moon follow and Canvas parity.',
+    'Adaptive time OK: Sun/Earth/Jupiter close-ups, lunar motion limits, zoom anticipation, gradual recovery, shared calendar/physics, pause, manual override, exact steps, modal bypass, moon follow and Canvas parity.',
   );
 
   await evaluate("labUI.open(state.bodies.find(b=>b.name==='Marte').id)");
@@ -1499,7 +1524,7 @@ module.exports = Promise.resolve(module.exports)
   .then(async () => {
     const evaluate = (code) => vm.runInContext(code, sandbox);
     evaluate("viewMode='solar';labUI.navigation(null,false,true)");
-    for (const name of ['Terra', 'Lua', 'Phobos', 'Saturno']) {
+    for (const name of ['Terra', 'Lua', 'Phobos', 'Saturno', 'Sol']) {
       const id = evaluate(`state.bodies.find(b=>b.name===${JSON.stringify(name)}).id`);
       evaluate(`selectBody(${JSON.stringify(id)})`);
       await new Promise(setImmediate);
@@ -1514,12 +1539,16 @@ module.exports = Promise.resolve(module.exports)
       assert.equal(evaluate('selected'), id);
       assert.equal(
         evaluate('targetDistance'),
-        evaluate('Math.max(.000002,state.bodies.find(b=>b.id===selected).radius/AU*4)'),
+        name === 'Sol'
+          ? evaluate("state.bodies.find(b=>b.id==='sun').radius/AU*6.5")
+          : evaluate('Math.max(.000002,state.bodies.find(b=>b.id===selected).radius/AU*4)'),
       );
       evaluate('render(performance.now()+900)');
       await new Promise(setImmediate);
       assert.equal(element('lab-dialog').hidden, false);
       assert.equal(evaluate('labUI.target'), id);
+      assert.equal(element('stellar-controls').hidden, name !== 'Sol');
+      assert.equal(element('stellar-info').hidden, name !== 'Sol');
       assert.equal(evaluate('JSON.stringify([yaw,pitch])'), orientation);
       assert.equal(
         evaluate(
@@ -1546,7 +1575,7 @@ module.exports = Promise.resolve(module.exports)
       evaluate('distance=targetDistance;render(performance.now()+1000)');
       assert.equal(element('lab-dialog').hidden, true);
     }
-    evaluate("selectBody('sun')");
+    evaluate("selectBody(state.bodies.find(body=>body.kind==='comet').id)");
     assert.equal(element('explore-close').hidden, true);
     const before = evaluate('JSON.stringify([following,targetDistance])');
     element('explore-close').onclick();
@@ -1996,5 +2025,72 @@ module.exports = Promise.resolve(module.exports).then(() => {
   }
   console.log(
     'Observer framing and orbital labels OK: corona, full ring extents, mobile, DPR, controls and crowded bodies.',
+  );
+});
+
+module.exports = module.exports.then(async () => {
+  const evaluate = (code) => vm.runInContext(code, sandbox);
+  await evaluate("api('reset')");
+  const saved = await evaluate("api('control',{paused:true,speed:7})");
+  const physics = () => evaluate('JSON.stringify(localSimulation.state)');
+  const beforeCamera = physics();
+  evaluate('yaw += 1; pitch -= .1; zoom(.8); updateAdaptiveTime()');
+  assert.equal(physics(), beforeCamera);
+
+  const rigidity = element('tide-rigidity');
+  Object.assign(rigidity, { value: '2', valueAsNumber: 2, validity: { valid: true } });
+  await rigidity.onchange();
+  assert.equal(evaluate('localSimulation.tideSettings.rigidity'), 2);
+  assert.equal(evaluate('planetRenderer.tideSettings.rigidity'), 2);
+  assert.equal(evaluate('window.OrbitaCollisions.tideSettings.rigidity'), 1);
+  assert.equal(evaluate('new window.OrbitaLocalSimulation().tideSettings.rigidity'), 1);
+
+  // Hold the worker at its first frame. A scenario change must release the
+  // queue even if the worker never responds again.
+  let worker;
+  sandbox.Worker = class {
+    constructor() {
+      worker = this;
+    }
+    postMessage(message) {
+      if (message.state) this.initial = message;
+    }
+    terminate() {
+      this.terminated = true;
+    }
+  };
+  const jump = evaluate("api('time-jump',{years:10,replaySeconds:10})");
+  await new Promise(setImmediate);
+  assert.equal(worker.initial.tideSettings.rigidity, 2);
+  const frame = { state: { ...saved, time: 365.25 }, progress: { percent: 10 } };
+  await worker.onmessage({ data: { frame } });
+  assert(evaluate('timePlayback'));
+  const rejected = assert.rejects(jump, /cancelado/);
+  const next = evaluate("api('load',{...state,time:123,speed:5})");
+  await new Promise(setImmediate);
+  assert(worker.terminated);
+  await Promise.all([rejected, next]);
+  assert.equal(evaluate('timePlayback'), null);
+  assert.equal(evaluate('planetRenderer.playbackRotation'), null);
+  assert.equal(element('game-time-progress').hidden, true);
+  assert.equal(element('lab-undo').disabled, true);
+  const active = physics();
+  for (const data of [{ frame }, { progress: { percent: 90 } }, { state: saved }])
+    await worker.onmessage({ data });
+  assert.equal(physics(), active);
+  assert.equal(evaluate('state.time'), 123);
+  assert.equal(evaluate('state.speed'), 5);
+  assert.equal(evaluate('timePlayback'), null);
+
+  sandbox.Worker = undefined;
+  const fallback = evaluate("api('time-jump',{years:5,replaySeconds:10})");
+  await new Promise(setImmediate);
+  assert(evaluate('timePlayback'));
+  await Promise.all([assert.rejects(fallback, /cancelado/), evaluate("api('reset')")]);
+  assert.equal(evaluate('state.time'), 0);
+  assert.equal(evaluate('timePlayback'), null);
+  assert(evaluate('[...trails.values()].every(points => points.every(p => p.time === 0))'));
+  console.log(
+    'Session isolation OK: camera, tides, replay cancellation, delayed frames and reset.',
   );
 });

@@ -1,4 +1,4 @@
-import type { BodyKind, SavedScenario, Vector3 } from './simulation';
+import type { BodyKind, SavedScenario, SimulationState, Vector3 } from './simulation';
 
 // O formulário aceita valores numéricos em texto. A validação converte as unidades.
 type NumericInput = number | string;
@@ -81,7 +81,30 @@ type LabAction = Target &
       ))
   );
 export interface CommandData {
+  stellar: {
+    mode: 'free' | 'physical';
+    kind: 'star' | 'neutron_star' | 'black_hole' | 'pulsar' | 'magnetar';
+    mass?: NumericInput;
+    temperature?: NumericInput;
+    radius?: NumericInput;
+    period?: NumericInput;
+    activity?: 'flare' | 'arc' | 'cme' | null;
+  };
+  'stellar-launch': {
+    mode: 'free' | 'physical';
+    source: string;
+    material: 'rock' | 'gas' | 'air';
+    mass: NumericInput;
+    radius: NumericInput;
+    speed: NumericInput;
+    direction: NumericInput;
+    angle: NumericInput;
+    clearance: NumericInput;
+  };
+  'stellar-undo': undefined;
   state: undefined;
+  resume: SimulationState;
+  tides: { rigidity?: number; maxStretch?: number; startRadii?: number };
   control: { speed?: NumericInput; paused?: boolean };
   'campaign-start': undefined;
   'sector-conquer': Target;
@@ -110,4 +133,5 @@ interface ScreenOptions {
   replayDisk?: boolean;
   playback?: CommandData['control'];
 }
-export type ScreenCommand = [...SimulationCommand, options?: ScreenOptions];
+type ScreenRequest = Exclude<SimulationCommand, [path: 'resume', data: SimulationState]>;
+export type ScreenCommand = [...ScreenRequest, options?: ScreenOptions];

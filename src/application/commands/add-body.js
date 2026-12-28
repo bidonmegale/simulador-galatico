@@ -5,7 +5,8 @@ import {
   EARTH_MASS_IN_SOLAR_MASSES,
   KM_PER_AU,
   G,
-  SECONDS_PER_DAY,
+  kmPerSecondToAuPerDay,
+  degreesToRadians,
 } from '../../core/physics/units.js';
 /** @param {import('../../types/simulation').SimulationState} state
  * @param {import('../../types/commands').AddBody} data */
@@ -55,7 +56,7 @@ export function addBody(state, data) {
 
     return;
   }
-  /** @type {PhysicalBody & {id?:string}} */
+  /** @type {(PhysicalBody & {id?:string}) | undefined} */
   let sun =
     kind === 'moon'
       ? state.bodies.find((b) => b.id === data.parent && b.kind === 'planet')
@@ -87,10 +88,11 @@ export function addBody(state, data) {
     );
     velocity = mapVector(
       validateVector(data.velocity, 'Velocidade', 10000),
-      (x, k) => (x * SECONDS_PER_DAY) / KM_PER_AU + sun.velocity[k],
+      (x, k) => kmPerSecondToAuPerDay(x) + sun.velocity[k],
     );
   } else {
     if (data.mode && data.mode !== 'orbital') throw new Error('Modo de criação inválido.');
+    if (!('a' in data) || !('e' in data)) throw new Error('Informe semieixo e excentricidade.');
     const a = validateNumber(data.a, 'Semieixo', kind === 'moon' ? 1e-8 : 0.05, 1000);
     const e = validateNumber(data.e, 'Excentricidade', 0, 0.9999);
     const minimum =
@@ -101,8 +103,8 @@ export function addBody(state, data) {
       throw new Error(
         'A órbita cruza a superfície do corpo principal. Aumente a distância ou reduza a excentricidade.',
       );
-    const inc = (validateNumber(data.inclination ?? 0, 'Inclinação', 0, 180) * Math.PI) / 180;
-    const mean = (validateNumber(data.phase ?? 0, 'Fase', 0, 360) * Math.PI) / 180;
+    const inc = degreesToRadians(validateNumber(data.inclination ?? 0, 'Inclinação', 0, 180));
+    const mean = degreesToRadians(validateNumber(data.phase ?? 0, 'Fase', 0, 360));
     let eccentric = e < 0.8 ? mean : Math.PI;
     for (let i = 0; i < 30; i++) {
       const correction =
@@ -115,8 +117,8 @@ export function addBody(state, data) {
     const n = Math.sqrt((G * (sun.mass + mass)) / (a * a * a));
     const vx = (-a * n * Math.sin(eccentric)) / (1 - e * Math.cos(eccentric));
     const vy = (a * n * Math.sqrt(1 - e * e) * Math.cos(eccentric)) / (1 - e * Math.cos(eccentric));
-    const node = (validateNumber(data.node ?? 0, 'Nó ascendente', 0, 360) * Math.PI) / 180;
-    const arg = (validateNumber(data.arg ?? 0, 'Argumento de periélio', 0, 360) * Math.PI) / 180;
+    const node = degreesToRadians(validateNumber(data.node ?? 0, 'Nó ascendente', 0, 360));
+    const arg = degreesToRadians(validateNumber(data.arg ?? 0, 'Argumento de periélio', 0, 360));
     const cO = Math.cos(node);
     const sO = Math.sin(node);
     const cw = Math.cos(arg);

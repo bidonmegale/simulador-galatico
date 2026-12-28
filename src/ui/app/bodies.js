@@ -1,3 +1,5 @@
+import { stellarDistance } from './stellar-lab.js';
+import { drawStellarFrame } from './stellar-optics.js';
 import { isBodyVisible } from './body-visibility.js';
 import { createCompactBodyPainter } from './compact-body.js';
 import { placeBodyLabels, paintBodyLabels, bodyLabel } from './body-labels.js';
@@ -19,8 +21,8 @@ export function createBodiesController({
   const bodyVisualRadius = (body, projection) =>
     projectedBodyRadius(body, projection, navigationState, sceneState);
   // Use the disk's host-relative projection for its surviving body as well.
-  function projectSceneBody(body) {
-    const point = project(bodyDisplayPosition(body));
+  function projectSceneBody(body, now = performance.now()) {
+    const point = project(bodyDisplayPosition(body, now));
     if (
       !point ||
       !body.impact_origin?.birth_a ||
@@ -29,7 +31,7 @@ export function createBodiesController({
     )
       return point;
     const host = simulationSession.snapshot.bodies.find((b) => b.id === body.parent);
-    const center = host && project(bodyDisplayPosition(host));
+    const center = host && project(bodyDisplayPosition(host, now));
     if (!center) return point;
     const hostRadius = bodyVisualRadius(host, center);
     const local = body.position.map((v, k) => ((v - host.position[k]) * AU) / host.radius);
@@ -46,11 +48,10 @@ export function createBodiesController({
       lunarRadius: (hostRadius * body.radius) / host.radius,
     };
   }
-  function bodyDisplayPosition(b) {
+  function bodyDisplayPosition(b, now = performance.now()) {
     if (planetRenderer.impactVisuals.size && !planetRenderer.reducedMotion) {
-      const now = performance.now();
       const effect = planetRenderer.activeImpacts(b.id, now).at(-1);
-      const frame = getPlanetRenderer().mergingFrame(effect, b, now);
+      const frame = getPlanetRenderer().mergingFrame(effect, b, now, planetRenderer.tideSettings);
       if (frame) return b.position.map((v, k) => v - (frame.offset * effect.event.normal[k]) / AU);
     }
     const parent =
@@ -158,7 +159,7 @@ export function createBodiesController({
   function drawBodyLabels(items) {
     paintBodyLabels(ctx, items, sceneState, rgba, navigationState.selected);
   }
-  function drawBody(body, projection, sunScreen, now, labels) {
+  function planBody(body, projection, now) {
     if (
       !isBodyVisible(
         body,
@@ -169,7 +170,16 @@ export function createBodiesController({
       )
     )
       return;
-    const radius = projection.lunarRadius ?? bodyVisualRadius(body, projection);
+    let radius = projection.lunarRadius ?? bodyVisualRadius(body, projection);
+    if (body.id === 'sun' && sceneState.stellarPreview) {
+      // Limitar a ampliação da prévia mantém os controles utilizáveis durante
+      // a expansão. O raio físico e os vetores orbitais só mudam ao aplicar.
+      const frame = (stellarDistance(body) * projection.scale) / 6.5;
+      const preview = sceneState.stellarPreview.body;
+      const ratio = body.kind === 'star' ? preview.radius / body.radius : 1;
+      radius = frame * (preview.kind === 'star' ? Math.min(1.45, Math.max(0.3, ratio)) : 0.42);
+      body = preview;
+    }
     const exotic = ['neutron_star', 'black_hole', 'pulsar', 'magnetar'].includes(body.kind);
     const margin = body.kind === 'comet' ? Math.max(radius * 8, 165) : radius * 8;
     if (
@@ -179,22 +189,85 @@ export function createBodiesController({
       projection.y > sceneState.height + margin
     )
       return;
+    const useDetail =
+      body.kind !== 'moon' || !body.radius_unknown || body.id === navigationState.selected;
+    const incoming =
+      (body.kind === 'asteroid' || body.kind === 'comet') &&
+      body.parent &&
+      simulationSession.snapshot.bodies.find((other) => other.id === body.parent);
+    const options =
+      planetRenderer.available && !exotic && !incoming && useDetail && radius >= 2
+        ? {
+            now,
+            viewport: planetRenderer.impactVisuals.size
+              ? [sceneState.width, sceneState.height]
+              : undefined,
+            approachBodies: simulationSession.snapshot.bodies,
+            time: simulationSession.snapshot.time,
+            yaw: navigationState.yaw,
+            pitch: navigationState.pitch,
+            roll: navigationState.roll,
+            light: bodyLight(body),
+            spaceProjects:
+              body.id === 'sun'
+                ? simulationSession.snapshot.bodies.reduce(
+                    (sum, world) => {
+                      const p = world.environment?.civilization?.space?.projects;
+                      for (const id of ['collectors', 'dyson'])
+                        sum[id] = Math.min(1, (sum[id] || 0) + (p?.[id] || 0));
+                      return sum;
+                    },
+                    getInterstellar().visualProjects(
+                      simulationSession.snapshot,
+                      simulationSession.snapshot.system_id || 'sun',
+                    ),
+                  )
+                : undefined,
+          }
+        : undefined;
+    return { body, projection, radius, exotic, useDetail, incoming, options };
+  }
+
+  function drawBodies(visible, sunScreen, now, labels) {
+    const items = visible.map(({ b, s }) => planBody(b, s, now)).filter(Boolean);
+    const tiles = planetRenderer.prepareOverview(items);
+    for (const item of items) paintBody(item, sunScreen, now, labels, tiles?.get(item.body));
+  }
+
+  function drawBody(body, projection, sunScreen, now, labels) {
+    const item = planBody(body, projection, now);
+    if (item) paintBody(item, sunScreen, now, labels);
+  }
+
+  function paintBody(item, sunScreen, now, labels, tile = undefined) {
+    const { body, projection, radius, exotic, useDetail, incoming, options } = item;
     if (body.kind === 'comet' && !body.parent && sunScreen)
       drawComet(body, projection, sunScreen, radius);
     if (body.kind === 'star') {
-      const halo = ctx.createRadialGradient(
+      drawStellarFrame(
+        ctx,
+        body,
+        rgba,
         projection.x,
         projection.y,
-        radius * 0.6,
-        projection.x,
-        projection.y,
-        Math.max(3, radius * 7),
+        radius,
+        [sceneState.width, sceneState.height],
+        () => {
+          if (!options) return false;
+          // Evitar amostrar a borda do quadro WebGL fora da coroa.
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(projection.x, projection.y, radius * 1.39, 0, Math.PI * 2);
+          ctx.clip();
+          planetRenderer.drawOverview(ctx, body, projection.x, projection.y, radius, options, tile);
+          ctx.restore();
+          return true;
+        },
+        sceneState.stellarPreview
+          ? sceneState.stellarPreview.activity
+          : simulationSession.snapshot.stellar_experiment?.activity,
+        sceneState.compactAnimationTime,
       );
-      halo.addColorStop(0, rgba(body.color, 0.27));
-      halo.addColorStop(0.25, rgba(body.color, 0.07));
-      halo.addColorStop(1, rgba(body.color, 0));
-      ctx.fillStyle = halo;
-      ctx.fillRect(projection.x - radius * 7, projection.y - radius * 7, radius * 14, radius * 14);
     }
     if (exotic)
       drawCompactBody(
@@ -205,13 +278,7 @@ export function createBodiesController({
         radius,
         sceneState.compactAnimationTime,
       );
-    const useDetail =
-      body.kind !== 'moon' || !body.radius_unknown || body.id === navigationState.selected;
-    const incoming =
-      (body.kind === 'asteroid' || body.kind === 'comet') &&
-      body.parent &&
-      simulationSession.snapshot.bodies.find((other) => other.id === body.parent);
-    if (!exotic && !incoming && planetRenderer.available) {
+    if (body.kind !== 'star' && !exotic && !incoming && planetRenderer.available) {
       // Unresolved catalogue moons remain small map markers, not substitute globes.
       if (!useDetail || radius < 2) {
         ctx.fillStyle = body.color;
@@ -219,33 +286,7 @@ export function createBodiesController({
         ctx.arc(projection.x, projection.y, radius, 0, Math.PI * 2);
         ctx.fill();
       } else
-        planetRenderer.draw(ctx, body, projection.x, projection.y, radius, {
-          now,
-          viewport: planetRenderer.impactVisuals.size
-            ? [sceneState.width, sceneState.height]
-            : undefined,
-          approachBodies: simulationSession.snapshot.bodies,
-          time: simulationSession.snapshot.time,
-          yaw: navigationState.yaw,
-          pitch: navigationState.pitch,
-          roll: navigationState.roll,
-          light: bodyLight(body),
-          spaceProjects:
-            body.id === 'sun'
-              ? simulationSession.snapshot.bodies.reduce(
-                  (sum, world) => {
-                    const p = world.environment?.civilization?.space?.projects;
-                    for (const id of ['collectors', 'dyson'])
-                      sum[id] = Math.min(1, (sum[id] || 0) + (p?.[id] || 0));
-                    return sum;
-                  },
-                  getInterstellar().visualProjects(
-                    simulationSession.snapshot,
-                    simulationSession.snapshot.system_id || 'sun',
-                  ),
-                )
-              : undefined,
-        });
+        planetRenderer.drawOverview(ctx, body, projection.x, projection.y, radius, options, tile);
     }
     if (
       !planetRenderer.available &&
@@ -353,6 +394,7 @@ export function createBodiesController({
     drawTrail,
     drawBodyLabels,
     drawBody,
+    drawBodies,
     bodyDisplayPosition,
     placeBodyLabels,
   };

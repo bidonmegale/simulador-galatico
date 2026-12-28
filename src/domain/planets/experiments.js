@@ -1,4 +1,10 @@
-import { G, MSUN, AU, finite, clamp } from './parameters.js';
+import {
+  KM_PER_AU,
+  kmPerSecondToAuPerDay,
+  degreesToRadians,
+  SECONDS_PER_DAY,
+} from '../../core/physics/units.js';
+import { G, MSUN, finite, clamp } from './parameters.js';
 import { ensure, analyse, supported, settleCO2 } from './climate.js';
 import { before, log } from './history.js';
 import { gameAction } from './civilization.js';
@@ -27,7 +33,7 @@ const rotations = {
 };
 function rotationProfile(body) {
   if (body.name === 'J1407b' && body.exoplanet_class === 'gas') return { period: 0.6, tilt: 25 };
-  if (body.kind === 'star') return { period: 25.05, tilt: 7.25 };
+  if (body.kind === 'star') return { period: body.rotation_period_days ?? 25.05, tilt: 7.25 };
   const known = rotations[body.name];
   if (known) return { period: known[0], tilt: known[1] };
   return body.kind === 'moon'
@@ -38,9 +44,9 @@ function surfaceNormal(body, latitude, longitude, time) {
   const rotation = rotationProfile(body);
   const period = rotation.period;
   const tiltDegrees = rotation.tilt;
-  const lat = (latitude * Math.PI) / 180;
-  const lon = (longitude * Math.PI) / 180 + (time / period) * 2 * Math.PI;
-  const tilt = (tiltDegrees * Math.PI) / 180;
+  const lat = degreesToRadians(latitude);
+  const lon = degreesToRadians(longitude) + (time / period) * 2 * Math.PI;
+  const tilt = degreesToRadians(tiltDegrees);
   const x = Math.cos(lat) * Math.cos(lon);
   const y = Math.cos(lat) * Math.sin(lon);
   const z = Math.sin(lat);
@@ -54,7 +60,7 @@ function radialFlightDays(body, distance, contact, speed) {
     const r = contact + (i + 0.5) * dr;
     seconds += dr / Math.sqrt(speed * speed + 2 * mu * (1 / r - 1 / distance));
   }
-  return seconds / 86400;
+  return seconds / SECONDS_PER_DAY;
 }
 function meteorLaunchDistance(body, state, radius) {
   let distance = Math.max(body.radius * 6, 200000, body.radius + radius + 10000);
@@ -64,7 +70,7 @@ function meteorLaunchDistance(body, state, radius) {
     // A 200,000 km launch can lie far outside a moon's gravitational neighborhood.
     // Keep the local experiment nearby so the parent does not steal the projectile.
     const separation =
-      Math.hypot(...body.position.map((v, k) => v - parent.position[k])) * (AU / 1000);
+      Math.hypot(...body.position.map((v, k) => v - parent.position[k])) * KM_PER_AU;
     const hill = separation * Math.cbrt(body.mass / (3 * parent.mass));
     distance = Math.max((body.radius + radius) * 1.5, Math.min(distance, hill * 0.2));
   }
@@ -291,9 +297,9 @@ function apply(state, data, advanceYears) {
     const latitude = targeted ? finite(data.latitude_deg, 'Latitude', -90, 90) : 0;
     const longitude = targeted ? finite(data.longitude_deg, 'Longitude', -180, 180) : 0;
     promote(body, state);
-    const distance = meteorLaunchDistance(body, state, radius) / (AU / 1000);
+    const distance = meteorLaunchDistance(body, state, radius) / KM_PER_AU;
     const id = `meteor-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    const flight = radialFlightDays(body, distance * (AU / 1000), body.radius + radius, speed);
+    const flight = radialFlightDays(body, distance * KM_PER_AU, body.radius + radius, speed);
     const normal = targeted
       ? surfaceNormal(body, latitude, longitude, state.time + flight)
       : [1, 0, 0];
@@ -307,7 +313,7 @@ function apply(state, data, advanceYears) {
       radius,
       color: comet ? '#a6eaff' : '#ff9858',
       position: body.position.map((v, k) => v + normal[k] * distance),
-      velocity: body.velocity.map((v, k) => v - (normal[k] * speed * 86400) / (AU / 1000)),
+      velocity: body.velocity.map((v, k) => v - kmPerSecondToAuPerDay(normal[k] * speed)),
     });
     state.collisions = true;
     state.paused = false;

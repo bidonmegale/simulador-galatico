@@ -41,4 +41,4 @@ panel(535, 'Disco após um dia');
 sim.advanceYears(1);
 panel(895, 'Sistema após um ano');
 svg.push('</g></svg>');
-fs.writeFileSync('previews/colisao-acrecao.svg', svg.join('\n'));
+fs.writeFileSync('docs/images/colisao-acrecao.svg', svg.join('\n'));

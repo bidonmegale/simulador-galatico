@@ -1,3 +1,4 @@
+import { degreesToRadians } from '../../core/physics/units.js';
 import { getPlanetRenderer } from '../../infrastructure/browser/services.js';
 export function createSessionController({
   labSession,
@@ -95,6 +96,10 @@ export function createSessionController({
     selectPage('');
     const planet = body();
     if (!planet) return;
+    if (id === 'sun') {
+      scene.showScene();
+      return;
+    }
     homeView(planet);
     labSession.cinemaSuppressed = false;
     labSession.cinemaProjectile = null;
@@ -102,7 +107,7 @@ export function createSessionController({
     $('lab-zoom-value').textContent = '1×';
     $('lab-dialog').showScene();
     try {
-      const snapshot = await api('state');
+      await api('state');
       if (!$('lab-dialog').open) return;
       if ($('lab-dialog').open) await api('lab-open', { target: id });
     } catch (error) {
@@ -117,7 +122,7 @@ export function createSessionController({
     controls(false);
     if (data.action === 'game_evolve') $('game-evolve-submit').textContent = 'Avançando…';
     try {
-      const snapshot = await api('state');
+      const snapshot = { ...(await api('state')) };
       if (!$('lab-dialog').open) return;
       if (labSession.picking && labSession.pickWasPlaying) snapshot.paused = false;
       if (data.action === 'meteor' && labSession.meteorReturnSpeed === null)
@@ -211,11 +216,11 @@ export function createSessionController({
     const world = getPlanetRenderer().surfaceToWorld(
       planet,
       [
-        Math.cos((labSession.aim.latitude * Math.PI) / 180) *
-          Math.cos((labSession.aim.longitude * Math.PI) / 180),
-        Math.cos((labSession.aim.latitude * Math.PI) / 180) *
-          Math.sin((labSession.aim.longitude * Math.PI) / 180),
-        Math.sin((labSession.aim.latitude * Math.PI) / 180),
+        Math.cos(degreesToRadians(labSession.aim.latitude)) *
+          Math.cos(degreesToRadians(labSession.aim.longitude)),
+        Math.cos(degreesToRadians(labSession.aim.latitude)) *
+          Math.sin(degreesToRadians(labSession.aim.longitude)),
+        Math.sin(degreesToRadians(labSession.aim.latitude)),
       ],
       renderer.rotationTime(planet, getState().time),
     );

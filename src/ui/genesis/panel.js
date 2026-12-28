@@ -1,3 +1,8 @@
+import {
+  auPerDayToKmPerSecond,
+  DAYS_PER_JULIAN_YEAR,
+  KM_PER_AU,
+} from '../../core/physics/units.js';
 import { clipDuration } from './timing.js';
 import { getCollisions } from '../../infrastructure/browser/services.js';
 const fmt = (x, d = 1) => new Intl.NumberFormat('pt-BR', { maximumFractionDigits: d }).format(x);
@@ -19,7 +24,7 @@ export function updatePanel(
       (b) =>
         b.id === scene.source &&
         Math.hypot(...b.position.map((v, k) => v - body.position[k])) >
-          (body.radius / 149597870.7) * 8,
+          (body.radius / KM_PER_AU) * 8,
     );
   const dispersed =
     scene.event && !scene.event.second_survivor && !scene.disk.length && scene.contactSeconds >= 9;
@@ -48,8 +53,9 @@ export function updatePanel(
   const speed =
     scene.event?.speed_kms ??
     (projectile
-      ? (Math.hypot(...projectile.velocity.map((v, k) => v - body.velocity[k])) * 149597870.7) /
-        86400
+      ? auPerDayToKmPerSecond(
+          Math.hypot(...projectile.velocity.map((v, k) => v - body.velocity[k])),
+        )
       : 0);
   const share = (band) => fmt((100 * budget[band].mass) / scene.event.ejected_mass_solar, 1) + '%';
   const count = currentDisk.filter((p) => p.group).length;
@@ -120,12 +126,12 @@ export function updatePanel(
           ? 'O calor se concentra na junção das rochas. O núcleo maior incorpora o material da menor.'
           : count +
             ' aglomerados externos · limite de Roche a ' +
-            fmt(getCollisions().rocheDistance(body) * 149597870.7, 0) +
+            fmt(getCollisions().rocheDistance(body) * KM_PER_AU, 0) +
             ' km do centro.',
     '05': moon
       ? fmt(moon.radius, 0) +
         ' km de raio · órbita a ' +
-        fmt(moon.kepler.a * 149597870.7, 0) +
+        fmt(moon.kepler.a * KM_PER_AU, 0) +
         ' km do centro · ' +
         fmt(moon.environment?.temperature_k || 0, 0) +
         ' K.'
@@ -159,9 +165,9 @@ export function updatePanel(
           ? fmt(age * 1440, 1) + ' min'
           : age < 1
             ? fmt(age * 24, 2) + ' h'
-            : age < 365.25
+            : age < DAYS_PER_JULIAN_YEAR
               ? fmt(age, 1) + ' dias'
-              : fmt(age / 365.25, 1) + ' anos');
+              : fmt(age / DAYS_PER_JULIAN_YEAR, 1) + ' anos');
   $('genesis-speed').textContent = fmt(speed, 1) + ' km/s';
   $('genesis-moons').textContent = scene.finished && moon ? '1 / 1' : String(formed);
   const pre = scene.event?.pre_contact;

@@ -1,3 +1,4 @@
+import { EARTH_RADIUS_KM } from '../../core/physics/units.js';
 const vertex = `
 attribute vec2 aPosition;
 varying vec2 vPosition;
@@ -54,7 +55,14 @@ float noise(vec3 x) {
              f.z);
 }
 float fbm(vec3 p) {
-  return .53 * noise(p) + .27 * noise(p * 2.03) + .13 * noise(p * 4.11) + .07 * noise(p * 8.17);
+  // Repeating the entire noise function at each call site makes software
+  // drivers compile thousands of trigonometric expressions on the first draw.
+  const vec4 frequency = vec4(1., 2.03, 4.11, 8.17);
+  const vec4 weight = vec4(.53, .27, .13, .07);
+  float sum = 0.;
+  for (int octave = 0; octave < 4; octave++)
+    sum += weight[octave] * noise(p * frequency[octave]);
+  return sum;
 }
 vec3 rotateX(vec3 p, float a) {
   float c = cos(a), s = sin(a);
@@ -67,23 +75,44 @@ vec3 rotateZ(vec3 p, float a) {
 vec3 bodyNormal(vec3 n) {
   return rotateZ(rotateX(n, -uTilt), -uRotation);
 }
-float ringDensity(float r, float pixelWidth) {
-  float inside = smoothstep(1.22, 1.26, r) * (1.0 - smoothstep(2.28, 2.33, r));
-  // Average the open division across the pixel footprint at grazing angles.
-  float feather = max(.007, pixelWidth * .5);
+// Widths are fractions of Saturn's radius. Integrate the narrow features
+// over the projected pixel so they fade smoothly as the rings tilt away.
+vec3 ringlets(float r, vec3 centers, vec3 widths, float pixelWidth) {
+  vec3 span = sqrt(widths * widths + .24 * pixelWidth * pixelWidth);
+  vec3 distance = (r - centers) / span;
+  return exp(-distance * distance) * widths / span;
+}
+
+vec4 saturnRings(float r, float pixelWidth) {
+  float feather = max(.004, .55 * pixelWidth);
+  float inner = smoothstep(1.23 - feather, 1.25 + feather, r);
+  float outer = 1. - smoothstep(2.276 - feather, 2.285 + feather, r);
   float cassini = smoothstep(1.94 - feather, 1.94 + feather, r) -
                   smoothstep(2.035 - feather, 2.035 + feather, r);
-  // Attenuate bands smaller than a projected pixel, especially edge-on rings.
-  vec3 frequency = vec3(70., 150., 270.);
+  // Tilt and distance attenuate the finer density waves first.
+  vec3 frequency = vec3(67., 157., 338.);
   vec3 filter = exp(-.10 * frequency * frequency * pixelWidth * pixelWidth);
-  float bands = 1. + dot(vec3(.055, .035, .018) * filter, sin(r * frequency));
-  // Broad C/B/A material zones and the narrow Encke division.
-  float zones = mix(.27, .88, smoothstep(1.49, 1.55, r));
-  zones += .055 * smoothstep(1.68, 1.83, r);
-  zones = mix(zones, .65, smoothstep(1.97, 2.02, r));
-  float encke = 1. - .65 * exp(-pow((r - 2.21) / max(.006, pixelWidth), 2.)) *
-                         min(1., .012 / max(.012, pixelWidth));
-  return inside * (1. - .98 * cassini) * encke * clamp(zones * bands, 0., 1.);
+  vec3 waves = sin(r * frequency + vec3(1.4, 2.1, 2.8) * sin(r * vec3(24., 29., 37.))) * filter;
+  float bands = dot(vec3(.082, .054, .059), waves);
+  float fine = sin(581. * r + 2.9 * sin(57. * r)) * exp(-33756. * pixelWidth * pixelWidth);
+  float icy = smoothstep(1.49, 1.55, r);
+  float pale = smoothstep(1.95, 2.04, r);
+  float zones = mix(.285, .89, icy) + .062 * smoothstep(1.68, 1.83, r);
+  zones = mix(zones, .695, pale);
+  vec3 gaps = ringlets(r, vec3(1.63, 1.848, 2.21), vec3(.014, .012, .007), pixelWidth);
+  float density = zones * (1. + bands + .042 * fine) * (1. - dot(gaps, vec3(.19, .12, .81)));
+  density *= inner * outer * (1. - .987 * cassini);
+  // Thin bright plateaus in the translucent C ring, a thread in the
+  // Cassini division and the detached, ice-rich outermost strand.
+  vec3 plateaus = ringlets(r, vec3(1.304, 1.395, 1.473), vec3(.013, .006, .012), pixelWidth);
+  vec3 strands = ringlets(r, vec3(1.962, 2.019, 2.323), vec3(.003, .004, .005), pixelWidth);
+  density += dot(plateaus, vec3(.23, .17, .24)) + dot(strands, vec3(.23, .17, .72));
+  vec3 dust = vec3(.65, .55, .448) + plateaus.x * .15;
+  vec3 ice = mix(vec3(.984, .893, .748), vec3(.935, .933, .927), pale);
+  float frost = smoothstep(.12, .85, .42 + .34 * waves.y + .33 * waves.x + .23 * fine);
+  ice += vec3(.018, .065, .119) * frost;
+  vec3 pigment = mix(dust, ice, icy);
+  return vec4(pigment, clamp(density, 0., 1.));
 }
 vec3 atmosphereColor() {
   if (uType == 5.)
@@ -190,6 +219,9 @@ float giantWave(vec3 point, float age) {
 vec3 shockCloudCoordinate(vec3 point, out float compression, out float clearing) {
   compression = 0.;
   clearing = 0.;
+#ifdef ORBITA_EXPLORATION
+  return point;
+#else
   if (uBlastPower <= 0. || uBlastAge < 0. || uAir < .01 || uBlastMaterial > 2.5)
     return point;
   vec3 source = normalize(uBlastPoint);
@@ -215,6 +247,7 @@ vec3 shockCloudCoordinate(vec3 point, out float compression, out float clearing)
   if (magnitude < .00001)
     return point;
   return normalize(source * cos(original) + tangent / magnitude * sin(original));
+#endif
 }
 
 // A volume-preserving spheroid compresses along the collision axis, rebounds,
@@ -265,7 +298,7 @@ void applySurfaceClimate(inout vec3 color, inout float landMask, out float freez
 // Orthographic camera rays share the terrain's view, tilt and spin transforms.
 vec3 earthCloudShell(vec2 q, float height) {
   float blend = smoothstep(900., 2400., 2. / max(.00001, uPixelSize)) * step(.75, uVolumeQuality);
-  float radius = 1. + height / 6371. * blend;
+  float radius = 1. + height / ${EARTH_RADIUS_KM}. * blend;
   return bodyNormal(uViewToWorld * normalize(vec3(q, sqrt(max(0., radius * radius - dot(q, q))))));
 }
 // The second set of UVs moves the wrap by half a turn. Both reads use

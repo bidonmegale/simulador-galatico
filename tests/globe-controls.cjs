@@ -132,6 +132,12 @@ for (const time of [0, 0.05, 20]) {
     point = R.surfaceProjection(body, (-0.37 * 180) / Math.PI, -180 / Math.PI, { ...view, time });
   assert(point[2] > 0.95);
 }
+// The projected minor axis is the ring radius times the pole's depth.
+// Leave room to distinguish the bands while crossing the front of Saturn.
+const saturn = { name: 'Saturno', kind: 'planet' };
+const northPole = R.surfaceProjection(saturn, 90, 0, R.homeView(saturn));
+assert(northPole[2] > 0.25, 'Northern jet and open rings should be visible on entry');
+assert(2.34 * northPole[2] < 0.95, 'The near arc should cross the globe, clear of its limb');
 console.log(
   'Globe controls OK: drag direction, CSS/retina scaling, bounded inertia, precise targeting, pinch transition, zoom limits, keyboard, reset/cancel and feature framing.',
 );

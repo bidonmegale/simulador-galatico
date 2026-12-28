@@ -1,3 +1,8 @@
+import {
+  auPerDayToKmPerSecond,
+  DAYS_PER_JULIAN_YEAR,
+  KM_PER_AU,
+} from '../../core/physics/units.js';
 import { getLab, getLabProfiles } from '../../infrastructure/browser/services.js';
 import { randomImpact } from './vectors.js';
 
@@ -12,7 +17,8 @@ function craterHeat(body, crater, time) {
     time - crater.time,
     crater.game_years == null
       ? 0
-      : ((body.environment?.civilization?.years ?? crater.game_years) - crater.game_years) * 365.25,
+      : ((body.environment?.civilization?.years ?? crater.game_years) - crater.game_years) *
+          DAYS_PER_JULIAN_YEAR,
   );
   return Math.exp(-elapsed / 10) * Math.min(1, crater.energy_j / 1e24);
 }
@@ -38,9 +44,10 @@ function entryStrength(body, altitude, speed) {
   return -Math.expm1(-Math.sqrt(density / 1.225) * (speed / 20) ** 2);
 }
 function incomingStrength(body, meteor) {
-  const distance = Math.hypot(...meteor.position.map((v, k) => v - body.position[k])) * 149597870.7;
-  const speed =
-    (Math.hypot(...meteor.velocity.map((v, k) => v - body.velocity[k])) * 149597870.7) / 86400;
+  const distance = Math.hypot(...meteor.position.map((v, k) => v - body.position[k])) * KM_PER_AU;
+  const speed = auPerDayToKmPerSecond(
+    Math.hypot(...meteor.velocity.map((v, k) => v - body.velocity[k])),
+  );
   return entryStrength(body, distance - body.radius - meteor.radius, speed);
 }
 function projectileMix(source) {

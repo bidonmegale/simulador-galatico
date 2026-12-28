@@ -1,3 +1,9 @@
+import {
+  EARTH_MASS_IN_SOLAR_MASSES,
+  G,
+  EARTH_RADIUS_KM,
+  SOLAR_RADIUS_KM,
+} from '../../core/physics/units.js';
 import { getLab, getStarCatalog } from '../../infrastructure/browser/services.js';
 import { stellarColor } from './coordinates.js';
 
@@ -9,7 +15,7 @@ const exoplanets = {
       entry?.spectral_type ||
       entry?.spectral_class ||
       (body.name === 'Sol' ? 'G2V' : 'Não catalogada');
-    const size = body.radius / 695700;
+    const size = body.radius / SOLAR_RADIUS_KM;
     const family =
       entry?.id === 'aavso-v1400-centauri'
         ? 'Pré-sequência principal'
@@ -43,15 +49,12 @@ const exoplanets = {
   create(id, epoch) {
     const system = this.get(id);
     if (!system) throw new Error('Sistema não disponível.');
-    const earthMassInSolarMasses = 3.0034896e-6;
-    const G = 0.0002959122082855911;
-    const kilometersPerAu = 149597870.7;
     const star = {
       id: 'sun',
       name: system.name,
       kind: 'star',
       mass: system.stellar_mass_solar,
-      radius: system.stellar_radius_solar * 695700,
+      radius: system.stellar_radius_solar * SOLAR_RADIUS_KM,
       luminosity_solar: system.luminosity_solar,
       color: system.stellar_mass_solar < 0.6 ? '#ffad82' : '#ffdc9a',
       position: [0, 0, 0],
@@ -68,19 +71,22 @@ const exoplanets = {
         const e = p.eccentricity;
         const a = p.semimajor_au;
         const r = a * (1 - e);
-        const v = Math.sqrt((G * (star.mass + mass * earthMassInSolarMasses) * (1 + e)) / r);
+        const v = Math.sqrt((G * (star.mass + mass * EARTH_MASS_IN_SOLAR_MASSES) * (1 + e)) / r);
         const body = {
           id: id + '-planet-' + i,
           name: p.name,
           kind: 'planet',
           exoplanet_class: mass > 30 ? 'gas' : 'rock',
-          mass: mass * earthMassInSolarMasses,
-          radius: radius * 6371,
+          mass: mass * EARTH_MASS_IN_SOLAR_MASSES,
+          radius: radius * EARTH_RADIUS_KM,
           color: colors[i % colors.length],
           position: [r * Math.cos(phase), r * Math.sin(phase), 0],
           velocity: [-v * Math.sin(phase), v * Math.cos(phase), 0],
         };
-        if (getLab()?.giant(body) || (radius * 6371 >= 15000 && (5514 * mass) / radius ** 3 < 3000))
+        if (
+          getLab()?.giant(body) ||
+          (radius * EARTH_RADIUS_KM >= 15000 && (5514 * mass) / radius ** 3 < 3000)
+        )
           body.exoplanet_class = 'gas';
         return body;
       }),

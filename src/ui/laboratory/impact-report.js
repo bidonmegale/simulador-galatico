@@ -1,3 +1,4 @@
+import { radiansToDegrees } from '../../core/physics/units.js';
 import { getPlanetRenderer } from '../../infrastructure/browser/services.js';
 export function createImpactReportController({
   labSession,
@@ -242,7 +243,7 @@ export function createImpactReportController({
     const items = [];
     const budget = site.ejecta;
     const point = getPlanetRenderer().surfaceCoordinates(b, site.normal, site.time);
-    const angle = (Math.asin(Math.min(1, Math.hypot(...(site.downrange || [])))) * 180) / Math.PI;
+    const angle = radiansToDegrees(Math.asin(Math.min(1, Math.hypot(...(site.downrange || [])))));
     $('impact-location').textContent =
       formatNumber(point.latitude, 2) +
       '° lat · ' +

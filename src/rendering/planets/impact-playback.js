@@ -1,11 +1,36 @@
+import { KM_PER_AU } from '../../core/physics/units.js';
 import { getLab, getLabProfiles } from '../../infrastructure/browser/services.js';
 import { visualNow } from './meteors.js';
-import { ease01, IMPACT_LEAD, impactElapsed, impactTiming, impactAge } from './timing.js';
+import {
+  contactClipSeconds,
+  maxContactStepSeconds,
+  ease01,
+  IMPACT_LEAD,
+  impactElapsed,
+  impactTiming,
+  impactAge,
+} from './timing.js';
 import { impactEffect } from './impacts.js';
 import { worldToSurface, surfaceToWorld, viewMatrix } from './coordinates.js';
 import { unit3, dot3 } from './vectors.js';
 import { surfaceClimate, surfaceFlood } from './climate.js';
 import { profile } from './profiles.js';
+
+// A física pode publicar o encontro entre dois quadros. O instante do RAF
+// também pode anteceder a publicação. Apresente o contato no quadro zero e
+// preserve a compressão mesmo se o driver demorar a devolver um quadro.
+function beginImpactFrame(renderer, now) {
+  if (renderer.reducedMotion) return;
+  for (const effect of renderer.impactVisuals.values()) {
+    if (!effect.giant || impactElapsed(effect, now) >= impactTiming(effect)) continue;
+    const previous = effect.presentedMs;
+    const stepMs = previous < contactClipSeconds * 1000 ? maxContactStepSeconds * 1000 : 500;
+    const maximum = previous == null ? 0 : previous + stepMs;
+    const instant = effect.pausedAt ?? now;
+    effect.presentedMs = Math.max(previous ?? 0, Math.min(instant - effect.born, maximum));
+    effect.born = instant - effect.presentedMs;
+  }
+}
 
 function observeImpacts(renderer, state, silent, silentContacts, previousBodies, replayFrom) {
   if (silent) {
@@ -78,9 +103,7 @@ function observeImpacts(renderer, state, silent, silentContacts, previousBodies,
           id: moon.id,
           period: moon.kepler.period,
           radius: moon.radius / host.radius,
-          position: moon.position.map(
-            (v, k) => ((v - host.position[k]) * 149597870.7) / host.radius,
-          ),
+          position: moon.position.map((v, k) => ((v - host.position[k]) * KM_PER_AU) / host.radius),
         };
     }
     let nextStart = now;
@@ -264,6 +287,7 @@ function impactView(renderer, body, now, projectile) {
 }
 
 export {
+  beginImpactFrame,
   observeImpacts,
   activeImpacts,
   sceneImpacts,

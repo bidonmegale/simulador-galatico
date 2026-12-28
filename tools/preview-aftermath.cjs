@@ -54,4 +54,4 @@ scenes.forEach(([key, world, object, detail, times], row) => {
   });
   output.push('</g>');
 });
-fs.writeFileSync('previews/pos-impacto.svg', output.join('\n') + '</g></svg>\n');
+fs.writeFileSync('docs/images/pos-impacto.svg', output.join('\n') + '</g></svg>\n');

@@ -12,11 +12,11 @@
     }
     try {
       const { state, data, path = 'lab-action', replay = false } = event.data;
+      const started = event.data.measure ? performance.now() : undefined;
       self.ORBITA_INITIAL = state;
-      Object.assign(self.OrbitaCollisions.tideSettings, event.data.tideSettings);
       const simulation = new self.OrbitaLocalSimulation();
-      simulation.load(state);
-      simulation.state.paused = state.paused;
+      simulation.request('resume', state);
+      if (event.data.tideSettings) simulation.request('tides', event.data.tideSettings);
       simulation.onTimeProgress = (progress) => self.postMessage({ progress });
       const result = replay
         ? await simulation.replayYears(
@@ -29,7 +29,8 @@
               }),
           )
         : simulation.request(path, data);
-      self.postMessage({ state: result });
+      if (started === undefined) self.postMessage({ state: result });
+      else self.postMessage({ state: result, workerMs: performance.now() - started });
     } catch (error) {
       self.postMessage({ error: error.message });
     }

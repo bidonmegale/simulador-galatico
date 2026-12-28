@@ -1,3 +1,4 @@
+import { KM_PER_AU, EARTH_RADIUS_KM } from '../../core/physics/units.js';
 import { driftConic } from '../../core/physics/conics.js';
 
 import { viewMatrix } from './coordinates.js';
@@ -74,7 +75,7 @@ function drawDebris(renderer, target, body, x, y, radius, options, front, cloud)
       crossing * 1.6,
       f.duration == null ? Infinity : (f.duration - age) * 3,
     );
-    const units = 149597870.7 / body.radius;
+    const units = KM_PER_AU / body.radius;
     const sample = (t) => driftConic(f.start, f.launch, f.mu, t).position.map((v) => v * units);
     const head = sample(age);
     if (Math.hypot(...head) > 44) continue;
@@ -293,7 +294,7 @@ function drawDebris(renderer, target, body, x, y, radius, options, front, cloud)
               ? 'Lua de impacto ' + packet.group
               : 'Aglomerado ' + packet.batch + ' ' + packet.mean,
           kind: 'moon',
-          radius: Math.max(1, (body.radius || 6371) * aggregation.radius),
+          radius: Math.max(1, (body.radius || EARTH_RADIUS_KM) * aggregation.radius),
           mass: 1e-12,
           color: '#d7c5b1',
           rotation_period_days: period,

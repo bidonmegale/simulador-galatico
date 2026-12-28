@@ -1,3 +1,4 @@
+import { EARTH_MASS_IN_SOLAR_MASSES } from '../../core/physics/units.js';
 import { createOrbitComparison } from '../../infrastructure/browser/services.js';
 export function createComparisonController({
   comparisonState,
@@ -45,7 +46,7 @@ export function createComparisonController({
     $('comparison-panel').hidden = false;
     comparisonState.orbitComparison = {
       start: before.time,
-      model: createOrbitComparison(before, receiveOrbitComparison),
+      model: createOrbitComparison(before, receiveOrbitComparison, planetRenderer.tideSettings),
     };
     receiveOrbitComparison({
       ready: true,
@@ -187,7 +188,7 @@ export function createComparisonController({
       row.className = 'impact-row';
       title.textContent = `${e.names[1]} → ${e.names[0]}`;
       const date = simulationCalendar(e.time);
-      details.textContent = `${date.date} · ${date.clock} · ${number(e.speed_kms, 1)} km/s · ${e.second_survivor ? 'contato rasante · os dois corpos sobreviveram' : e.ejected_mass_solar ? `${number(e.ejected_mass_solar / 3.0034896e-6, 4)} massas terrestres ejetadas` : 'fusão'}`;
+      details.textContent = `${date.date} · ${date.clock} · ${number(e.speed_kms, 1)} km/s · ${e.second_survivor ? 'contato rasante · os dois corpos sobreviveram' : e.ejected_mass_solar ? `${number(e.ejected_mass_solar / EARTH_MASS_IN_SOLAR_MASSES, 4)} massas terrestres ejetadas` : 'fusão'}`;
       if (e.ejecta_budget && e.ejected_mass_solar) {
         const share = (key) =>
           number((100 * e.ejecta_budget[key].mass) / e.ejected_mass_solar, 1) + '%';

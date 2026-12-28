@@ -1,8 +1,14 @@
+import { EARTH_RADIUS_KM } from '../../core/physics/units.js';
+import { giantWeatherShader } from './shader-giants.js';
+
+// Both the live view and the offline contact maps use these cloud materials.
 const terrainShader = `
+${giantWeatherShader}
 vec4 planet(vec2 q) {
   float edge;
   vec4 hit = relaxedSurface(q, edge);
   vec3 n = hit.xyz, world = uViewToWorld * n, b = bodyNormal(world);
+#ifndef ORBITA_OVERVIEW
   if (uTide.w > 0.) {
     // Sample the raised fluid layer separately so coastlines and dry terrain
     // retain the underlying solid figure. The displacement peaks at the near pole.
@@ -29,6 +35,7 @@ vec4 planet(vec2 q) {
     // Tangential movement in material coordinates keeps the center of mass fixed.
     b = normalize(b + .003 * uTideStress.x * sin(18. * b.yzx + uTideStress.y));
   }
+#endif
 #ifdef ORBITA_AUTHORING
   float bakeLat = vPosition.y * PI * .5, bakeLon = vPosition.x * PI;
   b = vec3(cos(bakeLon) * cos(bakeLat), sin(bakeLon) * cos(bakeLat), sin(bakeLat));
@@ -39,6 +46,7 @@ vec4 planet(vec2 q) {
   // Outside the disk, use the adjacent limb coordinate for the atmospheric halo.
   vec3 airPoint = hit.w < -90. ? bodyNormal(uViewToWorld * vec3(normalize(q), 0.)) : b;
   vec2 localAir = vec2(uDust, uLabSteam);
+#ifndef ORBITA_EXPLORATION
   for (int i = 0; i < 8; i++) {
     vec2 change = uAirChanges[i];
     if (change.x == 0. && change.y == 0.)
@@ -48,6 +56,7 @@ vec4 planet(vec2 q) {
     float arrived = smoothstep(0., 2.5, front.w - angle * 3.);
     localAir -= change * (1. - arrived);
   }
+#endif
   localAir = clamp(localAir, 0., 1.);
   vec3 stonePoint = rotateZ(rotateX(b, uSurfaceSeed * .17), uSurfaceSeed * .31);
   vec3 cachedAlbedo = uTint;
@@ -64,9 +73,10 @@ vec4 planet(vec2 q) {
     cachedAlbedo = texture2D(uSurface, mapUV, abs(mapUV.x - .5) > .49 ? -12. : 0.).rgb;
   }
   if (hit.w < -90.) {
+#ifndef ORBITA_OVERVIEW
     if (uType == 1. && uEarthCloudsReady > .5 && uVolumeQuality > .75 && uPixelSize < .0022) {
       float blend = smoothstep(900., 2400., 2. / max(.00001, uPixelSize)),
-            r = 1. + 11. / 6371. * blend;
+            r = 1. + 11. / ${EARTH_RADIUS_KM}. * blend;
       if (dot(q, q) < r * r) {
         float compression, clearing;
         vec3 point = shockCloudCoordinate(earthCloudShell(q, 11.), compression, clearing);
@@ -76,6 +86,7 @@ vec4 planet(vec2 q) {
         return vec4(earthCloudCompose(vec3(.90, .94, .97), density, response), alpha);
       }
     }
+#endif
     if (uAir > 0. || localAir.x > 0.) {
       float altitude = -edge;
       // Two optical scales, softly fading before the allocated sprite boundary.
@@ -95,6 +106,7 @@ vec4 planet(vec2 q) {
     color = cachedAlbedo;
     if (uSurfaceStyle < -.5)
       color = mix(color, uTint * (.55 + dot(color, vec3(.2126, .7152, .0722)) * .6), .28);
+#ifndef ORBITA_OVERVIEW
     if (uType != 3. && uType != 4. && uType != 6. && uType != 7. && uType != 8. && uType != 14.) {
       float resolved = 1. - smoothstep(.003, .012, uPixelSize);
       float minerals = fbm(stonePoint * 110.) - .5;
@@ -106,6 +118,7 @@ vec4 planet(vec2 q) {
             mix(color, vec3(.53, .69, .72), (1. - smoothstep(.015, .055, vein)) * resolved * .18);
       }
     }
+#endif
   } else if (uType == 1.0) {
     vec4 earth = texture2D(uEarth, uv);
     float land = step(earth.b, earth.g * 1.18);
@@ -145,6 +158,7 @@ vec4 planet(vec2 q) {
                           dot(uLight, uViewToWorld[2]));
     specular =
         pow(max(0.0, dot(reflect(-lightView, n), vec3(0., 0., 1.))), 52.0) * (1.0 - land) * .55;
+#ifndef ORBITA_OVERVIEW
   } else if (uType == 2.0 || uType == 16.0) {
     vec3 warp =
         vec3(noise(stonePoint * 5.), noise(stonePoint * 5. + 3.), noise(stonePoint * 5. + 7.)) - .5;
@@ -171,87 +185,12 @@ vec4 planet(vec2 q) {
     color += vec3(craters.x + stoneGrain(stonePoint) + (fbm(stonePoint * 95.) - .5) * .085) +
              vec3(1., .97, .90) * craters.y;
     color = mix(color, vec3(.57, .54, .49), smoothstep(.61, .77, fbm(stonePoint * 7.)) * .08);
+#endif
   } else if (uType == 3. && uSurfaceStyle < -1.5) {
     color = extrasolarWeather(b);
   } else if (uType == 3.0 || uType == 4.0) {
-    float compression, clearing;
-    vec3 weather = weatherCoordinate(shockCloudCoordinate(b, compression, clearing));
-    float weatherLat = asin(clamp(weather.z, -1., 1.)), weatherLon = atan(weather.y, weather.x);
-    float stormLon = atan(sin(longitude + 1.), cos(longitude + 1.));
-    float stormLat = latitude + .37;
-    if (uType == 3.) {
-      // Backtrace the jets around the fixed oval. A train of smaller eddies
-      // folds the same cloud texture into a wake on its downstream side.
-      vec2 oval = vec2(stormLon / .32, stormLat / .17);
-      weatherLat -= stormLat * 1.45 * exp(-dot(oval, oval) * .64);
-      for (int i = 0; i < 3; i++) {
-        float k = float(i), scale = 1. - .16 * k;
-        vec2 d = vec2(stormLon - .34 - k * .21, stormLat - .034 * cos(k * 3.1));
-        vec2 local = d / (vec2(.14, .093) * scale);
-        float twist =
-            (2.7 + .22 * sin(uWeatherTime * .4 + k)) * cos(k * 3.1) * exp(-dot(local, local) * .64);
-        vec2 rotated =
-            vec2(cos(twist) * d.x - sin(twist) * d.y, sin(twist) * d.x + cos(twist) * d.y);
-        weatherLon += rotated.x - d.x;
-        weatherLat += rotated.y - d.y;
-      }
-    }
-    float shear = weatherLon + sin(weatherLat * 13.) * .23 +
-                  .035 * sin(uWeatherTime * .22 + weatherLat * 24.);
-    vec3 flow = vec3(cos(shear) * cos(weatherLat), sin(shear) * cos(weatherLat), sin(weatherLat));
-    vec3 curl = vec3(fbm(flow * 13.), fbm(flow * 13. + vec3(4., 2., 7.)),
-                     fbm(flow * 13. + vec3(7., 3., 1.))) -
-                .5;
-    float turbulence = fbm(flow * 28. + curl * 3. + vec3(0., 0., uWeatherTime * .025));
-    float wobble =
-        (.012 * sin(weatherLon * 9.0 + weatherLat * 17.0) + .065 * (fbm(flow * 12. + curl) - .5)) *
-        pow(cos(weatherLat), 2.);
-    float jet = weatherLat + wobble;
-    float bands = sin(jet * (uType == 3.0 ? 26.0 : 42.0));
-    float filaments = sin(jet * 135. + turbulence * 8.) * .025;
-    if (uType == 3.0) {
-      float latitudeBands = abs(jet);
-      float belts = exp(-pow((latitudeBands - .18) / .075, 2.));
-      belts += exp(-pow((latitudeBands - .40) / .050, 2.)) * .82;
-      belts += exp(-pow((latitudeBands - .61) / .040, 2.)) * .62;
-      belts += exp(-pow((latitudeBands - .78) / .040, 2.)) * .42;
-      float belt = clamp(belts + (turbulence - .5) * .34, 0., 1.);
-      vec3 ochre = mix(vec3(.56, .37, .26), vec3(.76, .57, .42), turbulence);
-      vec3 cream = mix(vec3(.84, .79, .69), vec3(.96, .92, .82), turbulence);
-      color = mix(cream, ochre, belt) + filaments * .65;
-      float polar = smoothstep(.82, 1.48, abs(weatherLat));
-      color =
-          mix(color, vec3(.65, .61, .53) + vec3(.12, .10, .08) * (turbulence - .5), polar * .70);
-      float boundary = exp(-pow((belt - .46) / .18, 2.));
-      color = mix(color, vec3(.93, .88, .76), boundary * smoothstep(.45, .64, turbulence) * .30);
-      // The persistent vortex belongs to the globe, not to the differential jets.
-      // Advecting its outline at each latitude stretches it apart over time.
-      float dx = stormLon / .25, dy = stormLat / .105;
-      float spot = length(vec2(dx, dy)), swirl = atan(dy, dx) + spot * 3.4 - uWeatherTime * .28;
-      float storm = fbm(vec3(cos(swirl) * spot * 12., sin(swirl) * spot * 12., .5));
-      vec3 vortex = mix(vec3(.66, .32, .20), vec3(.89, .61, .43), smoothstep(.23, .75, storm));
-      vortex += vec3(.025, .018, .012) * sin(spot * 65. + storm * 8.);
-      vortex = mix(vortex, vec3(.91, .77, .59), smoothstep(.75, 1.08, spot) * .58);
-      float lace = sin(jet * 220. + fbm(flow * 55. + curl * 5.) * 10. + uWeatherTime * .12);
-      color += vec3(.035, .029, .022) * lace * (1. - smoothstep(.75, 1.15, spot) * .15);
-      float festoons =
-          pow(max(0., sin(weatherLon * 17. + weatherLat * 30. + turbulence * 5.)), 5.) *
-          exp(-pow((abs(weatherLat) - .22) / .065, 2.));
-      color = mix(color, vec3(.88, .87, .78), festoons * .32);
-      // Smaller oval storms sit along the shear between belts.
-      float ovals =
-          pow(max(0., cos(weatherLon * 11. + sin(weatherLon * 3.) * .8 + weatherLat * 5.)), 18.) *
-          exp(-pow((weatherLat - .32) / .045, 2.));
-      color = mix(color, vec3(.98, .93, .82), ovals * .7);
-      // Keep passing filaments outside the coherent oval; its interior still swirls.
-      color = mix(color, vortex, 1.0 - smoothstep(.88, 1.15, spot));
-    } else {
-      color = mix(vec3(.70, .59, .41), vec3(.96, .88, .69), .55 + .23 * bands) + filaments * .5;
-      color += vec3(.065, .048, .028) * (turbulence - .5);
-      color += vec3(.026, .021, .014) * sin(jet * 180. + turbulence * 9.);
-      float polar = smoothstep(1.10, 1.53, abs(weatherLat));
-      color = mix(color, vec3(.60, .66, .62), polar * .34);
-    }
+    color = giantWeather(b, longitude, latitude, n.z);
+#ifndef ORBITA_OVERVIEW
   } else if (uType == 5.0) {
     color = mix(vec3(.34, .18, .13), vec3(.76, .39, .22), macro) * (.78 + .38 * detail);
     float cap = smoothstep(1.25, 1.52, abs(latitude) + .08 * (detail - .5));
@@ -277,6 +216,7 @@ vec4 planet(vec2 q) {
     color = mix(color, floorRock * (.80 + .36 * detail), floorMask * .86);
     float ledges = exp(-pow((canyon - .81) / .13, 2.)) * smoothstep(.28, .66, detail);
     color = mix(color, ochre, ledges * .56);
+#endif
   } else if (uType == 6.0) {
     float compression, clearing;
     vec3 weather = weatherCoordinate(shockCloudCoordinate(b, compression, clearing));
@@ -302,6 +242,7 @@ vec4 planet(vec2 q) {
           exp(-pow((weatherLat + .48) / .018, 2.)) * smoothstep(.58, .72, fbm(weather * 19.));
       color = mix(color, vec3(.87, .92, .94), whiteCloud * .5);
     }
+#ifndef ORBITA_OVERVIEW
   } else if (uType == 11.0) {
     // Io: sulfurous plains, dark volcanic calderas and oxidized deposits.
     float sulfur = fbm(b * 8. + vec3(4., 1., 3.));
@@ -363,6 +304,7 @@ vec4 planet(vec2 q) {
       float frost = smoothstep(.65, 1.15, abs(latitude));
       color = mix(color, vec3(.85, .79, .75), frost * .75);
     }
+#endif
   } else if (uType == 14.0) {
     // Titan's optically thick orange haze hides its visible-light surface.
     vec3 movingHaze = weatherCoordinate(b);
@@ -372,6 +314,7 @@ vec4 planet(vec2 q) {
         .012 * sin(latitude * 15. + hazeDetail * 2.);
     vec3 terrain = mix(vec3(.19, .16, .11), vec3(.46, .37, .22), macro) * (.9 + .16 * detail);
     color = mix(terrain, haze, uAir);
+#ifndef ORBITA_OVERVIEW
   } else if (uType == 15.0) {
     float oldTerrain = smoothstep(.40, .61, macro);
     color = mix(uTint * .60, uTint, oldTerrain) * (.88 + .24 * detail);
@@ -402,8 +345,10 @@ vec4 planet(vec2 q) {
     color = uTint * (.80 + .38 * detail);
     vec3 craters = craterMaterial(stonePoint, uSurfaceSeed);
     color += vec3(craters.x * .7 + stoneGrain(stonePoint)) + craters.y;
+#endif
   }
   float thermalSpread = 1.;
+#ifndef ORBITA_EXPLORATION
   if (uGiantImpact > 1.5) {
     thermalSpread = 1. - uContactClimate.w;
   } else if ((uGiantImpact > .5 && uBlastPower > 0.) || uContactClimate.w > 0.) {
@@ -411,6 +356,7 @@ vec4 planet(vec2 q) {
     float arrivalDistance = distance * (1. - .65 * uObliquity * dot(b, uBlastTangent));
     thermalSpread = smoothstep(0., 1.8, uBlastAge - arrivalDistance * 2.2);
   }
+#endif
 `;
 
 export { terrainShader };

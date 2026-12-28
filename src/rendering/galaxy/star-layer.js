@@ -1,6 +1,41 @@
+import { createAccretionPass } from './accretion.js';
+import { degreesToRadians } from '../../core/physics/units.js';
 import { diskVertex, diskFragment, diskShell } from './disk.js';
 import { randomSeed, TAU, SOLAR_TURN_DAYS, rotate, CENTRAL_BLACK_HOLE } from './coordinates.js';
 import { wrap, SPIRAL_MODEL, smooth } from './dynamics.js';
+
+const pointVertex = `
+attribute vec3 aPoint;
+attribute vec4 aColor;
+uniform vec2 uSize;
+uniform float uDpr;
+varying vec4 vColor;
+varying float vRadius;
+varying float vSize, vGlow;
+void main() {
+  gl_Position = vec4(aPoint.x / uSize.x * 2.0 - 1.0, 1.0 - aPoint.y / uSize.y * 2.0, 0.0, 1.0);
+  vRadius = aPoint.z * uDpr;
+  // Only the brightest few points need a larger area for optical scatter.
+  vGlow = smoothstep(1.17, 1.33, aPoint.z);
+  vSize = ceil(vRadius * (6.0 + 10.0 * vGlow) + 2.0);
+  gl_PointSize = vSize;
+  vColor = aColor;
+}
+`;
+const pointFragment = `
+precision mediump float;
+varying vec4 vColor;
+varying float vRadius;
+varying float vSize, vGlow;
+void main() {
+  float distance = length((gl_PointCoord - .5) * vSize);
+  float d = distance / max(vRadius, .62);
+  float core = exp(-1.8 * d * d), halo = .17 * exp(-.39 * d * d) * smoothstep(.6, 1.4, vRadius);
+  halo += vGlow * (.19 * exp(-.085 * d * d) + .32 * exp(-.62 * d * d));
+  float alpha = vColor.a * min(1., core + halo);
+  gl_FragColor = vec4(mix(vColor.rgb, vec3(1.), .53 * core) * alpha, alpha);
+}
+`;
 
 // A single transparent point-cloud pass replaces thousands of Canvas paths.
 // Positions and hit testing use the same projection as the GPU.
@@ -33,58 +68,34 @@ class GalacticStarLayer {
       });
       if (!gl) return;
       this.gl = gl;
-      const compile = (type, source) => {
-        const shader = gl.createShader(type);
-        gl.shaderSource(shader, source);
-        gl.compileShader(shader);
-        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-          const log = gl.getShaderInfoLog(shader);
-          gl.deleteShader(shader);
-          throw new Error(log);
+      const createProgram = (vertex, fragment) => {
+        const program = gl.createProgram();
+        try {
+          for (const [type, source] of [
+            [gl.VERTEX_SHADER, vertex],
+            [gl.FRAGMENT_SHADER, fragment],
+          ]) {
+            const shader = gl.createShader(type);
+            gl.shaderSource(shader, source);
+            gl.compileShader(shader);
+            if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+              const log = gl.getShaderInfoLog(shader);
+              gl.deleteShader(shader);
+              throw new Error(log);
+            }
+            gl.attachShader(program, shader);
+            gl.deleteShader(shader);
+          }
+          gl.linkProgram(program);
+          if (!gl.getProgramParameter(program, gl.LINK_STATUS))
+            throw new Error(gl.getProgramInfoLog(program));
+          return program;
+        } catch (error) {
+          gl.deleteProgram(program);
+          throw error;
         }
-        return shader;
       };
-      const vertex = compile(
-        gl.VERTEX_SHADER,
-        `
-attribute vec3 aPoint;
-attribute vec4 aColor;
-uniform vec2 uSize;
-uniform float uDpr;
-varying vec4 vColor;
-varying float vRadius;
-void main() {
-  gl_Position = vec4(aPoint.x / uSize.x * 2.0 - 1.0, 1.0 - aPoint.y / uSize.y * 2.0, 0.0, 1.0);
-  vRadius = aPoint.z * uDpr;
-  gl_PointSize = ceil(vRadius * 6.0 + 2.0);
-  vColor = aColor;
-}
-`,
-      );
-      const fragment = compile(
-        gl.FRAGMENT_SHADER,
-        `
-precision mediump float;
-varying vec4 vColor;
-varying float vRadius;
-void main() {
-  float size = ceil(vRadius * 6.0 + 2.0);
-  float distance = length((gl_PointCoord - .5) * size);
-  float d = distance / max(vRadius, .62);
-  float core = exp(-1.8 * d * d), halo = .17 * exp(-.39 * d * d) * smoothstep(.6, 1.4, vRadius);
-  float alpha = vColor.a * min(1., core + halo);
-  gl_FragColor = vec4(mix(vColor.rgb, vec3(1.), .53 * core) * alpha, alpha);
-}
-`,
-      );
-      this.program = gl.createProgram();
-      gl.attachShader(this.program, vertex);
-      gl.attachShader(this.program, fragment);
-      gl.linkProgram(this.program);
-      gl.deleteShader(vertex);
-      gl.deleteShader(fragment);
-      if (!gl.getProgramParameter(this.program, gl.LINK_STATUS))
-        throw new Error('Galactic program');
+      this.program = createProgram(pointVertex, pointFragment);
       this.buffer = gl.createBuffer();
       gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
       gl.bufferData(gl.ARRAY_BUFFER, this.data.byteLength, gl.DYNAMIC_DRAW);
@@ -92,27 +103,24 @@ void main() {
       this.color = gl.getAttribLocation(this.program, 'aColor');
       this.size = gl.getUniformLocation(this.program, 'uSize');
       this.dpr = gl.getUniformLocation(this.program, 'uDpr');
-      this.initializeDisk(compile);
+      this.initializeDisk(createProgram(diskVertex, diskFragment));
+      // A driver may reject this optional effect without affecting the atlas.
+      // The Canvas symbol still supplies the same selection and horizon guide.
+      this.accretionError = null;
+      try {
+        this.drawAccretion = createAccretionPass(gl, createProgram);
+      } catch (error) {
+        this.drawAccretion = null;
+        this.accretionError = error.message;
+      }
       this.available = true;
     } catch (error) {
       this.error = error.message;
       this.available = false;
     }
   }
-  initializeDisk(compile) {
+  initializeDisk(program) {
     const gl = this.gl;
-    const program = gl.createProgram();
-    for (const [type, source] of [
-      [gl.VERTEX_SHADER, diskVertex],
-      [gl.FRAGMENT_SHADER, diskFragment],
-    ]) {
-      const shader = compile(type, source);
-      gl.attachShader(program, shader);
-      gl.deleteShader(shader);
-    }
-    gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS))
-      throw new Error(gl.getProgramInfoLog(program));
     const shell = gl.createBuffer();
     const vertices = diskShell();
     gl.bindBuffer(gl.ARRAY_BUFFER, shell);
@@ -126,9 +134,9 @@ void main() {
     gl.generateMipmap(gl.TEXTURE_2D);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     const uniforms =
-      /** @type {Record<'uBasis'|'uScreen'|'uEye'|'uSpiral'|'uOpacity',WebGLUniformLocation>} */ (
+      /** @type {Record<'uBasis'|'uScreen'|'uEye'|'uSpiral'|'uOpacity'|'uPixelAngle',WebGLUniformLocation>} */ (
         Object.fromEntries(
-          ['uBasis', 'uScreen', 'uEye', 'uSpiral', 'uOpacity'].map((k) => [
+          ['uBasis', 'uScreen', 'uEye', 'uSpiral', 'uOpacity', 'uPixelAngle'].map((k) => [
             k,
             gl.getUniformLocation(program, k),
           ]),
@@ -176,9 +184,10 @@ void main() {
     gl.uniform2f(
       d.uSpiral,
       SPIRAL_MODEL.arms,
-      1 / Math.tan((SPIRAL_MODEL.pitch_degrees * Math.PI) / 180),
+      1 / Math.tan(degreesToRadians(SPIRAL_MODEL.pitch_degrees)),
     );
     gl.uniform1f(d.uOpacity, opacity);
+    gl.uniform1f(d.uPixelAngle, width / (focal * gl.drawingBufferWidth));
     gl.disable(gl.BLEND);
     gl.enable(gl.CULL_FACE);
     gl.drawArrays(gl.TRIANGLES, 0, d.count);

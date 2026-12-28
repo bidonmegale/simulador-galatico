@@ -9,14 +9,14 @@ const fs = require('node:fs'),
   assert = require('node:assert/strict'),
   { pathToFileURL } = require('node:url');
 const root = path.resolve(__dirname, '..'),
-  out = process.argv[2] || process.env.ORBITA_PREVIEW_DIR || path.join(root, 'previews');
+  out = process.argv[2] || process.env.ORBITA_PREVIEW_DIR || path.join(root, 'docs/images');
 const source = process.argv[3] || 'Lua';
 const frames = process.argv.includes('--frames');
 const replayOnly = process.argv.includes('--replay');
 fs.mkdirSync(out, { recursive: true });
 (async () => {
   const tabs = await fetch('http://127.0.0.1:9223/json').then((r) => r.json());
-  const url = pathToFileURL(path.join(root, 'Abrir Galaxy Simulator.html')).href;
+  const url = pathToFileURL(path.join(root, 'index.html')).href;
   const page = tabs.find(
     (tab) => tab.type === 'page' && (tab.url === url || tab.url === 'about:blank'),
   );

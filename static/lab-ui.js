@@ -42,7 +42,22 @@
     };
   }
 
+  // Orbital state uses AU, days and solar masses. Body radii stay in km.
+  // See docs/tecnica/unidades.md for reference values and compatibility rounding.
+  const KM_PER_AU = 149597870.7;
+
+  /** @param {number} degrees */
+  function degreesToRadians(degrees) {
+    return (degrees * Math.PI) / 180;
+  }
+
+  /** @param {number} radians */
+  function radiansToDegrees(radians) {
+    return (radians * 180) / Math.PI;
+  }
+
   function createCollisionControlsController({
+    renderer,
     labSession,
     getState,
     api,
@@ -51,16 +66,20 @@
     body,
     update,
   }) {
-    const tides = getPlanetRenderer().tideSettings;
     for (const [id, key, scale] of /** @type {Array<[string,string,number]>} */ ([
       ['tide-rigidity', 'rigidity', 1],
       ['tide-stretch', 'maxStretch', 100],
       ['tide-start', 'startRadii', 1],
     ])) {
       const input = $(id);
-      input.onchange = () => {
-        if (input.value !== '' && input.validity.valid) tides[key] = input.valueAsNumber / scale;
-        input.value = String(tides[key] * scale);
+      input.onchange = async () => {
+        try {
+          if (input.value !== '' && input.validity.valid)
+            await api('tides', { [key]: input.valueAsNumber / scale });
+        } catch (error) {
+          $('lab-error').textContent = error.message;
+        }
+        input.value = String(renderer.tideSettings[key] * scale);
       };
     }
     let collisionKey = '';
@@ -123,7 +142,7 @@
         phase =
           (hot ? '5 · Lua incandescente' : '6 · Resfriamento e afastamento') +
           ' · ' +
-          Math.round(moon.kepler.a * 149597870.7).toLocaleString('pt-BR') +
+          Math.round(moon.kepler.a * KM_PER_AU).toLocaleString('pt-BR') +
           ' km do centro';
       }
       $('lunar-phase').textContent = phase;
@@ -457,6 +476,10 @@
       selectPage('');
       const planet = body();
       if (!planet) return;
+      if (id === 'sun') {
+        scene.showScene();
+        return;
+      }
       homeView(planet);
       labSession.cinemaSuppressed = false;
       labSession.cinemaProjectile = null;
@@ -464,7 +487,7 @@
       $('lab-zoom-value').textContent = '1×';
       $('lab-dialog').showScene();
       try {
-        const snapshot = await api('state');
+        await api('state');
         if (!$('lab-dialog').open) return;
         if ($('lab-dialog').open) await api('lab-open', { target: id });
       } catch (error) {
@@ -479,7 +502,7 @@
       controls(false);
       if (data.action === 'game_evolve') $('game-evolve-submit').textContent = 'Avançando…';
       try {
-        const snapshot = await api('state');
+        const snapshot = { ...(await api('state')) };
         if (!$('lab-dialog').open) return;
         if (labSession.picking && labSession.pickWasPlaying) snapshot.paused = false;
         if (data.action === 'meteor' && labSession.meteorReturnSpeed === null)
@@ -573,11 +596,11 @@
       const world = getPlanetRenderer().surfaceToWorld(
         planet,
         [
-          Math.cos((labSession.aim.latitude * Math.PI) / 180) *
-            Math.cos((labSession.aim.longitude * Math.PI) / 180),
-          Math.cos((labSession.aim.latitude * Math.PI) / 180) *
-            Math.sin((labSession.aim.longitude * Math.PI) / 180),
-          Math.sin((labSession.aim.latitude * Math.PI) / 180),
+          Math.cos(degreesToRadians(labSession.aim.latitude)) *
+            Math.cos(degreesToRadians(labSession.aim.longitude)),
+          Math.cos(degreesToRadians(labSession.aim.latitude)) *
+            Math.sin(degreesToRadians(labSession.aim.longitude)),
+          Math.sin(degreesToRadians(labSession.aim.latitude)),
         ],
         renderer.rotationTime(planet, getState().time),
       );
@@ -1025,7 +1048,7 @@
       const items = [];
       const budget = site.ejecta;
       const point = getPlanetRenderer().surfaceCoordinates(b, site.normal, site.time);
-      const angle = (Math.asin(Math.min(1, Math.hypot(...(site.downrange || [])))) * 180) / Math.PI;
+      const angle = radiansToDegrees(Math.asin(Math.min(1, Math.hypot(...(site.downrange || [])))));
       $('impact-location').textContent =
         formatNumber(point.latitude, 2) +
         '° lat · ' +
@@ -1324,7 +1347,7 @@
         if (incoming) {
           const altitude = Math.max(
             0,
-            Math.hypot(...incoming.position.map((v, k) => v - planet.position[k])) * 149597870.7 -
+            Math.hypot(...incoming.position.map((v, k) => v - planet.position[k])) * KM_PER_AU -
               planet.radius,
           );
           $('lab-target-status').textContent =
@@ -1569,7 +1592,7 @@
         return;
       }
       if (labSession.timeJumpBusy || labSession.busy) return;
-      if (scene.open)
+      if (scene.open && labSession.target !== 'sun')
         return experiment({ action: 'game_evolve', years, replaySeconds }, 'evoluir civilização');
       labSession.timeJumpBusy = true;
       $('game-evolve-submit').disabled = true;
@@ -1886,6 +1909,7 @@
 
   /* Planetary laboratory UI; state-changing experiments use the existing API. */
   function createLabUI({
+    stellarLab,
     getState,
     api,
     renderer,
@@ -1916,10 +1940,22 @@
     let returnFocus = null;
     scene.showScene = () => {
       returnFocus = document.activeElement;
+      const stellar = labSession.target === 'sun';
+      scene.classList.toggle('stellar-active', stellar);
+      $('stellar-info').hidden = !stellar;
+      $('stellar-controls').hidden = !stellar;
       scene.hidden = false;
+      if (stellar) {
+        // Limpar a telemetria e as ações do último planeta antes de trocar a bancada.
+        updatePlanet();
+        $('lab-name').textContent = 'Laboratório Estelar';
+        stellarLab.open();
+      }
       document.body.classList.toggle('lab-active', true);
     };
     scene.close = () => {
+      stellarLab?.close();
+      scene.classList.toggle('stellar-active', false);
       sphereFlights.length = 0;
       const hadFocus = scene.contains?.(document.activeElement);
       scene.hidden = true;
@@ -1994,6 +2030,7 @@
     panels.experiments.append($('lab-experiments'));
 
     const { updateCollision } = createCollisionControlsController({
+      renderer,
       labSession,
       getState,
       api,
@@ -2070,7 +2107,7 @@
       update: () => update(),
     });
 
-    const { update } = createDashboardController({
+    const { update: updatePlanet } = createDashboardController({
       labSession,
       getState,
       renderer,
@@ -2095,6 +2132,13 @@
       shadePreview: () => shadePreview(),
       mirrorPreview: () => mirrorPreview(),
     });
+
+    overview.append($('stellar-info'));
+    sidebar.append($('stellar-controls'));
+    function update() {
+      if (scene.open && labSession.target === 'sun') stellarLab.update();
+      else updatePlanet();
+    }
 
     const { homeView, globeControls, shadePreview, mirrorPreview, render, navigation, pickSpace } =
       createGlobeController({
@@ -2138,6 +2182,7 @@
         $('lab-error').textContent = '';
       },
       resetUndo() {
+        sphereFlights.length = 0;
         labSession.undo = [];
         labSession.lastFormTarget = null;
         previewState.previewKey = '';

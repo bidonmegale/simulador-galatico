@@ -58,6 +58,7 @@ async function buildBrowserSources() {
   for (const { file, code } of scripts) fs.writeFileSync(path.join(root, 'static', file), code);
 }
 module.exports = buildBrowserSources;
+module.exports.entries = entries;
 if (require.main === module)
   buildBrowserSources().catch((error) => {
     console.error(error);

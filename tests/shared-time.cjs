@@ -19,6 +19,9 @@ const S = env.window.OrbitaLocalSimulation,
 const planet = (name) => E.state.bodies.find((b) => b.name === name),
   action = (years, target = planet('Terra').id) =>
     E.request('lab-action', { target, action: 'game_evolve', years });
+// Mil anos de 365,25 dias atravessam oito dias a mais que o calendário
+// gregoriano neste intervalo. Fixar a data cobre a virada de ano em qualquer execução.
+E.state.epoch = '2026-12-24T00:00:00Z';
 const initial = E.request('state'),
   positions = JSON.stringify(initial.bodies.map((b) => b.position));
 const progress = [];
@@ -31,7 +34,7 @@ for (const b of E.state.bodies)
 assert.equal(planet('Terra').environment.experiments.at(-1).after.game_years, 1000);
 assert.equal(progress.at(-1), 100);
 const futureDate = new Date(Date.parse(E.state.epoch) + E.state.time * 86400000);
-assert.equal(futureDate.getUTCFullYear(), new Date(E.state.epoch).getUTCFullYear() + 1000);
+assert.equal(futureDate.toISOString(), '3027-01-01T00:00:00.000Z');
 const saved = E.request('state');
 E.request('load', saved);
 assert.equal(E.state.time, 365250);

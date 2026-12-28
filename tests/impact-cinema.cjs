@@ -45,12 +45,67 @@ vm.runInContext(fs.readFileSync('static/collisions.js', 'utf8'), env);
   assert(!view.visible(view.center));
   assert(!view.visible([0, 0, -1]));
   assert(view.visible([normal, drift, radial + 0.01]));
+  const { contactBounds } = require('../src/rendering/planets/contact.js');
+  for (const yaw of [0, 0.7, Math.PI, -Math.PI / 2]) {
+    const axis = [Math.cos(yaw), Math.sin(yaw), 0];
+    const tangent = [-axis[1], axis[0], 0];
+    const projected = R.contactView(first, axis, tangent);
+    const bounds = contactBounds(first, projected, oblique, 0, 1.12);
+    const radius = Math.max(first.shape[2], first.shape[3]);
+    const [x, y] = projected.center;
+    assert(bounds.left <= x - radius && bounds.right >= x + radius);
+    assert(bounds.bottom <= y - radius && bounds.top >= y + radius);
+    assert(bounds.right - bounds.left < 6 && bounds.top - bounds.bottom < 6);
+  }
+  const slabs = new Float32Array([4, 5, 0, 0.1]);
+  const rings = contactBounds(frame, view, oblique, 0.35, 2.55, slabs, (p) => p);
+  assert(rings.left <= -2.55 && rings.bottom <= -2.55, 'O recorte conserva os anéis');
+  assert(rings.right > 4.1 && rings.top > 5.1, 'O recorte inclui os fragmentos ejetados');
   console.log(
     'Contact OK: intersecting spheroids, immediate flash, decay and occlusion by both worlds.',
   );
 }
 const earth = { id: 'earth', name: 'Terra', kind: 'planet', mass: 3e-6, radius: 6371 },
   gas = { ...earth, name: 'Júpiter', environment: { model: 'giant' } };
+{
+  const live = new R();
+  let clock = 1000;
+  env.performance = { now: () => clock };
+  const event = {
+    id: 'first',
+    survivor: earth.id,
+    removed: 'moon',
+    time: 0,
+    impactor_radius_km: 1737,
+    normal: [1, 0, 0],
+    energy_j: 1e30,
+  };
+  const state = { bodies: [earth], events: [event], time: 0 };
+  const source = { id: 'moon', kind: 'moon', name: 'Lua', mass: 3.7e-8, radius: 1737 };
+  live.observeImpacts(state, false, false, [earth, source]);
+  const effect = live.activeImpacts(earth.id)[0];
+  live.beginImpactFrame(clock - 10);
+  assert.equal(R.impactAge(effect, clock - 10), 0, 'O RAF pode anteceder o contato publicado');
+  assert(R.mergingFrame(effect, earth, clock - 10), 'O primeiro quadro mostra os dois corpos');
+  clock += 4100;
+  live.observeImpacts(state);
+  live.beginImpactFrame(clock);
+  assert.equal(clock - effect.born, 100);
+  live.beginImpactFrame(clock);
+  assert.equal(clock - effect.born, 100, 'Duas vistas no mesmo quadro compartilham o instante');
+  live.observeImpacts({ ...state, paused: true });
+  clock += 5200;
+  live.beginImpactFrame(clock);
+  assert.equal(effect.pausedAt - effect.born, 100);
+  live.observeImpacts(state);
+  clock += 16;
+  live.beginImpactFrame(clock);
+  assert.equal(clock - effect.born, 116, 'Retomar não reinicia nem desconta a pausa duas vezes');
+  live.observeImpacts(state, true);
+  live.beginImpactFrame(clock);
+  assert.equal(live.impactVisuals.size, 0, 'Carregar o cenário não reencena impactos');
+  delete env.performance;
+}
 renderer.earthPixels = {
   width: 2,
   height: 1,

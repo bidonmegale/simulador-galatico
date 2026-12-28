@@ -1,3 +1,5 @@
+import { DAYS_PER_JULIAN_YEAR } from '../../core/physics/units.js';
+import { maxContactStepSeconds } from '../../rendering/planets/timing.js';
 import { clipDuration, slowMotion, clamp, ease, clipTime } from './timing.js';
 // The engine can resolve several conjunctions in one time step. Keep
 // presentation copies at the slow orbital clock until each pair has met.
@@ -125,8 +127,8 @@ export function advanceTimeline({
   } else if (!state.paused) {
     // Preserve the first compression even when a slow GPU misses frames.
     const step =
-      scene.effect?.projectile && scene.contactSeconds < 1.5 && !renderer.reducedMotion
-        ? Math.min(dt, 0.1)
+      scene.effect?.giant && scene.contactSeconds < clipDuration && !renderer.reducedMotion
+        ? Math.min(dt, maxContactStepSeconds)
         : dt;
     scene.seconds += step;
     if (scene.event) scene.contactSeconds += step;
@@ -223,7 +225,7 @@ export function advanceTimeline({
         const jump =
           step <= 365
             ? api('lab-step', { days: clamp(step, 0.01, 365) })
-            : api('time-jump', { years: clamp(step / 365.25, 1, 100) });
+            : api('time-jump', { years: clamp(step / DAYS_PER_JULIAN_YEAR, 1, 100) });
         jump
           .then(() => {
             scene.toTime = getState().time;

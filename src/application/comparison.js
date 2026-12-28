@@ -4,7 +4,8 @@ import { orbitaReferenceStep } from './reference-step.js';
 const dynamicSnapshot = (state) => ({ ...state, bodies: state.bodies.filter((b) => !b.catalog) });
 export function createComparison({ Simulation, workerSource }) {
   return class OrbitaComparison {
-    constructor(before, onResult) {
+    constructor(before, onResult, tideSettings = undefined) {
+      this.tideSettings = tideSettings && { ...tideSettings };
       this.initial = JSON.parse(JSON.stringify(dynamicSnapshot(before)));
       this.onResult = onResult;
       this.pending = null;
@@ -15,8 +16,11 @@ export function createComparison({ Simulation, workerSource }) {
         try {
           this.url = URL.createObjectURL(new Blob([workerSource], { type: 'text/javascript' }));
           this.worker = new Worker(this.url);
-          this.worker.onmessage = (e) => this.finish(e.data);
+          this.worker.onmessage = (e) => {
+            if (this.worker) this.finish(e.data);
+          };
           this.worker.onerror = () => {
+            if (this.stopped || !this.worker) return;
             this.worker.terminate();
             this.worker = null;
             this.started = false;
@@ -38,7 +42,11 @@ export function createComparison({ Simulation, workerSource }) {
       this.busy = true;
       this.current = actual;
       if (this.worker) {
-        this.worker.postMessage({ actual, initial: this.started ? undefined : this.initial });
+        this.worker.postMessage({
+          actual,
+          tideSettings: this.tideSettings,
+          initial: this.started ? undefined : this.initial,
+        });
         this.started = true;
         return;
       }
@@ -48,6 +56,7 @@ export function createComparison({ Simulation, workerSource }) {
           if (!this.reference) {
             this.reference = new Simulation();
             this.reference.load(this.initial);
+            if (this.tideSettings) this.reference.request('tides', this.tideSettings);
           }
           return orbitaReferenceStep(this.reference, actual);
         })
@@ -67,6 +76,7 @@ export function createComparison({ Simulation, workerSource }) {
       }
     }
     stop() {
+      if (this.stopped) return;
       this.stopped = true;
       this.worker?.terminate();
       if (this.url) URL.revokeObjectURL(this.url);

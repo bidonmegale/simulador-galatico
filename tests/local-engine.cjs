@@ -11,6 +11,25 @@ for (const file of [
   'local-engine.js',
 ])
   vm.runInContext(fs.readFileSync(`static/${file}`, 'utf8'), env);
+// An inactive probe must not even read the timer around integration or cloning.
+{
+  let reads = 0;
+  env.performance.now = () => {
+    reads++;
+    return 10;
+  };
+  const normal = new env.window.OrbitaLocalSimulation();
+  const measured = new env.window.OrbitaLocalSimulation();
+  const metrics = [];
+  measured.recordTiming = (key) => metrics.push(key);
+  reads = 0;
+  const snapshot = normal.request('lab-step', { days: 0.01 });
+  assert.equal(reads, 1);
+  assert.deepEqual(measured.request('lab-step', { days: 0.01 }), snapshot);
+  assert.deepEqual(metrics, ['physics', 'copy']);
+  assert.deepEqual(measured.state, normal.state);
+  env.performance.now = () => 0;
+}
 const engine = new env.window.OrbitaLocalSimulation();
 const initial = engine.request('state');
 assert.equal(initial.bodies.length, 469);
@@ -174,3 +193,26 @@ assert.throws(() =>
 );
 assert.equal(JSON.stringify(engine.state), unchanged);
 console.log('Compact objects and atomic planet replacement with moon handling OK.');
+
+{
+  const first = new env.window.OrbitaLocalSimulation();
+  const second = new env.window.OrbitaLocalSimulation();
+  const shared = first.request('control', { paused: true });
+  first.request('load', shared);
+  second.request('load', shared);
+  const secondBefore = JSON.stringify(second.state);
+  first.request('tides', { rigidity: 3 });
+  assert.throws(() => first.request('tides', { rigidity: 1, maxStretch: 1 }));
+  assert.equal(first.tideSettings.rigidity, 3);
+  assert.equal(second.tideSettings.rigidity, 1);
+  first.request('campaign-start');
+  const copy = first.request('lab-step', { days: 1 });
+  copy.bodies[0].position[0] += 10;
+  assert.notEqual(first.state.bodies[0].position[0], copy.bodies[0].position[0]);
+  assert.equal(JSON.stringify(second.state), secondBefore);
+  const firstBefore = JSON.stringify(first.state);
+  second.request('lab-step', { days: 2 });
+  assert.equal(JSON.stringify(first.state), firstBefore);
+  assert.equal(second.state.time - first.state.time, 1);
+  console.log('Independent engines OK: common save, campaign, tides, snapshots and integration.');
+}

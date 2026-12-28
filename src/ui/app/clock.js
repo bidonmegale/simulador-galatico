@@ -2,12 +2,12 @@
 import {
   createLocalSimulation,
   createTimePlayback,
-  getCollisions,
   getPlanetRenderer,
   getTimeWorker,
 } from '../../infrastructure/browser/services.js';
 export function createClockController({
   simulationSession,
+  galaxyState,
   navigationState,
   surfaceState,
   sceneState,
@@ -47,14 +47,17 @@ export function createClockController({
     const focal = Math.max(1, Math.min(sceneState.width, sceneState.height)) * 1.16;
     const scale = focal / cameraDistance;
     let limit = base;
-    if (focus && ['planet', 'moon'].includes(focus.kind)) {
-      const radius = bodyVisualRadius(focus, { scale });
+    if (center.kind === 'star' || (focus && ['planet', 'moon'].includes(focus.kind))) {
+      // Stars also center the system without explicit tracking. Ignore the
+      // enlarged map marker so distant stars never slow the overview.
+      const radius =
+        center.kind === 'star' ? (center.radius / AU) * scale : bodyVisualRadius(center, { scale });
       const detail = smoothRange(8, 120, radius);
-      for (const stream of focus.impact_streams || []) {
+      for (const stream of center.impact_streams || []) {
         if (stream.fate === 'fallback' && detail > 0)
           limit = Math.min(limit, stream.duration / (9 * detail));
       }
-      const period = Math.abs(getPlanetRenderer().profile(focus).period);
+      const period = Math.abs(getPlanetRenderer().profile(center).period);
       // A detailed globe takes at least a minute per revolution.
       if (detail > 0 && period > 0) limit = Math.min(limit, period / (60 * detail));
     }
@@ -70,7 +73,7 @@ export function createClockController({
       const radii = (Math.hypot(...offset) * AU) / Math.max(host.radius, source.radius);
       if (
         offset.reduce((sum, v, k) => sum + v * velocity[k], 0) < 0 &&
-        radii < (small ? 3 : getPlanetRenderer().tideSettings.startRadii)
+        radii < (small ? 3 : planetRenderer.tideSettings.startRadii)
       ) {
         // Give a nearby projectile a visible approach without slowing a distant orbit.
         const seconds = small ? 2 * smoothRange(8, 90, bodyVisualRadius(host, { scale })) : 5;
@@ -105,7 +108,11 @@ export function createClockController({
     return limit;
   }
   localSimulation.playbackSpeed = (snapshot, elapsed) => {
+    // A compilação no primeiro acesso pode durar vários segundos. Desconte
+    // a espera do relógio automático sem mudar a pausa ou a velocidade salva.
+    if (galaxyState.switchingSystem) return 0;
     if (genesis.active) return genesis.rate(snapshot);
+    if (sceneState.stellarShot?.playing) return 0;
     const limit = adaptiveSpeedLimit(snapshot);
     const bypass =
       !simulationSession.adaptiveTime ||
@@ -173,6 +180,15 @@ export function createClockController({
     let url;
     let timer;
     let release;
+    const releaseFrame = () => release?.();
+    let closed = false;
+    let rejectWorker;
+    const cancellation = new Error('Avanço cancelado pela troca de cenário.');
+    simulationSession.cancelTimeAdvance = () => {
+      closed = true;
+      rejectWorker?.(cancellation);
+      releaseFrame();
+    };
     let skip = false;
     let previousPercent = 0;
     const fields = ['game-years', 'game-time-mode', 'game-replay-duration', 'game-replay-unit'];
@@ -187,7 +203,7 @@ export function createClockController({
       simulationSession.timePlayback = null;
       planetRenderer.playbackRotation = null;
       clearTimeout(timer);
-      release?.();
+      releaseFrame();
       $('game-time-skip').hidden = true;
     };
     const progress = (value) => {
@@ -200,6 +216,7 @@ export function createClockController({
       else labUI.progress(value);
     };
     const showFrame = async (frame, ready = () => {}) => {
+      if (closed) throw cancellation;
       if (skip) {
         ready();
         progress(frame.progress);
@@ -227,6 +244,7 @@ export function createClockController({
         timer = setTimeout(resolve, duration);
       });
       release = null;
+      if (closed) throw cancellation;
       if (!skip && simulationSession.timePlayback) {
         simulationSession.timePlayback.sample(simulationSession.timePlayback.started + duration);
         simulationSession.snapshot = simulationSession.timePlayback.finish();
@@ -246,16 +264,19 @@ export function createClockController({
       if (!worker) {
         // Use an isolated engine so failures preserve the original scenario here too.
         const simulation = createLocalSimulation();
-        simulation.load(snapshot);
-        simulation.state.paused = snapshot.paused;
+        simulation.request('resume', snapshot);
+        simulation.request('tides', localSimulation.tideSettings);
         simulation.onTimeProgress = progress;
         if (replay) return await simulation.replayYears(path, data, showFrame);
         if (command === 'time-jump') return simulation.request('time-jump', data);
         return simulation.request('lab-action', data);
       }
       return await new Promise((resolve, reject) => {
+        rejectWorker = reject;
+        const record = !replay && localSimulation.recordTiming;
         let frames = Promise.resolve();
         worker.onmessage = async (event) => {
+          if (closed) return;
           const result = event.data;
           try {
             if (result.frame) {
@@ -271,6 +292,11 @@ export function createClockController({
             }
             if (result.error) reject(new Error(result.error));
             else {
+              if (record && Number.isFinite(result.workerMs)) {
+                record('worker', result.workerMs);
+                // Includes startup, queueing and structured cloning in both directions.
+                record('transfer', Math.max(0, performance.now() - sent - result.workerMs));
+              }
               await frames;
               resolve(result.state);
             }
@@ -284,18 +310,23 @@ export function createClockController({
               'Não foi possível concluir o avanço do tempo. O cenário anterior foi preservado.',
             ),
           );
+        const sent = record ? performance.now() : 0;
         worker.postMessage({
+          ...(record && { measure: true }),
           state: snapshot,
           data,
           path,
           replay,
-          tideSettings: getCollisions().tideSettings,
+          tideSettings: localSimulation.tideSettings,
         });
       });
     } catch (error) {
       acceptState(snapshot, true);
       throw error;
     } finally {
+      closed = true;
+      simulationSession.cancelTimeAdvance = null;
+      releaseFrame();
       clearTimeout(timer);
       worker?.terminate();
       if (url) URL.revokeObjectURL(url);

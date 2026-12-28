@@ -100,6 +100,8 @@ const env = {
   window: {
     devicePixelRatio: 1,
     ORBITA_PLANET_ASSETS: {
+      earth: 'earth-geography',
+      earthClouds: 'earth-clouds',
       surfaces: Object.fromEntries(
         Object.keys(materials.maps).map((name) => [name, 'baked-material']),
       ),
@@ -142,10 +144,10 @@ for (let y = 0; y < earthTexture.height; y++)
     (earthTexture.height - y) * earthTexture.width * 4,
   );
 renderer.earthPixels = { width: earthTexture.width, height: earthTexture.height, data: geography };
-const capture = (name, body, options = {}) => {
+const capture = (name, body, options = {}, radius = 200) => {
   recorded = [];
   assert(
-    renderer.draw(target, body, 0, 0, 200, {
+    renderer.draw(target, body, 0, 0, radius, {
       time: 0,
       yaw: 0.35,
       pitch: 0.75,
@@ -212,8 +214,119 @@ if (process.argv[2] === 'earth-clouds') {
   );
   return;
 }
+function captureStars() {
+  const sun = env.window.ORBITA_INITIAL.bodies.find((b) => b.name === 'Sol');
+  for (const seconds of [0, 12]) capture('Sol-' + seconds, sun, { now: seconds * 1000 });
+  capture('estrela-azul', { ...sun, color: '#9bbcff' }, { now: 0 });
+  capture('estrela-rubra', { ...sun, color: '#ff845b' }, { now: 0 });
+  capture('Sol-orbital', sun, { now: 0, pixelRatio: 0.1 });
+  capture('Sol-girado', sun, { now: 0, roll: Math.PI / 2 });
+  renderer.reducedMotion = true;
+  capture('Sol-reduzido-0', sun, { now: 0 });
+  capture('Sol-reduzido-12', sun, { now: 12000 });
+  renderer.reducedMotion = false;
+  const stellarPoint = R.worldToSurface(sun, R.viewMatrix(0.35, 0.75).slice(6, 9), 0);
+  renderer.impactVisuals.set('stellar-test', {
+    born: 1000,
+    point: stellarPoint,
+    power: 1,
+    scale: 0.045,
+    duration: 20000,
+    gravity: 274,
+    event: { survivor: sun.id, time: 0, energy_j: 1e25 },
+  });
+  capture('Sol-impacto', sun, { now: 3000 });
+  frames.push({
+    name: 'Sol-impacto-referencia',
+    size: frameResolution,
+    surface: null,
+    uniforms: recorded.map((u) => (u.name === 'uBlastPower' ? { ...u, value: 0 } : u)),
+  });
+  renderer.impactVisuals.clear();
+}
+
+function checkStars(images) {
+  // Stellar activity changes real pixels, while reduced motion freezes it.
+  assert.deepEqual(images.get('Sol-reduzido-0').pixels, images.get('Sol-reduzido-12').pixels);
+  const firstSun = images.get('Sol-0'),
+    laterSun = images.get('Sol-12');
+  let activity = 0,
+    corona = 0,
+    outerActivity = 0;
+  for (let y = 0; y < firstSun.size; y++)
+    for (let x = 0; x < firstSun.size; x++) {
+      const at = (y * firstSun.size + x) * 4,
+        r = Math.hypot(
+          (((x + 0.5) / firstSun.size) * 2 - 1) * 1.4,
+          (((y + 0.5) / firstSun.size) * 2 - 1) * 1.4,
+        );
+      if (r < 0.9 && Math.abs(firstSun.pixels[at + 1] - laterSun.pixels[at + 1]) > 3) activity++;
+      if (r > 1.03 && r < 1.25 && firstSun.pixels[at + 3] > 8) corona++;
+      if (r > 1.22 && r < 1.36 && Math.abs(firstSun.pixels[at + 3] - laterSun.pixels[at + 3]) > 32)
+        outerActivity++;
+      if (r > 1.39)
+        assert.equal(
+          firstSun.pixels[at + 3],
+          0,
+          'Stellar corona must fade before the sprite boundary',
+        );
+    }
+  assert(activity > firstSun.size ** 2 * 0.03, 'Stellar convection must animate');
+  assert(corona > firstSun.size ** 2 * 0.01, 'Stellar corona must extend beyond the photosphere');
+  assert(
+    outerActivity > firstSun.size ** 2 * 0.001,
+    'Eruptions must animate beyond the inner corona',
+  );
+  // A quarter turn of the camera must rotate the plasma loops along with the disk.
+  const rolled = images.get('Sol-girado'),
+    blue = images.get('estrela-azul'),
+    red = images.get('estrela-rubra');
+  let rotatedError = 0,
+    coronalFlux = 0,
+    warmth = 0,
+    coolness = 0,
+    samples = 0;
+  for (let y = 0, n = firstSun.size; y < n; y++)
+    for (let x = 0; x < n; x++) {
+      const r = (Math.hypot(x + 0.5 - n / 2, y + 0.5 - n / 2) * 2.8) / n,
+        at = (y * n + x) * 4;
+      if (r > 1.02 && r < 1.35) {
+        const rotated = ((n - 1 - x) * n + y) * 4;
+        rotatedError += Math.abs(rolled.pixels[at + 3] - firstSun.pixels[rotated + 3]);
+        coronalFlux += firstSun.pixels[rotated + 3];
+      }
+      if (r < 0.9) {
+        warmth += red.pixels[at] - red.pixels[at + 2];
+        coolness += blue.pixels[at + 2] - blue.pixels[at];
+        samples++;
+      }
+    }
+  assert(rotatedError < coronalFlux * 0.025, 'Coronal loops must not be fixed to the screen');
+  assert(
+    warmth > samples * 35 && coolness > samples * 25,
+    'Stellar colors must retain their identity',
+  );
+  const orbital = images.get('Sol-orbital');
+  assert(
+    orbital.size <= 64 &&
+      orbital.pixels[((orbital.size / 2) * orbital.size + orbital.size / 2) * 4 + 3] === 255,
+    'Small stars need an opaque disk',
+  );
+  assert.notDeepEqual(
+    images.get('Sol-impacto').pixels,
+    images.get('Sol-impacto-referencia').pixels,
+    'Stellar finish must retain volumetric impact effects',
+  );
+  console.log(
+    'Stellar GLSL OK: eruption, rotation, reduced motion, colors, orbital disk and impact.',
+  );
+}
+
+const stellarOnly = process.env.ORBITA_STELLAR_ONLY === '1';
+const lightingOnly = process.env.ORBITA_LIGHTING_ONLY === '1';
+const lighting = require('./gpu-lighting.cjs');
 const aftermathOnly = process.env.ORBITA_AFTERMATH_ONLY === '1';
-if (aftermathOnly && process.argv[2] === 'check') {
+if ((stellarOnly || lightingOnly || aftermathOnly) && process.argv[2] === 'check') {
   const output = JSON.parse(fs.readFileSync(path.join(process.argv[3], 'output.json'), 'utf8'));
   const destination = path.resolve(process.argv[4] || '/tmp/orbita-renders'),
     images = new Map();
@@ -224,12 +337,16 @@ if (aftermathOnly && process.argv[2] === 'check') {
     images.set(name, { pixels: data, size });
     fs.writeFileSync(path.join(destination, name + '.png'), pngImage(size, size, data));
   }
-  require('./gpu-aftermath.cjs').check(images);
+  if (stellarOnly) checkStars(images);
+  else if (lightingOnly) lighting.check(images);
+  else require('./gpu-aftermath.cjs').check(images);
   return;
 }
-if (aftermathOnly || process.argv[2] === 'planet-catalog') {
+if (stellarOnly || lightingOnly || aftermathOnly || process.argv[2] === 'planet-catalog') {
   const directory = process.argv[3];
-  if (aftermathOnly) {
+  if (stellarOnly) captureStars();
+  else if (lightingOnly) lighting.scenes(env.window, capture);
+  else if (aftermathOnly) {
     require('./gpu-aftermath.cjs').scenes(env.window, capture);
     for (const frame of frames) frame.size = 512;
   } else {
@@ -293,34 +410,7 @@ if (aftermathOnly || process.argv[2] === 'planet-catalog') {
 const surfaceImages = Object.fromEntries(
   Object.keys(materials.maps).map((name) => [name, loadSurface(name)]),
 );
-const sun = env.window.ORBITA_INITIAL.bodies.find((b) => b.name === 'Sol');
-for (const seconds of [0, 12]) capture('Sol-' + seconds, sun, { now: seconds * 1000 });
-capture('estrela-azul', { ...sun, color: '#9bbcff' }, { now: 0 });
-capture('estrela-rubra', { ...sun, color: '#ff845b' }, { now: 0 });
-capture('Sol-orbital', sun, { now: 0, pixelRatio: 0.1 });
-capture('Sol-girado', sun, { now: 0, roll: Math.PI / 2 });
-renderer.reducedMotion = true;
-capture('Sol-reduzido-0', sun, { now: 0 });
-capture('Sol-reduzido-12', sun, { now: 12000 });
-renderer.reducedMotion = false;
-const stellarPoint = R.worldToSurface(sun, R.viewMatrix(0.35, 0.75).slice(6, 9), 0);
-renderer.impactVisuals.set('stellar-test', {
-  born: 1000,
-  point: stellarPoint,
-  power: 1,
-  scale: 0.045,
-  duration: 20000,
-  gravity: 274,
-  event: { survivor: sun.id, time: 0, energy_j: 1e25 },
-});
-capture('Sol-impacto', sun, { now: 3000 });
-frames.push({
-  name: 'Sol-impacto-referencia',
-  size: frameResolution,
-  surface: null,
-  uniforms: recorded.map((u) => (u.name === 'uBlastPower' ? { ...u, value: 0 } : u)),
-});
-renderer.impactVisuals.clear();
+captureStars();
 for (const system of env.window.ORBITA_STAR_CATALOG.planetary_systems) {
   const scenario = env.window.OrbitaExoplanets.create(system.star_id, '2026-11-03T00:00:00Z');
   capture('exoplaneta-' + system.name, scenario.bodies[1]);
@@ -1113,6 +1203,7 @@ for (const [name, temperature, light] of [
         : u,
   );
 }
+lighting.scenes(env.window, capture);
 const magmaOnly = process.env.ORBITA_MAGMA_ONLY === '1';
 const fragmentOnly = process.env.ORBITA_FRAGMENT_ONLY === '1';
 const fractureOnly = process.env.ORBITA_FRACTURE_ONLY === '1';
@@ -1182,6 +1273,16 @@ if (process.argv[2] === 'prepare') {
       pngImage(frame.size, frame.size, pixels),
     );
   }
+  if (
+    !tideOnly &&
+    !magmaOnly &&
+    !contactOnly &&
+    !fragmentOnly &&
+    !fractureOnly &&
+    !j1407Only &&
+    !impactOnly
+  )
+    lighting.check(images);
   if (images.has('vapor-placa')) {
     const plate = images.get('vapor-placa').pixels,
       base = images.get('vapor-placa-base').pixels;
@@ -1629,70 +1730,7 @@ if (process.argv[2] === 'prepare') {
     );
     process.exit(0);
   }
-  // Stellar activity changes real pixels, while reduced motion freezes it.
-  assert.deepEqual(images.get('Sol-reduzido-0').pixels, images.get('Sol-reduzido-12').pixels);
-  const firstSun = images.get('Sol-0'),
-    laterSun = images.get('Sol-12');
-  let activity = 0,
-    corona = 0;
-  for (let y = 0; y < firstSun.size; y++)
-    for (let x = 0; x < firstSun.size; x++) {
-      const at = (y * firstSun.size + x) * 4,
-        r = Math.hypot(
-          (((x + 0.5) / firstSun.size) * 2 - 1) * 1.4,
-          (((y + 0.5) / firstSun.size) * 2 - 1) * 1.4,
-        );
-      if (r < 0.9 && Math.abs(firstSun.pixels[at + 1] - laterSun.pixels[at + 1]) > 3) activity++;
-      if (r > 1.03 && r < 1.25 && firstSun.pixels[at + 3] > 8) corona++;
-      if (r > 1.39)
-        assert.equal(
-          firstSun.pixels[at + 3],
-          0,
-          'Stellar corona must fade before the sprite boundary',
-        );
-    }
-  assert(activity > firstSun.size ** 2 * 0.03, 'Stellar convection must animate');
-  assert(corona > firstSun.size ** 2 * 0.01, 'Stellar corona must extend beyond the photosphere');
-  // A quarter turn of the camera must rotate the plasma loops along with the disk.
-  const rolled = images.get('Sol-girado'),
-    blue = images.get('estrela-azul'),
-    red = images.get('estrela-rubra');
-  let rotatedError = 0,
-    coronalFlux = 0,
-    warmth = 0,
-    coolness = 0,
-    samples = 0;
-  for (let y = 0, n = firstSun.size; y < n; y++)
-    for (let x = 0; x < n; x++) {
-      const r = (Math.hypot(x + 0.5 - n / 2, y + 0.5 - n / 2) * 2.8) / n,
-        at = (y * n + x) * 4;
-      if (r > 1.02 && r < 1.35) {
-        const rotated = ((n - 1 - x) * n + y) * 4;
-        rotatedError += Math.abs(rolled.pixels[at + 3] - firstSun.pixels[rotated + 3]);
-        coronalFlux += firstSun.pixels[rotated + 3];
-      }
-      if (r < 0.9) {
-        warmth += red.pixels[at] - red.pixels[at + 2];
-        coolness += blue.pixels[at + 2] - blue.pixels[at];
-        samples++;
-      }
-    }
-  assert(rotatedError < coronalFlux * 0.025, 'Coronal loops must not be fixed to the screen');
-  assert(
-    warmth > samples * 35 && coolness > samples * 25,
-    'Stellar colors must retain their identity',
-  );
-  const orbital = images.get('Sol-orbital');
-  assert(
-    orbital.size <= 64 &&
-      orbital.pixels[((orbital.size / 2) * orbital.size + orbital.size / 2) * 4 + 3] === 255,
-    'Small stars need an opaque disk',
-  );
-  assert.notDeepEqual(
-    images.get('Sol-impacto').pixels,
-    images.get('Sol-impacto-referencia').pixels,
-    'Stellar finish must retain volumetric impact effects',
-  );
+  checkStars(images);
   // Atmosphere extends outside the solid limb and vanishes when removed.
   for (const name of ['Titan', 'Vênus']) {
     const full = images.get(name),

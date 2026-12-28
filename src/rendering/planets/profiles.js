@@ -1,3 +1,4 @@
+import { SOLAR_RADIUS_KM } from '../../core/physics/units.js';
 import { getLab } from '../../infrastructure/browser/services.js';
 
 const profiles = {
@@ -46,7 +47,7 @@ function exoplanetTint(body) {
 // Relative effective temperature from L/Lsun = (R/Rsun)^2 (T/Tsun)^4.
 // Keep the existing solar material for stars with no luminosity estimate.
 function stellarTraits(body) {
-  const size = (body.radius || 695700) / 695700;
+  const size = (body.radius || SOLAR_RADIUS_KM) / SOLAR_RADIUS_KM;
   const temperature =
     body.luminosity_solar > 0 ? (body.luminosity_solar / (size * size)) ** 0.25 : 1;
   const unit = (x) => Math.min(1, Math.max(0, x));

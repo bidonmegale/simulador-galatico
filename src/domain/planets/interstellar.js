@@ -1,3 +1,8 @@
+import {
+  LIGHT_YEARS_PER_PARSEC as PC_LY,
+  SOLAR_LUMINOSITY_W,
+  DAYS_PER_JULIAN_YEAR,
+} from '../../core/physics/units.js';
 import { inputs } from './inputs.js';
 import { baseFor, claim } from './outposts.js';
 import { gameEnsure } from './population.js';
@@ -7,9 +12,6 @@ import { gameMetrics } from './civilization.js';
 
 const COST = 250000;
 const SPEED = 0.1;
-const YEAR = 365.25;
-const PC_LY = 3.26156;
-const LSUN = 3.828e26;
 const PROJECTS = [
   { id: 'industry', name: 'Indústria orbital', cost: 10000, years: 100, requires: null },
   {
@@ -106,7 +108,7 @@ function validateNetwork(raw) {
       m.arrival <= m.departure ||
       !validNumber(m.distance_ly, 1e8) ||
       m.distance_ly <= 0 ||
-      Math.abs(m.arrival - m.departure - (m.distance_ly / SPEED) * YEAR) >
+      Math.abs(m.arrival - m.departure - (m.distance_ly / SPEED) * DAYS_PER_JULIAN_YEAR) >
         Math.max(1e-5, Number.EPSILON * m.arrival * 4) ||
       !['flight', 'outpost'].includes(m.status) ||
       (m.status === 'outpost') !== m.arrival <= raw.days
@@ -218,7 +220,10 @@ function update(state, days = 0) {
     if (m.target === id) m.luminosity_solar = star ? (star.luminosity_solar ?? 1) : 0;
     if (network.days >= m.arrival) {
       m.status = 'outpost';
-      advanceBase(m, Math.max(0, network.days - Math.max(previousDays, m.arrival)) / YEAR);
+      advanceBase(
+        m,
+        Math.max(0, network.days - Math.max(previousDays, m.arrival)) / DAYS_PER_JULIAN_YEAR,
+      );
     }
   }
   network.sectors ??= [];
@@ -229,7 +234,7 @@ function update(state, days = 0) {
         1,
         sector.progress +
           Math.max(0, network.days - Math.max(previousDays, sector.started)) /
-            YEAR /
+            DAYS_PER_JULIAN_YEAR /
             SECTORS.find((d) => d.id === sector.id).years,
       );
     if (sector.progress > 1 - 1e-12) sector.progress = 1;
@@ -249,7 +254,7 @@ function update(state, days = 0) {
     healthy += fraction * civilization.space.health;
     power_w += gameMetrics(b, state).power_w;
   }
-  const light = (star ? (star.luminosity_solar ?? 1) : 0) * LSUN;
+  const light = (star ? (star.luminosity_solar ?? 1) : 0) * SOLAR_LUMINOSITY_W;
   const scale = Math.min(1, 0.6 / Math.max(1e-12, localClaim + claim(baseFor(state, id))));
   const values = {
     power_w,
@@ -270,7 +275,7 @@ function basePower(state, m) {
   const fraction = claim(m);
   return (
     (m.luminosity_solar ?? luminosity(m.target)) *
-    LSUN *
+    SOLAR_LUMINOSITY_W *
     fraction *
     Math.min(1, 0.6 / Math.max(1e-12, fraction + (record?.claim || 0)))
   );
@@ -291,7 +296,7 @@ function metrics(state) {
     (sum, s) => sum + s.progress * SECTORS.find((d) => d.id === s.id).stars,
     0,
   );
-  power_w += sectorStars * 0.501 * LSUN;
+  power_w += sectorStars * 0.501 * SOLAR_LUMINOSITY_W;
   return {
     sectorStars,
     sectors: (net.sectors || []).filter((s) => s.progress === 1).length,
@@ -408,7 +413,7 @@ function launch(state, data) {
     origin: state.system_id || 'sun',
     target: data.target,
     departure: net.days,
-    arrival: net.days + q.years * YEAR,
+    arrival: net.days + q.years * DAYS_PER_JULIAN_YEAR,
     distance_ly: q.distance_ly,
     status: 'flight',
     luminosity_solar: luminosity(data.target),

@@ -26,7 +26,8 @@ function drawImpactOverlay(renderer, context, body, x, y, radius, options) {
   if (!effects.length) return;
   const rows = [0, 3, 6].map((i) => worldToSurface(body, cameraMatrix.slice(i, i + 3), spinTime));
   const project = (point) => rows.map((row) => dot3(row, point));
-  const merging = !renderer.reducedMotion && mergingFrame(effects.at(-1), body, now);
+  const merging =
+    !renderer.reducedMotion && mergingFrame(effects.at(-1), body, now, renderer.tideSettings);
   if (merging) radius *= merging.radius / body.radius;
   const screen = (q) => [
     x + (q[0] - offset[0]) * radius * zoom,

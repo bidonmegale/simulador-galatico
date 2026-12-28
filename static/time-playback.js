@@ -2,8 +2,10 @@
 (function () {
   'use strict';
 
-  // Positions in AU, velocities in AU/day, masses in solar masses and radii in km.
+  // Orbital state uses AU, days and solar masses. Body radii stay in km.
+  // See docs/tecnica/unidades.md for reference values and compatibility rounding.
   const G = 0.0002959122082855911; // AU³ / (solar mass × day²)
+  const DAYS_PER_JULIAN_YEAR = 365.25;
 
   /* Display-only interpolation; calculated snapshots remain immutable. */
 
@@ -67,7 +69,7 @@
         this.current = initial;
         this.display = initial;
         this.seconds = seconds;
-        this.days = years * 365.25;
+        this.days = years * DAYS_PER_JULIAN_YEAR;
         // A condensate keeps its ID when it becomes a moon. Leave both stages
         // on the frame's simulation time, including births partway through a jump.
         this.rotation = new Map();

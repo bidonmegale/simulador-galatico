@@ -1,3 +1,4 @@
+import { KM_PER_AU } from '../../core/physics/units.js';
 export function createDashboardController({
   labSession,
   getState,
@@ -89,7 +90,7 @@ export function createDashboardController({
       if (incoming) {
         const altitude = Math.max(
           0,
-          Math.hypot(...incoming.position.map((v, k) => v - planet.position[k])) * 149597870.7 -
+          Math.hypot(...incoming.position.map((v, k) => v - planet.position[k])) * KM_PER_AU -
             planet.radius,
         );
         $('lab-target-status').textContent =

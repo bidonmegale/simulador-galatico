@@ -1,3 +1,4 @@
+import { DAYS_PER_JULIAN_YEAR, GRAVITATIONAL_CONSTANT_SI } from '../../core/physics/units.js';
 import { SOLAR, downrange, AU, G, silicateDensity, rocheDistance } from './contact.js';
 
 // Pressure-supported silicate vapor sits above the radius implied by
@@ -14,7 +15,7 @@ function eject(state, host, projectile, energy, normal, time, oldMass, oldRadius
     return 0;
   const count = 24;
   if (state.bodies.length + count + 2 > 1000) return 0;
-  const escapeSpeedSquared = (2 * 6.6743e-11 * oldMass * SOLAR) / (oldRadius * 1000);
+  const escapeSpeedSquared = (2 * GRAVITATIONAL_CONSTANT_SI * oldMass * SOLAR) / (oldRadius * 1000);
   // For a uniform launch-speed distribution the mean kinetic energy is
   // m v_max² / 6. Keep a share for heating, deformation and vaporization.
   // Otherwise fast impacts could launch several times the energy supplied.
@@ -138,7 +139,7 @@ function eject(state, host, projectile, energy, normal, time, oldMass, oldRadius
           obliquity,
           born: time,
           settle: group ? Math.max(2, period * 12) : 2,
-          condense: Math.max(30 * 365.25, period * 80),
+          condense: Math.max(30 * DAYS_PER_JULIAN_YEAR, period * 80),
           launch: launch.map((x) => x / radius),
           launch_radius: radius,
         };

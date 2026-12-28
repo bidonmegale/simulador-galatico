@@ -1,4 +1,4 @@
-import { G, KM_PER_AU as AU } from '../../core/physics/units.js';
+import { G, KM_PER_AU as AU, SOLAR_MASS_KG as SOLAR } from '../../core/physics/units.js';
 const tideSettings = { rigidity: 1, maxStretch: 0.34, startRadii: 3 };
 // Near/far differential acceleration in units of the world's own surface gravity.
 function tideStress(body, other, separation, settings = tideSettings) {
@@ -52,7 +52,6 @@ function contact(firstStart, firstEnd, secondStart, secondEnd, radius) {
     : null;
 }
 
-const SOLAR = 1.98847e30;
 // Fluid Roche distance in AU, expressed directly in terms of primary mass.
 const silicateDensity = 3300;
 function rocheDistance(host) {

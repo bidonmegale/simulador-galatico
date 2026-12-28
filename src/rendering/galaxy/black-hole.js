@@ -10,14 +10,100 @@ export function drawBlackHole(view, g, width, height, days, labels = true) {
     Math.max(9, Math.min(width * 0.15, height * 0.19)),
   );
   if (
-    p.x + radius * 3 < 0 ||
-    p.x - radius * 3 > width ||
-    p.y + radius * 3 < 0 ||
-    p.y - radius * 3 > height
+    p.x + radius * 3.4 < 0 ||
+    p.x - radius * 3.4 > width ||
+    p.y + radius * 3.4 < 0 ||
+    p.y - radius * 3.4 > height
   )
     return null;
   const detailed = view.selected === view.blackHole.id && view.camera.distance < 100;
-  const phase = view.reducedMotion ? 0 : wrap(days * 0.08);
+  const phase = view.reducedMotion ? 0 : wrap(days * 0.009);
+  const layer = view.starLayer;
+  if (layer?.direct && layer.available && layer.drawAccretion && !layer.gl.isContextLost()) {
+    layer.drawAccretion(p, radius, width, height, view.camera, phase);
+    // The background starfield is a transparent Canvas above the GPU layer.
+    // Clear it inside the silhouette before placing the optional guide.
+    g.save();
+    g.globalCompositeOperation = 'destination-out';
+    g.fillStyle = '#000';
+    g.beginPath();
+    g.arc(p.x, p.y, radius, 0, TAU);
+    g.fill();
+    g.restore();
+  } else {
+    drawCanvasDisk(view, g, p, radius, phase);
+  }
+  // Schwarzschild shadow radius = sqrt(27)/2 times the event horizon radius.
+  const horizonRadius = (radius * 2) / Math.sqrt(27);
+  const guide = detailed && view.horizonGuide;
+  if (guide) {
+    g.save();
+    g.strokeStyle = '#080d1d99';
+    g.lineWidth = 3;
+    g.setLineDash([3, 4]);
+    g.beginPath();
+    g.arc(p.x, p.y, horizonRadius, 0, TAU);
+    g.stroke();
+    g.strokeStyle = '#a8daf2b0';
+    g.lineWidth = 1;
+    g.stroke();
+    g.setLineDash([]);
+    const title = 'Horizonte de eventos · guia';
+    const caption = 'Silhueta aparente maior que o horizonte';
+    const y = p.y + radius * 1.67;
+    g.textAlign = 'center';
+    g.lineJoin = 'round';
+    g.lineWidth = 3.5;
+    g.strokeStyle = '#050a16e6';
+    g.font = '12px system-ui';
+    g.fillStyle = '#c3e8fa';
+    g.strokeText(title, p.x, y);
+    g.fillText(title, p.x, y);
+    g.font = '10px system-ui';
+    g.fillStyle = '#e1dacf';
+    g.strokeText(caption, p.x, y + 19);
+    g.fillText(caption, p.x, y + 19);
+    g.restore();
+  }
+  const selected = view.selected === view.blackHole.id;
+  if ((labels || selected) && !detailed && p.x >= 0 && p.x <= width && p.y >= 0 && p.y <= height) {
+    // The inspector already carries the description. On small screens
+    // place the name clear of the bright midplane and the Sun's callout.
+    const compact = width < 760 || p.x + radius + 240 > width;
+    const x = compact ? clamp(p.x - 42, 8, width - 100) : p.x + radius * 1.2 + 8;
+    const y = compact ? p.y + radius * 1.3 + 24 : p.y - radius * 0.9;
+    g.save();
+    g.lineWidth = 3;
+    g.lineJoin = 'round';
+    g.strokeStyle = '#060a16df';
+    g.font = '12px system-ui';
+    g.fillStyle = '#ffd397';
+    g.strokeText(view.blackHole.name, x, y);
+    g.fillText(view.blackHole.name, x, y);
+    if (!compact && !selected) {
+      const hint = 'Centro galáctico · clique para inspecionar';
+      g.font = '10px system-ui';
+      g.fillStyle = '#c5ad93';
+      g.strokeText(hint, x, y + 17);
+      g.fillText(hint, x, y + 17);
+    }
+    g.restore();
+  }
+  return {
+    id: view.blackHole.id,
+    x: p.x,
+    y: p.y,
+    r: Math.max(12, radius * 1.3),
+    depth: p.depth,
+    shadow_radius: radius,
+    event_horizon_radius: horizonRadius,
+    guide,
+    phase,
+    scale_exaggerated: true,
+  };
+}
+
+function drawCanvasDisk(view, g, p, radius, phase) {
   const flattening = clamp(Math.abs(Math.sin(view.camera.pitch)) * 0.72, 0.12, 0.72);
   const glow = g.createRadialGradient(p.x, p.y, 0, p.x, p.y, radius * 3.4);
   glow.addColorStop(0, '#ffe6bc30');
@@ -128,58 +214,4 @@ export function drawBlackHole(view, g, width, height, days, labels = true) {
   g.fillStyle = ring;
   g.fillRect(p.x - radius * 1.5, p.y - radius * 1.5, radius * 3, radius * 3);
   streams(true);
-  // Schwarzschild shadow radius = sqrt(27)/2 times the event horizon radius.
-  const horizonRadius = (radius * 2) / Math.sqrt(27);
-  const guide = detailed && view.horizonGuide;
-  if (guide) {
-    g.strokeStyle = '#a8daf2b0';
-    g.lineWidth = 1;
-    g.setLineDash([3, 4]);
-    g.beginPath();
-    g.arc(p.x, p.y, horizonRadius, 0, TAU);
-    g.stroke();
-    g.setLineDash([]);
-    g.font = '12px system-ui';
-    g.fillStyle = '#c3e8fa';
-    g.fillText('Horizonte de eventos · guia', p.x - 78, p.y + radius * 1.67);
-    g.font = '10px system-ui';
-    g.fillStyle = '#b9b4ab';
-    g.fillText('Silhueta aparente maior que o horizonte', p.x - 100, p.y + radius * 1.67 + 19);
-  }
-  const selected = view.selected === view.blackHole.id;
-  if ((labels || selected) && !detailed && p.x >= 0 && p.x <= width && p.y >= 0 && p.y <= height) {
-    // The inspector already carries the description. On small screens
-    // place the name clear of the bright midplane and the Sun's callout.
-    const compact = width < 760 || p.x + radius + 240 > width;
-    const x = compact ? clamp(p.x - 42, 8, width - 100) : p.x + radius * 1.2 + 8;
-    const y = compact ? p.y + radius * 1.3 + 24 : p.y - radius * 0.9;
-    g.save();
-    g.lineWidth = 3;
-    g.lineJoin = 'round';
-    g.strokeStyle = '#060a16df';
-    g.font = '12px system-ui';
-    g.fillStyle = '#ffd397';
-    g.strokeText(view.blackHole.name, x, y);
-    g.fillText(view.blackHole.name, x, y);
-    if (!compact && !selected) {
-      const hint = 'Centro galáctico · clique para inspecionar';
-      g.font = '10px system-ui';
-      g.fillStyle = '#c5ad93';
-      g.strokeText(hint, x, y + 17);
-      g.fillText(hint, x, y + 17);
-    }
-    g.restore();
-  }
-  return {
-    id: view.blackHole.id,
-    x: p.x,
-    y: p.y,
-    r: Math.max(12, radius * 1.3),
-    depth: p.depth,
-    shadow_radius: radius,
-    event_horizon_radius: horizonRadius,
-    guide,
-    phase,
-    scale_exaggerated: true,
-  };
 }

@@ -19,5 +19,7 @@ module.exports = function offlineHtml({ portable = false } = {}) {
   if (portable && /<script[^>]+src=|<link[^>]+href=/i.test(html)) {
     throw new Error('A versão portátil ainda contém recursos externos.');
   }
-  return html;
+  if (!portable) return html;
+  const { portableTextures } = require('./planet-textures.cjs');
+  return html.replace('</body>', () => portableTextures() + '\n  </body>');
 };

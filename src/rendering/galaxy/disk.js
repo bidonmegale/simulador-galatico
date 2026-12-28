@@ -39,7 +39,7 @@ varying vec3 vRay;
 uniform sampler2D uNoise;
 uniform vec3 uEye;
 uniform vec2 uSpiral;
-uniform float uOpacity;
+uniform float uOpacity, uPixelAngle;
 
 // For an ellipsoidal Gaussian the peak on a ray is its closest point
 // in scaled space. This also works exactly in the plane of the galaxy.
@@ -67,6 +67,28 @@ vec3 clouds(vec2 p) {
   vec3 wisps = noise(p);
   p = spin * (p + wisps.xz * .0019);
   return broad * .33 + eddy * .31 + wisps * .26 + noise(p) * .23 + noise(spin * p) * .17;
+}
+// Small associations are unresolved light, never extra catalog entries.
+// Their centers stay inside cells in the rotating density-wave frame.
+// Fade the wings before a cell boundary and average the pinpoints at distance.
+vec3 nurseries(vec2 position, vec3 turbulence, float pixel) {
+  vec2 cell = position / .72;
+  vec3 seed = texture2D(uNoise, (floor(cell) + .5) / 256., -8.).rgb;
+  vec2 offset = fract(cell) - (.32 + .36 * seed.xy);
+  float radius = length(offset);
+  vec2 drift = offset + turbulence.xy * .17;
+  float shape = length(drift) * (1.55 - .79 * seed.x + .42 * turbulence.z);
+  float width = .024 + .033 * seed.y;
+  float area = width * width + pixel * pixel;
+  float point = exp(-dot(offset, offset) / area) * width * width / area;
+  float envelope = 1. - smoothstep(.14, .32, radius);
+  float cloud = exp(-24. * shape * shape);
+  float shell = 1. - smoothstep(.014, .079, abs(shape - .17));
+  float line = smoothstep(.65, .88, seed.z);
+  vec3 gas = mix(vec3(.14, .57, 1.), vec3(1., .095, .21), line);
+  float clumps = max(.06, .73 + turbulence.z * 1.35 + turbulence.x * .8);
+  vec3 group = gas * (cloud * clumps + shell * .21) + vec3(.85, .96, 1.) * point * 2.9;
+  return group * envelope * smoothstep(.15, .63, seed.z);
 }
 void main() {
   vec3 envelope = peak(${diskAxes}) / ${diskAxes};
@@ -111,6 +133,7 @@ void main() {
   float wave = phase * uSpiral.x + drift.x * 1.65 + gas.x * 3.16 + knots.z * .64;
   float arms = mix(pow(.5 + .5 * cos(wave), 2.), .26, edge);
   float ridge = pow(.5 + .5 * cos(wave - .40 + gas.z * 3.5 + spurs.y * 3.4), 7.);
+  float braid = pow(.5 + .5 * cos(wave - 1.07 + 1.66 * spurs.y + 2.1 * gas.z), 11.);
   float lanes = pow(.5 + .5 * cos(wave + .86 + gas.y * 3.1 + spurs.z * 1.35), 6.);
   float structure =
       max(.08, 1. + 3.4 * gas.y + 1.6 * gas.z + knots.r * 1.5 + grain.g * 1.2 + drift.b * 1.35);
@@ -120,21 +143,25 @@ void main() {
   // The central bar and bulge are thicker than the young spiral arms.
   vec3 bar = peak(vec3(4.9, 1.42, 1.18)) / vec3(4.9, 1.42, 1.18);
   float core = length(peak(vec3(1., 1., .79)) / vec3(1., 1., .79));
-  vec3 light = vec3(1., .59, .29) * (.87 * density(bar) + .78 * exp(-core * .46));
-  light += vec3(1., .92, .78) * 1.69 * exp(-core * .97);
-  light += vec3(.64, .63, 1.) * halo * (.15 + .25 * edge);
+  vec3 light = vec3(1., .52, .205) * (1.14 * density(bar) + .84 * exp(-core * .46));
+  light += vec3(1., .91, .70) * 2.75 * exp(-core * 1.05);
+  light += vec3(.48, .48, 1.) * halo * (.17 + .23 * edge);
   light *= 1. + plane * (gas.x * .7 + stars * .68 + grain.y * .4 + knots.x * .23);
-  vec3 young = mix(vec3(.26, .47, 1.), vec3(.68, .91, 1.), smoothstep(-.05, .38, gas.y));
-  float emission = mix((.41 * arms + .33 * ridge) * (.95 + spurs.x * .97) + .065, .58, edge);
+  vec3 young = mix(vec3(.18, .44, 1.), vec3(.64, .96, 1.), smoothstep(-.05, .38, gas.y));
+  float emission = mix((.55 * arms + .48 * ridge) * (1. + spurs.x * 1.18) + .052, .66, edge);
   light += young * emission * structure * population;
-  light += vec3(.68, .85, 1.) * stars * (.17 + .76 * arms) * population;
+  light += vec3(.32, .27, .89) * (1. - edge) * braid * (.23 + structure * .21) * population;
+  light += vec3(.68, .85, 1.) * stars * (.18 + .91 * arms) * population;
   light +=
-      vec3(1., .10, .32) * smoothstep(.18, .41, gas.z + knots.g * .46) * arms * population * 1.7;
+      vec3(1., .085, .31) * smoothstep(.16, .41, gas.z + knots.g * .46) * arms * population * 1.85;
+  float pixel = .5 * length(disk - uEye) * uPixelAngle / .72;
+  float banks = (.12 * arms + .77 * ridge + .38 * braid) * (1. - edge);
+  light += nurseries(disk.xy, gas + .58 * knots, pixel) * banks * population * 2.24;
 
   // A thin, irregular lane of foreground dust crosses the bulge in profile.
   float dust = mix(lanes * population, exp(-lane * lane) * fade, edge);
   dust *= smoothstep(-.41, .21, gas.z + knots.y * .4 + grain.g * .2) + edge * .46;
-  light *= exp(-vec3(1.48, 2.13, 2.62) * dust);
+  light *= exp(-vec3(1.65, 2.31, 2.85) * dust);
   light += vec3(.09, .041, .036) * dust;
   light = (1. - exp(-light)) * uOpacity * (1. - smoothstep(.57, 1., extent));
   gl_FragColor = vec4(light, max(light.r, max(light.g, light.b)));

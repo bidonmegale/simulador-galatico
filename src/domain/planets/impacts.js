@@ -1,5 +1,6 @@
+import { auPerDayToMetersPerSecond, SECONDS_PER_DAY } from '../../core/physics/units.js';
 import { downrange } from '../collisions/contact.js';
-import { YEAR_DAYS, clamp, G, MSUN, AU } from './parameters.js';
+import { YEAR_DAYS, MIN_COOLING_DAYS, MAX_COOLING_DAYS, clamp, G, MSUN } from './parameters.js';
 import {
   vaporDays,
   rockTemperature,
@@ -33,7 +34,7 @@ function impactState(body, site, time) {
   const coolingDays = clamp(
     0.08 + 12 * (site.diameter_km / 100) ** 1.55 * (1 + 0.9 * metal - 0.45 * ice),
     0.08,
-    36525,
+    100 * YEAR_DAYS,
   );
   const heat = site.material
     ? power * Math.exp(-age / coolingDays)
@@ -49,7 +50,7 @@ function impactState(body, site, time) {
     const r = body.radius * 1000;
     const g = (G * body.mass * MSUN) / (r * r);
     const depth = Math.min(3800, environment.water_liters / (4000 * Math.PI * r * r));
-    distance = (age * 86400 * Math.sqrt(g * depth)) / r;
+    distance = (age * SECONDS_PER_DAY * Math.sqrt(g * depth)) / r;
     wave = power * Math.exp(-distance * 0.65) * clamp((Math.PI - distance) / 0.32, 0, 1);
   }
   return { age, ice, metal, power, coolingDays, heat, mist, stormDays, storm, wave, distance };
@@ -72,7 +73,11 @@ function heatImpact(body, m, q) {
       const loss = 30000 * (1 - blanket) + 280 * blanket;
       environment.impact_thermal = {
         capacity_j_k: capacity,
-        cooling_days: clamp((capacity * 2500) / (area * loss) / 86400, YEAR_DAYS, YEAR_DAYS * 1e7),
+        cooling_days: clamp(
+          (capacity * 2500) / (area * loss) / SECONDS_PER_DAY,
+          MIN_COOLING_DAYS,
+          MAX_COOLING_DAYS,
+        ),
         resurfaced: environment.impact_thermal?.resurfaced || 0,
       };
     }
@@ -103,7 +108,7 @@ function returnHeat(body, state, { packet, time }) {
   // a near-surface circular speed. Mass and momentum are handled by the orbit
   // engine already. No extra explosion, water delivery or biological hit.
   const speed2 = f
-    ? ((Math.hypot(...f.launch) * AU) / 86400) ** 2
+    ? auPerDayToMetersPerSecond(Math.hypot(...f.launch)) ** 2
     : (G * body.mass * MSUN) / (body.radius * 1000);
   const share = kg / Math.max(kg, budget.fallback_kg + budget.orbit_kg);
   const q = Math.min(0.03 * 0.5 * kg * speed2, 0.02 * site.energy_j * share);

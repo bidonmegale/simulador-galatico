@@ -1,9 +1,0 @@
-{
-  "role": "comparacao",
-  "prompt": "Planet Visual Critic. Compare as galerias na ordem baseline, rodada-1. Referência validada: baseline. Candidata: rodada-1. Para cada corpo (Mercúrio, Vênus, Terra, Marte, Júpiter, Saturno, Urano, Netuno, Proxima Centauri d, Pollux b · Thestias, J1407b, Novo planeta) descreva ganhos, regressões ou ausência de diferença. Escolha a candidata apenas se for a melhor global e respeitar iluminação integral. Responda com JSON {\"planetas\":{\"nome\":\"comparação\"},\"aceitar\":true ou false,\"motivo\":\"justificativa\"}. # Preferência explícita do usuário: planetas sem sombras\n\nEsta instrução vale também para futuros experimentos em que uma IA tenha autonomia para explorar e melhorar o jogo.\n\n- Manter planetas, luas e anéis inteiramente visíveis e iluminados em qualquer orientação.\n- Não adicionar ou restaurar lado noturno escurecido, terminador solar, sombreamento dos hemisférios ou sombras projetadas entre planetas, luas e anéis.\n- Não escurecer as superfícies para aumentar o realismo ou o contraste. Autonomia para melhorar gráficos não autoriza mudar essa preferência.\n- Aplicar a mesma regra nas vistas principal, de superfície, do laboratório, de comparação e na alternativa sem WebGL.\n- Preservar cores e contrastes próprios dos materiais, texturas, crateras e efeitos de impacto; não confundir essas características com um hemisfério artificialmente escurecido.\n- Somente uma solicitação explícita posterior do usuário pode alterar esta decisão.\n\nAo alterar a renderização, reconstruir `Abrir Orbita.html` e executar os testes pertinentes. Manter README e prévias coerentes com a iluminação sem sombras.\n",
-  "images": [
-    "/home/abdon/projetos/simulacao/previews/evolucao/ciclo-3/baseline/galeria.png",
-    "/home/abdon/projetos/simulacao/previews/evolucao/ciclo-3/rodada-1/galeria.png"
-  ],
-  "cwd": "/home/abdon/projetos/simulacao"
-}

@@ -1,7 +1,12 @@
 /** @import {Vector3} from '../types/simulation' */
 import { dot, mapVector } from '../core/math/vectors.js';
 import { driftConic } from '../core/physics/conics.js';
-import { G } from '../core/physics/units.js';
+import {
+  G,
+  DAYS_PER_JULIAN_YEAR,
+  METERS_PER_AU,
+  SOLAR_LUMINOSITY_W,
+} from '../core/physics/units.js';
 /**
  * @param {InstanceType<ReturnType<typeof import('./simulation.js').createSimulation>>} simulation
  * @param {number} days
@@ -93,8 +98,8 @@ export function jumpOrbits(simulation, days, landings) {
       if (parents.get(id) === 'sun' && orbit.solarDistance) {
         const { a, e } = orbit.solarDistance;
         overrides[id] =
-          ((primary.luminosity_solar ?? 1) * 3.828e26) /
-          (4 * Math.PI * (a * 149597870700) ** 2 * Math.sqrt(1 - e * e));
+          ((primary.luminosity_solar ?? 1) * SOLAR_LUMINOSITY_W) /
+          (4 * Math.PI * (a * METERS_PER_AU) ** 2 * Math.sqrt(1 - e * e));
       }
     for (let i = 0; i < 3; i++)
       for (const b of simulation.state.bodies)
@@ -110,7 +115,7 @@ export function jumpOrbits(simulation, days, landings) {
  * @param {() => number} nowMilliseconds
  */
 export function* advanceYearSteps(simulation, years, lab, nowMilliseconds) {
-  const days = years * 365.25;
+  const days = years * DAYS_PER_JULIAN_YEAR;
   const end = simulation.state.time + days;
   if (end > 1e10) throw new Error('O salto ultrapassa o limite de tempo do cenário.');
   const incoming = () =>

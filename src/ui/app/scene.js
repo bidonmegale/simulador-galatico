@@ -1,7 +1,9 @@
+import { stellarDistance } from './stellar-lab.js';
 import { pickBody, pickGalaxyObject } from './selection.js';
 import { getInterstellar, getPlanetRenderer } from '../../infrastructure/browser/services.js';
 import { zoomScene } from './zoom.js';
 export function createSceneController({
+  diagnostics,
   simulationSession,
   navigationState,
   galaxyState,
@@ -39,7 +41,7 @@ export function createSceneController({
   projectSceneBody,
   drawTrail,
   drawBodyLabels,
-  drawBody,
+  drawBodies,
   drawOrbitComparison,
   updateGraphicsStatus,
   selectGalaxyStar,
@@ -47,7 +49,8 @@ export function createSceneController({
   updateCivilization,
 }) {
   let startupDialog = $('galaxy-loading');
-  function render(now = performance.now()) {
+  const render = diagnostics ? diagnostics.wrapRender(drawScene) : drawScene;
+  function drawScene(now = performance.now()) {
     if (simulationSession.timePlayback) {
       simulationSession.snapshot = simulationSession.timePlayback.sample(performance.now());
       if (now - simulationSession.lastPlaybackUI >= 200) {
@@ -63,7 +66,14 @@ export function createSceneController({
       }
     }
     updateGraphicsStatus();
+    if (planetRenderer.impactVisuals.size) planetRenderer.beginImpactFrame(now);
     if (navigationState.viewMode === 'galaxy') {
+      // O diálogo já cobre a galáxia. Preserve o último quadro enquanto
+      // as texturas e o estado do novo sistema estão sendo preparados.
+      if (galaxyState.switchingSystem) {
+        requestAnimationFrame(render);
+        return;
+      }
       if (!galaxyState.civilizationMap) labUI.navigation(null, false, true);
       sceneState.hits = [];
       const displayDays =
@@ -100,6 +110,7 @@ export function createSceneController({
       });
       if (scene) {
         sceneState.hits = scene.hits;
+        if (diagnostics) diagnostics.stars = scene.visibleCount;
         const entry = $('galaxy-sun');
         const sun = scene.sun;
         entry.hidden =
@@ -125,6 +136,7 @@ export function createSceneController({
       requestAnimationFrame(render);
       return;
     }
+    if (diagnostics) diagnostics.stars = 0;
     // The physics/poll loop continues independently. Give the visible globe the GPU.
     if ($('surface-dialog').open) {
       renderSurface(now);
@@ -187,9 +199,16 @@ export function createSceneController({
           (navigationState.targetDistance - navigationState.distance) * damping;
       }
       const labFocus = followed || root;
-      const labRange = labFocus ? Math.max(0.000008, (labFocus.radius / AU) * 8) : 0;
+      const labRange =
+        labFocus?.id === 'sun'
+          ? stellarDistance(labFocus) * 1.45
+          : labFocus
+            ? Math.max(0.000008, (labFocus.radius / AU) * 8)
+            : 0;
       const labEligible =
-        labFocus && ['planet', 'moon'].includes(labFocus.kind) && !$('surface-dialog').open;
+        labFocus &&
+        (labFocus.id === 'sun' || ['planet', 'moon'].includes(labFocus.kind)) &&
+        !$('surface-dialog').open;
       labUI.navigation(
         labEligible ? labFocus.id : null,
         navigationState.distance < labRange,
@@ -199,6 +218,25 @@ export function createSceneController({
       camera.sx =
         sceneState.width * (sceneState.width <= 760 || surfaceState.focusInterface ? 0.5 : 0.58);
       camera.sy = sceneState.height * 0.47;
+      if (sceneState.stellarPreview) {
+        const { width, height } = sceneState;
+        if (width <= 760) {
+          camera.sy = height * (sceneState.stellarShot ? 0.31 : 0.435);
+          camera.focal = Math.min(camera.focal, height * 0.48);
+        } else {
+          // Reservar o espaço dos painéis sem alterar a distância orbital.
+          const leftEdge = width <= 1100 ? 258 : width <= 1300 ? 546 : 606;
+          const gap = width - 344 - leftEdge;
+          camera.sx = leftEdge + gap * 0.44;
+          camera.focal = Math.min(camera.focal, gap * 1.98);
+        }
+      }
+      if (sceneState.stellarShot && sceneState.stellarPreview) {
+        sceneState.stellarShot.render(ctx, sceneState.width, sceneState.height, now, null, camera);
+        labUI.render(now);
+        requestAnimationFrame(render);
+        return;
+      }
       if (sceneState.showOrbits) {
         if (root) {
           for (const b of viewBodies().filter((b) => b.parent === root.id)) {
@@ -243,11 +281,11 @@ export function createSceneController({
       const solarBody = simulationSession.snapshot.bodies.find((b) => b.id === 'sun');
       const sunScreen = solarBody ? project(solarBody.position) : null;
       const visible = viewBodies()
-        .map((b) => ({ b, s: projectSceneBody(b) }))
+        .map((b) => ({ b, s: projectSceneBody(b, now) }))
         .filter((x) => x.s)
         .sort((a, b) => b.s.depth - a.s.depth);
       const labels = [];
-      for (const { b, s } of visible) drawBody(b, s, sunScreen, now, labels);
+      drawBodies(visible, sunScreen, now, labels);
       if (sceneState.showLabels) drawBodyLabels(labels);
       renderSurface();
       labUI.render(now);

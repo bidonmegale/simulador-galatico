@@ -22,11 +22,21 @@ const validateNumber = (value, label, min, max) => {
     throw new Error(`${label}: valor fora do intervalo ${min} a ${max}.`);
   return n;
 };
+/** @param {unknown} v
+ * @param {string} label
+ * @param {number} max */
 const validateVector = (v, label, max) => {
   if (!Array.isArray(v) || v.length !== 3) throw new Error(`${label}: informe três coordenadas.`);
   return /** @type {import('../types/simulation').Vector3} */ (
     v.map((x) => validateNumber(x, label, -max, max))
   );
 };
+/** @param {unknown} x */
 const isHexColor = (x) => typeof x === 'string' && /^#[0-9a-f]{6}$/i.test(x);
 export { cloneJson, validateNumber, validateVector, isHexColor };
+
+// Playback rate in simulated days per real second, shared by controls and saves.
+/** @param {unknown} value */
+export function validateSimulationSpeed(value) {
+  return validateNumber(value, 'Velocidade', 0.1, 365);
+}

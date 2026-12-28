@@ -1,3 +1,4 @@
+import { EARTH_RADIUS_KM } from '../../core/physics/units.js';
 import { gameEnsure } from './population.js';
 import { analyse, relaxTemperature, record } from './climate.js';
 import { clamp, YEAR_DAYS, finite } from './parameters.js';
@@ -48,7 +49,7 @@ function gameMetrics(body, state) {
     landResources;
   const capacity = Math.min(
     1e15,
-    (body.radius / 6371) ** 2 *
+    (body.radius / EARTH_RADIUS_KM) ** 2 *
       (1.6e10 * habitability ** 2 * ecology + 5e8 * civilization.habitats) *
       (1 - 0.75 * civilization.infrastructure_damage),
   );

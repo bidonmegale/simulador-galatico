@@ -1,3 +1,4 @@
+import { DAYS_PER_JULIAN_YEAR } from '../../core/physics/units.js';
 import { getInterstellar, getLab, getStarCatalog } from '../../infrastructure/browser/services.js';
 export function createCivilizationController({
   simulationSession,
@@ -90,7 +91,8 @@ export function createCivilizationController({
         ' · ' +
         (m.status === 'outpost'
           ? 'Posto orbital estabelecido'
-          : number(Math.max(0, m.arrival - network.days) / 365.25, 1) + ' anos até a chegada'),
+          : number(Math.max(0, m.arrival - network.days) / DAYS_PER_JULIAN_YEAR, 1) +
+            ' anos até a chegada'),
     );
     const missionKey = routes.join('|');
     if (missionListSignature !== missionKey) {

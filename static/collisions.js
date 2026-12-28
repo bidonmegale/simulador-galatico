@@ -8,9 +8,19 @@
     waterMap: () => undefined,
   };
 
-  // Positions in AU, velocities in AU/day, masses in solar masses and radii in km.
+  // Orbital state uses AU, days and solar masses. Body radii stay in km.
+  // See docs/tecnica/unidades.md for reference values and compatibility rounding.
   const G = 0.0002959122082855911; // AU³ / (solar mass × day²)
   const KM_PER_AU = 149597870.7;
+  const SECONDS_PER_DAY = 86400;
+  const DAYS_PER_JULIAN_YEAR = 365.25;
+  const SOLAR_MASS_KG = 1.98847e30;
+  const GRAVITATIONAL_CONSTANT_SI = 6.6743e-11; // m³ / (kg × s²)
+
+  /** @param {number} auPerDay */
+  function auPerDayToKmPerSecond(auPerDay) {
+    return (auPerDay * KM_PER_AU) / SECONDS_PER_DAY;
+  }
 
   const tideSettings = { rigidity: 1, maxStretch: 0.34, startRadii: 3 };
   // Near/far differential acceleration in units of the world's own surface gravity.
@@ -65,12 +75,11 @@
       : null;
   }
 
-  const SOLAR = 1.98847e30;
   // Fluid Roche distance in AU, expressed directly in terms of primary mass.
   const silicateDensity = 3300;
   function rocheDistance(host) {
     return (
-      (2.44 * Math.cbrt((3 * host.mass * SOLAR) / (4 * Math.PI * silicateDensity))) / (1000 * KM_PER_AU)
+      (2.44 * Math.cbrt((3 * host.mass * SOLAR_MASS_KG) / (4 * Math.PI * silicateDensity))) / (1000 * KM_PER_AU)
     );
   }
   // Unit incoming velocity projected into the contact plane. Its magnitude is sin(incidence).
@@ -95,7 +104,7 @@
       return 0;
     const count = 24;
     if (state.bodies.length + count + 2 > 1000) return 0;
-    const escapeSpeedSquared = (2 * 6.6743e-11 * oldMass * SOLAR) / (oldRadius * 1000);
+    const escapeSpeedSquared = (2 * GRAVITATIONAL_CONSTANT_SI * oldMass * SOLAR_MASS_KG) / (oldRadius * 1000);
     // For a uniform launch-speed distribution the mean kinetic energy is
     // m v_max² / 6. Keep a share for heating, deformation and vaporization.
     // Otherwise fast impacts could launch several times the energy supplied.
@@ -105,7 +114,7 @@
     const mass = Math.min(
       host.mass * 0.35,
       kineticLimit,
-      projectile.mass * 0.8 + (energy / (escapeSpeedSquared * SOLAR)) * 0.6,
+      projectile.mass * 0.8 + (energy / (escapeSpeedSquared * SOLAR_MASS_KG)) * 0.6,
     );
     if (mass <= 0) return 0;
     const total = host.mass;
@@ -180,7 +189,7 @@
           catalog: true,
           mass: bandMass / samples,
           radius:
-            Math.cbrt(((bandMass / samples) * SOLAR) / ((4 / 3) * Math.PI * silicateDensity)) / 1000,
+            Math.cbrt(((bandMass / samples) * SOLAR_MASS_KG) / ((4 / 3) * Math.PI * silicateDensity)) / 1000,
           color: '#ffc38a',
           position: u.map((x, k) => host.position[k] + radius * x),
           velocity: launch.map((x, k) => host.velocity[k] + x),
@@ -219,7 +228,7 @@
             obliquity,
             born: time,
             settle: group ? Math.max(2, period * 12) : 2,
-            condense: Math.max(30 * 365.25, period * 80),
+            condense: Math.max(30 * DAYS_PER_JULIAN_YEAR, period * 80),
             launch: launch.map((x) => x / radius),
             launch_radius: radius,
           };
@@ -619,11 +628,11 @@
       const ca = starts.get(a.id).map((v, k) => v + f * (a.position[k] - v));
       const cb = starts.get(b.id).map((v, k) => v + f * (b.position[k] - v));
       const position = ca.map((v, k) => wa * v + wb * cb[k]);
-      const speed = (Math.hypot(...a.velocity.map((v, k) => v - b.velocity[k])) * KM_PER_AU) / 86400;
+      const speed = auPerDayToKmPerSecond(Math.hypot(...a.velocity.map((v, k) => v - b.velocity[k])));
       const names = [a.name, b.name];
-      const energy = total ? ((0.5 * a.mass * b.mass) / total) * 1.98847e30 * (speed * 1000) ** 2 : 0;
+      const energy = total ? ((0.5 * a.mass * b.mass) / total) * SOLAR_MASS_KG * (speed * 1000) ** 2 : 0;
       const impactorRadius = b.radius;
-      const density = (b.mass * 1.98847e30) / ((4 / 3) * Math.PI * (b.radius * 1000) ** 3);
+      const density = (b.mass * SOLAR_MASS_KG) / ((4 / 3) * Math.PI * (b.radius * 1000) ** 3);
       let normal = cb.map((v, k) => v - ca[k]);
       const norm = Math.hypot(...normal);
       normal = norm ? normal.map((v) => v / norm) : [1, 0, 0];
@@ -687,7 +696,7 @@
       }
       const water =
         typeof pre_contact.projectile.composition === 'object'
-          ? (b.mass * SOLAR * pre_contact.projectile.composition.water) / 100
+          ? (b.mass * SOLAR_MASS_KG * pre_contact.projectile.composition.water) / 100
           : b.environment?.water_liters || 0;
       events.push({
         pre_contact,
@@ -708,7 +717,7 @@
         energy_j: grazing ? energy * grazing.lossFraction : energy,
         impactor_radius_km: impactorRadius,
         impactor_density: density,
-        incoming_kms: incoming.map((v) => (v * KM_PER_AU) / 86400),
+        incoming_kms: incoming.map((v) => auPerDayToKmPerSecond(v)),
         normal,
         survivor: a.id,
         ...(grazing ? { second_survivor: b.id, removed: '' } : { removed: b.id }),

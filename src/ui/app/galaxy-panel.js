@@ -1,3 +1,4 @@
+import { DAYS_PER_JULIAN_YEAR } from '../../core/physics/units.js';
 import { indexCatalog, searchCatalog } from './galaxy-catalog.js';
 import { describeStar } from './galaxy-description.js';
 import { canChooseDestination } from './selection.js';
@@ -55,7 +56,8 @@ export function createGalaxyPanel({
         ? 'Posto orbital da sua civilização'
         : 'Nave-semente em viagem · ' +
           number(
-            Math.max(0, mission.arrival - simulationSession.snapshot.interstellar.days) / 365.25,
+            Math.max(0, mission.arrival - simulationSession.snapshot.interstellar.days) /
+              DAYS_PER_JULIAN_YEAR,
             1,
           ) +
           ' anos restantes'

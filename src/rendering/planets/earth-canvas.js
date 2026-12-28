@@ -10,6 +10,8 @@ function loadEarthPixels(renderer) {
     ['earth', 'earthPixels'],
     ['earthClouds', 'cloudPixels'],
   ]) {
+    const url = getPlanetAssets()?.[key];
+    if (!url || renderer[field]) continue;
     const image = new Image();
     image.onload = () => {
       try {
@@ -17,7 +19,7 @@ function loadEarthPixels(renderer) {
         const canvas = document.createElement('canvas');
         canvas.width = image.naturalWidth || image.width;
         canvas.height = image.naturalHeight || image.height;
-        const context = canvas.getContext('2d');
+        const context = canvas.getContext('2d', { willReadFrequently: true });
         context.drawImage(image, 0, 0);
         renderer[field] = {
           width: canvas.width,
@@ -27,7 +29,7 @@ function loadEarthPixels(renderer) {
         renderer.cpuEarthKey = null;
       } catch {}
     };
-    image.src = getPlanetAssets()?.[key] || '';
+    image.src = url;
   }
 }
 function drawEarthCanvas(renderer, target, body, x, y, radius, options) {

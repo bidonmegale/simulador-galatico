@@ -1,3 +1,4 @@
+import { degreesToRadians, radiansToDegrees } from '../../core/physics/units.js';
 import { profile } from './profiles.js';
 
 function viewMatrix(yaw, pitch, roll = 0) {
@@ -73,25 +74,25 @@ function tiltVector(vector, angle) {
 }
 function surfaceToWorld(body, normal, time) {
   const p = profile(body);
-  return tiltVector(spinVector(normal, (time / p.period) * 2 * Math.PI), (p.tilt * Math.PI) / 180);
+  return tiltVector(spinVector(normal, (time / p.period) * 2 * Math.PI), degreesToRadians(p.tilt));
 }
 function worldToSurface(body, normal, time) {
   const p = profile(body);
   return spinVector(
-    tiltVector(normal, (-p.tilt * Math.PI) / 180),
+    tiltVector(normal, degreesToRadians(-p.tilt)),
     (-time / p.period) * 2 * Math.PI,
   );
 }
 function surfaceCoordinates(body, world, time) {
   const n = worldToSurface(body, world, time);
   return {
-    latitude: (Math.asin(Math.max(-1, Math.min(1, n[2]))) * 180) / Math.PI,
-    longitude: (Math.atan2(n[1], n[0]) * 180) / Math.PI,
+    latitude: radiansToDegrees(Math.asin(Math.max(-1, Math.min(1, n[2])))),
+    longitude: radiansToDegrees(Math.atan2(n[1], n[0])),
   };
 }
 function surfaceProjection(body, latitude, longitude, options) {
-  const latitudeRadians = (latitude * Math.PI) / 180;
-  const longitudeRadians = (longitude * Math.PI) / 180;
+  const latitudeRadians = degreesToRadians(latitude);
+  const longitudeRadians = degreesToRadians(longitude);
   const worldNormal = surfaceToWorld(
     body,
     [

@@ -1,3 +1,9 @@
+import {
+  auPerDayToKmPerSecond,
+  degreesToRadians,
+  radiansToDegrees,
+  EARTH_RADIUS_KM,
+} from '../../core/physics/units.js';
 import { getComets } from '../../infrastructure/browser/services.js';
 export function createCreationController({
   simulationSession,
@@ -22,7 +28,7 @@ export function createCreationController({
     planet: {
       name: 'Novo planeta',
       mass: 1,
-      radius: 6371,
+      radius: EARTH_RADIUS_KM,
       color: '#b9a2ff',
       a: 2.5,
       e: 0.05,
@@ -104,7 +110,7 @@ export function createCreationController({
   });
   // Friendly controls and exact elements share the existing creation payload.
   function orbitPreviewPoint(e, phase) {
-    const mean = (phase * Math.PI) / 180;
+    const mean = degreesToRadians(phase);
     // Bisection remains stable for nearly parabolic ellipses.
     let lo = 0;
     let hi = 2 * Math.PI;
@@ -201,7 +207,7 @@ export function createCreationController({
     const unit = moon ? 'km' : 'distâncias Terra–Sol';
     $('orbit-distance-summary').textContent =
       `Mais perto: ${number(a * (1 - e), moon ? 0 : 3)} · Mais longe: ${number(a * (1 + e), moon ? 0 : 3)} ${unit}`;
-    const angle = (tilt * Math.PI) / 180;
+    const angle = degreesToRadians(tilt);
     const dx = 80 * Math.cos(angle);
     const dy = 26 * Math.sin(angle);
     $('orbit-tilt-line').setAttribute('d', `M${150 - dx} ${36 + dy}L${150 + dx} ${36 - dy}`);
@@ -244,7 +250,7 @@ export function createCreationController({
       const distance = (x - local.x) ** 2 + (y - local.y) ** 2;
       if (distance < best) {
         best = distance;
-        phase = ((E - e * Math.sin(E)) * 180) / Math.PI;
+        phase = radiansToDegrees(E - e * Math.sin(E));
       }
     }
     form.elements.phase.value = phase;
@@ -353,7 +359,7 @@ export function createCreationController({
     }
     $('orbit-unit').textContent = moon ? 'km do planeta' : 'UA';
     form.elements.a.min = moon ? '1' : '.05';
-    form.elements.a.max = moon ? '149597870700' : '1000';
+    form.elements.a.max = moon ? String(1000 * AU) : '1000';
     $('orbital-option').disabled = !moon && !hasSun;
     $('orbital-option').textContent = moon
       ? 'Órbita ao redor do planeta'
@@ -383,7 +389,7 @@ export function createCreationController({
       );
       form.elements.vx.value = 0;
       form.elements.vy.value = planet
-        ? (Math.sqrt((G * planet.mass) / (Number(form.elements.a.value) / AU)) * AU) / 86400
+        ? auPerDayToKmPerSecond(Math.sqrt((G * planet.mass) / (Number(form.elements.a.value) / AU)))
         : 1;
       form.elements.vz.value = 0;
     } else {
@@ -404,8 +410,9 @@ export function createCreationController({
     if (planet) {
       const form = $('add-form');
       form.elements.x.value = form.elements.a.value;
-      form.elements.vy.value =
-        (Math.sqrt((G * planet.mass) / (Number(form.elements.a.value) / AU)) * AU) / 86400;
+      form.elements.vy.value = auPerDayToKmPerSecond(
+        Math.sqrt((G * planet.mass) / (Number(form.elements.a.value) / AU)),
+      );
     }
     updateFriendlyOrbit();
   };
@@ -429,7 +436,7 @@ export function createCreationController({
       form.elements[key].value = comet[key];
     const n = Math.sqrt(G / comet.a ** 3);
     form.elements.phase.value =
-      (((comet.phase + (n * simulationSession.snapshot.time * 180) / Math.PI) % 360) + 360) % 360;
+      (((comet.phase + radiansToDegrees(n * simulationSession.snapshot.time)) % 360) + 360) % 360;
     form.elements.mode.value = 'orbital';
     $('creation-mode').onchange({ target: { value: 'orbital' } });
   };

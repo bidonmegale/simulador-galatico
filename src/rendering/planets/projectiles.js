@@ -1,3 +1,4 @@
+import { KM_PER_AU } from '../../core/physics/units.js';
 import { viewMatrix, surfaceToWorld, worldToSurface } from './coordinates.js';
 import { dot3, impactBasis, unit3 } from './vectors.js';
 import { debrisFlight, giantShard } from './debris.js';
@@ -22,6 +23,7 @@ function projectileImage(renderer, body, options) {
   return renderer.projectileSprite;
 }
 function drawGenesis(renderer, context, body, bodies, x, y, radius, options) {
+  options = { ...options, encounter: true };
   const cameraMatrix = viewMatrix(options.yaw || 0, options.pitch || 0, options.roll || 0);
   const project = (p) => [0, 1, 2].map((k) => dot3(p, cameraMatrix.slice(k * 3, k * 3 + 3)));
   const disk = options.disk || body.impact_disk || [];
@@ -98,7 +100,7 @@ function drawGenesis(renderer, context, body, bodies, x, y, radius, options) {
     // displayed nucleus. Its physical longitude belongs to a different clock.
     if (options.lunarSequence?.disk.some((p) => p.batch === source.impact_origin?.batch)) continue;
     const q = project(
-      source.position.map((v, k) => ((v - body.position[k]) * 149597870.7) / body.radius),
+      source.position.map((v, k) => ((v - body.position[k]) * KM_PER_AU) / body.radius),
     );
     companions.push({ body: source, q, size: (radius * source.radius) / body.radius });
   }
@@ -250,7 +252,7 @@ function drawIncoming(renderer, context, body, bodies, x, y, radius, options) {
     (b) => b.parent === body.id && (b.kind === 'asteroid' || b.kind === 'comet'),
   )) {
     const q = project(
-      meteor.position.map((v, k) => ((v - body.position[k]) * 149597870.7) / body.radius),
+      meteor.position.map((v, k) => ((v - body.position[k]) * KM_PER_AU) / body.radius),
     );
     if (Math.hypot(...q) > 80 || !isVisiblePoint(q)) continue;
     const velocity = project(unit3(meteor.velocity.map((v, k) => v - body.velocity[k])));

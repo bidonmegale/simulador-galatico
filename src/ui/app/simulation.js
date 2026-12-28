@@ -28,23 +28,52 @@ export function createSimulationController({
    * @param {...import('../../types/commands').ScreenCommand} args
    * @returns {Promise<import('../../types/simulation').SimulationState>} */
   function api(path, data = {}, options = {}) {
+    const replacing = path === 'reset' || path === 'load' || path === 'stellar-undo';
+    if (replacing) {
+      // Invalidate even a jump still waiting for its turn in the command queue.
+      simulationSession.scenarioGeneration++;
+      simulationSession.cancelTimeAdvance?.();
+      clearTimeout(simulationSession.speedTimer);
+    }
+    const generation = simulationSession.scenarioGeneration;
     const result = simulationSession.queue.then(async () => {
-      if (path === 'lab-action' || path === 'time-jump') stopOrbitComparison();
-      if (path === 'reset' || path === 'load') {
+      const jump = path === 'time-jump' || (path === 'lab-action' && data.action === 'game_evolve');
+      const checkScenario = () => {
+        if (generation !== simulationSession.scenarioGeneration)
+          throw new Error('Avanço cancelado pela troca de cenário.');
+      };
+      if (jump) checkScenario();
+      if (
+        path === 'lab-action' ||
+        path === 'time-jump' ||
+        path === 'stellar' ||
+        path === 'stellar-launch'
+      )
+        stopOrbitComparison();
+      let payload;
+      if (jump) {
+        const advanced = await advanceTimeInWorker(data, path);
+        checkScenario();
+        payload = localSimulation.request('resume', advanced);
+      } else payload = localSimulation.request(path, data);
+      if (path === 'collision-launch')
+        planetRenderer.prepareCollision(
+          payload.bodies.find((body) => body.id === data.target),
+          payload.bodies.find((body) => body.id === data.source),
+        );
+      if (path === 'tides') planetRenderer.tideSettings = { ...localSimulation.tideSettings };
+      if (replacing) {
         genesis.close();
         simulationSession.effectivePlaybackSpeed = null;
         stopOrbitComparison();
         if (!options.keepLabUndo) labUI.resetUndo();
+        sceneState.trails.clear();
+        sceneState.lastTrail = -Infinity;
+        sceneState.orbitCache = [];
+        sceneState.orbitStamp = -Infinity;
+        sceneState.hits = [];
+        navigationState.cameraTransition = null;
       }
-      const jump = path === 'time-jump' || (path === 'lab-action' && data.action === 'game_evolve');
-      let payload = jump ? await advanceTimeInWorker(data, path) : null;
-      if (payload) {
-        const paused = payload.paused;
-        localSimulation.load(payload);
-        localSimulation.state.paused = paused;
-        localSimulation.state.engine = payload.engine;
-        localSimulation.last = performance.now();
-      } else payload = localSimulation.request(path, data);
       if (path === 'load' && options.playback)
         payload = localSimulation.request('control', options.playback);
       // A new step or speed command supersedes any close-up of the previous
@@ -57,8 +86,9 @@ export function createSimulationController({
         planetRenderer.stopLunarPlayback();
       acceptState(
         payload,
-        jump || options.skipPresentation || path === 'reset' || path === 'load',
+        jump || options.skipPresentation || replacing,
         options.replayDisk,
+        replacing,
       );
       return payload;
     });
@@ -72,6 +102,12 @@ export function createSimulationController({
     $('connection').classList.toggle('offline', !value);
   }
   async function poll() {
+    // A troca solicita o estado assim que a cena estiver pronta. Enquanto
+    // isso, evite clonar o catálogo e reconstruir os painéis sob o diálogo.
+    if (galaxyState.switchingSystem) {
+      setTimeout(poll, 55);
+      return;
+    }
     try {
       await api('state');
       if (galaxyState.initialGalaxyView) {
@@ -84,7 +120,7 @@ export function createSimulationController({
     }
     setTimeout(poll, simulationSession.online ? 55 : 1800);
   }
-  function acceptState(next, suppressImpacts = false, replayDisk = false) {
+  function acceptState(next, suppressImpacts = false, replayDisk = false, replacing = false) {
     const newImpacts = (next.events || []).filter((e) => !comparisonState.seenImpacts.has(e.id));
     if (suppressImpacts) {
       comparisonState.seenImpacts.clear();
@@ -113,6 +149,7 @@ export function createSimulationController({
     if (comparisonState.seenImpacts.size > 200)
       comparisonState.seenImpacts = new Set((next.events || []).map((e) => e.id));
     const changed =
+      replacing ||
       !simulationSession.snapshot ||
       next.revision !== simulationSession.snapshot.revision ||
       next.bodies.map((b) => b.id).join() !==

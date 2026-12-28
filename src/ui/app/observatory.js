@@ -1,3 +1,6 @@
+import { compactKinds } from '../../domain/stars/model.js';
+import { createCompactBodyPainter } from './compact-body.js';
+import { drawStellarFrame } from './stellar-optics.js';
 import {
   createGlobeControls,
   getExoplanets,
@@ -5,6 +8,7 @@ import {
   getPlanetRenderer,
 } from '../../infrastructure/browser/services.js';
 export function createObservatoryController({
+  skyHost,
   surfaceState,
   simulationSession,
   navigationState,
@@ -20,6 +24,7 @@ export function createObservatoryController({
   rgba,
   bodyLight,
 }) {
+  const drawCompact = createCompactBodyPainter(rgba);
   function ringExtent(p) {
     return p.ringCount ? p.extent : p.type === 4 ? 2.34 : p.type === 7 ? 1.82 : 1;
   }
@@ -116,7 +121,10 @@ export function createObservatoryController({
     const canvasWidth = target.width;
     const canvasHeight = target.height;
     const live = surfaceState.impactRotation == null;
+    const host = skyHost();
     const key = JSON.stringify([
+      host?.id,
+      planetRenderer.reducedMotion,
       canvasWidth,
       canvasHeight,
       surfaceState.surfaceBody,
@@ -140,7 +148,14 @@ export function createObservatoryController({
     if (surfaceState.surfaceFrameKey === key) return;
     surfaceState.surfaceFrameKey = key;
     context.clearRect(0, 0, canvasWidth, canvasHeight);
-    getPlanetRenderer().drawBackdrop(context, canvasWidth, canvasHeight);
+    getPlanetRenderer().drawBackdrop(
+      context,
+      canvasWidth,
+      canvasHeight,
+      host,
+      planetRenderer.reducedMotion ? 0 : surfaceState.surfaceYaw,
+      planetRenderer.reducedMotion ? 0 : surfaceState.surfacePitch,
+    );
     if (!body) {
       $('surface-description').textContent = 'Este corpo não está mais no cenário.';
       return;
@@ -148,15 +163,6 @@ export function createObservatoryController({
     const { cx, cy, radius } = observatoryFrame(body, canvasWidth, canvasHeight, pixelRatio);
     if (body.kind === 'comet')
       drawCometEnvelope(context, body, cx, cy, radius * surfaceState.surfaceZoom);
-    if (body.kind === 'star') {
-      const scale = radius * surfaceState.surfaceZoom;
-      const halo = context.createRadialGradient(cx, cy, scale * 0.96, cx, cy, scale * 1.88);
-      halo.addColorStop(0, rgba(body.color, 0.29));
-      halo.addColorStop(0.36, rgba(body.color, 0.075));
-      halo.addColorStop(1, rgba(body.color, 0));
-      context.fillStyle = halo;
-      context.fillRect(0, 0, canvasWidth, canvasHeight);
-    }
     const focused = surfaceState.impactRotation != null;
     const viewportExtent = focused
       ? Math.min(
@@ -175,16 +181,32 @@ export function createObservatoryController({
       viewportExtent,
       comparison: focused,
     };
-    if (
-      !planetRenderer.draw(context, body, cx, cy, radius, {
+    const drawSurface = () =>
+      planetRenderer.draw(context, body, cx, cy, radius, {
         ...impactView,
         viewport: [canvasWidth, canvasHeight],
         approachBodies: simulationSession.snapshot.bodies,
         cinematic: true,
         interactive: surfaceControls.dragging || surfaceControls.moving,
         light: bodyLight(body),
-      })
-    ) {
+      });
+    const seconds = planetRenderer.reducedMotion ? 0 : now / 1000;
+    if (compactKinds.includes(body.kind))
+      drawCompact(context, body, cx, cy, radius * surfaceState.surfaceZoom * 0.44, seconds);
+    else if (body.kind === 'star')
+      drawStellarFrame(
+        context,
+        body,
+        rgba,
+        cx,
+        cy,
+        radius * surfaceState.surfaceZoom,
+        [canvasWidth, canvasHeight],
+        drawSurface,
+        simulationSession.snapshot.stellar_experiment?.activity,
+        seconds,
+      );
+    else if (!drawSurface()) {
       if (
         body.environment?.sunshade_percent > 0 ||
         body.environment?.mirror_gain_percent > 0 ||
@@ -319,7 +341,7 @@ export function createObservatoryController({
             ? 'Grandes células de convecção · plasma em movimento'
             : hot > 0.5
               ? 'Fotosfera azulada · filamentos radiais de plasma'
-              : 'Granulação · manchas estelares · arcos de plasma';
+              : 'Granulação · arcos de plasma · ejeções coronais';
     } else if (body.kind === 'comet')
       description = 'Núcleo irregular · gelo e poeira · forma ilustrativa';
     else if (body.kind === 'asteroid') description = 'Rocha e regolito · forma ilustrativa';
@@ -327,6 +349,10 @@ export function createObservatoryController({
       description = 'Correntes atmosféricas · tempestades ilustrativas · iluminação integral';
     else if (body.exoplanet_class === 'rock')
       description = 'Bacias e veios minerais ilustrativos · iluminação integral';
+    if (compactKinds.includes(body.kind)) {
+      $('surface-kind').textContent = $('object-kind').textContent;
+      description = 'Gravidade newtoniana · disco e campos ilustrativos';
+    }
     $('surface-description').textContent = description;
     if (!$('surface-dialog').open) $('surface-dialog').showModal();
   }

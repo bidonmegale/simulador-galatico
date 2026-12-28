@@ -16,7 +16,7 @@ const tiles = entries
   )
   .join('');
 fs.writeFileSync(
-  'previews/oceano-magma.svg',
+  'docs/images/oceano-magma.svg',
   `<svg xmlns="http://www.w3.org/2000/svg" width="1248" height="450"><rect width="100%" height="100%" fill="#080e19"/><g fill="#edf3ff" font-family="sans-serif"><text x="30" y="38" font-size="25">Do impacto ao oceano de magma</text><text x="30" y="66" font-size="14">Capturas reais do jogo · câmera e geometria fixas · superfície inteira iluminada, sem sombras</text>${tiles}<text x="30" y="422" font-size="13" fill="#aebdd0">Os segundos mostram a propagação visual. A crosta aparece com milhares de anos simulados; o planeta não encolhe ao esfriar.</text></g></svg>`,
 );
-console.log('Preview updated: previews/oceano-magma.svg');
+console.log('Preview updated: docs/images/oceano-magma.svg');

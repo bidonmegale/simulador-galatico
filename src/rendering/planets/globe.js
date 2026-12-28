@@ -1,25 +1,45 @@
+import { degreesToRadians } from '../../core/physics/units.js';
 import { getLab, getPlanetAssets } from '../../infrastructure/browser/services.js';
 import { visualNow, craterHeat, projectileMix } from './meteors.js';
 import { mergingFrame, approachTide, impactStrain } from './tides.js';
 import { diskPlayback } from './disk-playback.js';
-import { viewMatrix, surfaceToWorld, worldToSurface } from './coordinates.js';
+import { viewMatrix, worldToSurface } from './coordinates.js';
 import { dot3, unit3, impactBasis, cross3, randomImpact } from './vectors.js';
-import { contactView } from './contact.js';
+import { contactBounds, contactView } from './contact.js';
 import { profile, surfaceAliases } from './profiles.js';
 import { surfaceFlood, civilizationAppearance, surfaceClimate } from './climate.js';
 import { ease01, impactAge, IMPACT_LEAD } from './timing.js';
-import { giantSolidEjecta, ejectaPosition, ejectaGravity } from './ejecta.js';
+import { giantSolidEjecta, ejectaSlabs, ejectaGravity } from './ejecta.js';
 import { PLATE_TILE } from './impacts.js';
+import { requestDetail, useGlobeProgram } from './webgl.js';
 
-/** @param {import('../../types/simulation').RendererOptions} options */
-function renderGlobe(renderer, target, body, x, y, radius, options) {
+export function globeExtent(surfaceProfile) {
+  return (
+    surfaceProfile.extent ||
+    (surfaceProfile.type === 4 || surfaceProfile.type === 7
+      ? 2.55
+      : surfaceProfile.type === 9
+        ? 1.4
+        : 1.12)
+  );
+}
+
+export function globeResolution(side, options) {
+  const pixelRatio = Math.min(options.pixelRatio ?? window.devicePixelRatio ?? 1, 2);
+  return Math.max(32, 2 ** Math.ceil(Math.log2(side * pixelRatio)));
+}
+
+/** @param {import('../../types/rendering').RendererOptions} options */
+function renderGlobe(renderer, target, body, x, y, radius, options, tile = null) {
   if (radius <= 0 || (radius < 2 && renderer.available)) return false;
   const started = visualNow();
   const effects = renderer.sceneImpacts(body, options);
   const activeEffects = effects.length > 0;
   const now = options.now ?? started;
   const active = effects.at(-1);
-  const frame = renderer.reducedMotion ? null : mergingFrame(active, body, now);
+  const frame = renderer.reducedMotion
+    ? null
+    : mergingFrame(active, body, now, renderer.tideSettings);
   const clip = renderer.diskClips?.get(body.id);
   if (clip && !options.comparison && !options.lunarSequence) {
     const scene = diskPlayback(body, clip, options.time, now);
@@ -33,12 +53,13 @@ function renderGlobe(renderer, target, body, x, y, radius, options) {
   const spinTime = options.rotationTime ?? renderer.rotationTime(body, options.time || 0);
   const frameScale = frame ? frame.radius / body.radius : 1;
   let contact;
+  let project;
   if (frame) {
     const matrix = viewMatrix(options.yaw || 0, options.pitch || 0, options.roll || 0);
-    const project = (point) => {
-      const world = surfaceToWorld(body, point, spinTime);
-      return [0, 3, 6].map((i) => dot3(world, matrix.slice(i, i + 3)));
-    };
+    // Leve os três eixos à superfície uma vez para projetar também os
+    // fragmentos sem repetir a rotação completa para cada um.
+    const axes = [0, 3, 6].map((i) => worldToSurface(body, matrix.slice(i, i + 3), spinTime));
+    project = (point) => axes.map((axis) => dot3(axis, point));
     contact = contactView(frame, project(active.point), project(active.tangent));
     // Disk packets use the final host radius. Convert their projections
     // back to the instantaneous frame used by the two colliding bodies.
@@ -119,19 +140,24 @@ function renderGlobe(renderer, target, body, x, y, radius, options) {
   if (frame) radius *= frame.radius / body.radius;
   const gl = renderer.gl;
   const surfaceProfile = profile(body);
-  const tide = frame ? null : (options.tide ?? approachTide(body, options.approachBodies));
+  const age = active ? impactAge(active, now) : -IMPACT_LEAD;
+  const showVapor =
+    active?.giant && !active.grazing && !renderer.reducedMotion && options.giantVapor !== false;
+  const material = active ? renderer.impactMaterial(body, active.point, active.event) : 'rock';
+  const slabs =
+    showVapor && age > 0 && age < 10 && giantSolidEjecta(active, material)
+      ? ejectaSlabs(active, age, material, cloud?.plates)
+      : null;
+  const tide = frame
+    ? null
+    : (options.tide ?? approachTide(body, options.approachBodies, renderer.tideSettings));
   const blastExtent = effects.reduce(
     (extent, effect) => (effect.grazing ? extent : Math.max(extent, 1.65, 1 + effect.scale * 14)),
     1.12,
   );
   let extent = Math.max(
     options.viewportExtent || 0,
-    surfaceProfile.extent ||
-      (surfaceProfile.type === 4 || surfaceProfile.type === 7
-        ? 2.55
-        : surfaceProfile.type === 9
-          ? 1.4
-          : 1.12),
+    globeExtent(surfaceProfile),
     blastExtent,
     merging ? Math.hypot(merging[0], merging[1]) + Math.max(merging[2], merging[3]) : 0,
     tide ? 1.12 + tide.stretch + 0.1 * tide.stress : 0,
@@ -144,31 +170,36 @@ function renderGlobe(renderer, target, body, x, y, radius, options) {
   let crop = null;
   if (active?.giant && options.viewport) {
     const [w, h] = options.viewport;
-    const reach = radius * extent * Math.max(1, options.zoom || 1);
-    const left = Math.max(0, x - reach);
-    const right = Math.min(w, x + reach);
-    const top = Math.max(0, y - reach);
-    const bottom = Math.min(h, y + reach);
+    const unit = radius * Math.max(1, options.zoom || 1);
+    // No primeiro contato a pluma ainda é pequena. Concentre a resolução
+    // nos dois corpos, inclusive quando a GPU já reduziu o tamanho do quadro.
+    const bounds =
+      frame && !options.center
+        ? contactBounds(frame, contact, active, age, globeExtent(surfaceProfile), slabs, project)
+        : null;
+    const left = Math.max(0, x + unit * (bounds?.left ?? -extent));
+    const right = Math.min(w, x + unit * (bounds?.right ?? extent));
+    const top = Math.max(0, y - unit * (bounds?.top ?? extent));
+    const bottom = Math.min(h, y - unit * (bounds?.bottom ?? -extent));
     if (right <= left || bottom <= top) {
       renderer.drawDebris(target, body, x, y, hostRadius, options, true, cloud);
       return true;
     }
     drawX = (left + right) * 0.5;
     drawY = (top + bottom) * 0.5;
-    const unit = radius * (options.zoom || 1);
     viewOffset = [viewOffset[0] + (drawX - x) / unit, viewOffset[1] + (y - drawY) / unit];
     crop = [right - left, bottom - top];
     extent = Math.max(...crop) / (2 * radius);
   }
-  const closeGiant = radius >= 140 && activeEffects && effects.some((e) => e.giant);
   const side = radius * 2 * extent;
   const pixelRatio = Math.min(options.pixelRatio ?? window.devicePixelRatio ?? 1, 2);
   const requested = crop
     ? Math.ceil((side * pixelRatio) / 32) * 32
-    : 2 ** Math.ceil(Math.log2(side * pixelRatio));
+    : globeResolution(side, options);
   const resolution = Math.min(
+    activeEffects || tide || options.encounter ? renderer.encounterResolution : Infinity,
     renderer.playbackRotation ? [640, 384, 256][renderer.qualityLevel] : Infinity,
-    (options.cinematic || activeEffects ? [1536, 1024, closeGiant ? 1024 : 768] : [1024, 640, 384])[
+    (options.cinematic || activeEffects ? [1536, 1024, 768] : [1024, 640, 384])[
       renderer.qualityLevel
     ],
     Math.max(32, requested),
@@ -178,16 +209,40 @@ function renderGlobe(renderer, target, body, x, y, radius, options) {
   if (renderer.canvas.width < resolution) {
     renderer.canvas.width = renderer.canvas.height = resolution;
   }
-  gl.viewport(0, 0, resolution, resolution);
-  gl.useProgram(renderer.program);
-  gl.clearColor(0, 0, 0, 0);
-  gl.clear(gl.COLOR_BUFFER_BIT);
-  gl.uniform1f(renderer.uniforms.uWeatherTime, renderer.weatherTime(body, options));
-  const uniforms = renderer.uniforms;
+  gl.viewport(tile?.left || 0, tile?.bottom || 0, resolution, resolution);
+  // The fullscreen quad replaces every pixel in the viewport. Only a
+  // scissored impact leaves parts of the source rectangle untouched.
+  if (crop) {
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+  }
+  const lab = getLab();
+  const history = lab?.impactSites?.(body) || body.environment?.craters || [];
+  const needsImpacts =
+    activeEffects ||
+    history.length > 0 ||
+    body.environment?.craters?.length > 0 ||
+    body.environment?.impact_thermal?.resurfaced > 0;
+  const pixelSize = (2 * extent) / (resolution * Math.max(1, options.zoom || 1));
+  // The overview keeps all stellar scales, including a high-DPI Sun.
+  // Comets and planets switch at their own detail thresholds.
+  const overview =
+    !needsImpacts &&
+    !tide &&
+    !options.bake &&
+    !options.fragmentHeat &&
+    !options.fragmentStrain &&
+    (surfaceProfile.type === 9 || (surfaceProfile.type >= 17 ? radius < 16 : pixelSize >= 0.035));
+  const uniforms = useGlobeProgram(renderer, needsImpacts, overview);
+  gl.uniform1f(uniforms.uWeatherTime, renderer.weatherTime(body, options));
+  // O mapa de 128 × 64 cobre 2π de longitude. Antes de resolver um
+  // texel inteiro, a filtragem já usa as escalas menores desse mapa.
+  const detailed = pixelSize < (2 * Math.PI) / 128 || activeEffects;
+  if (detailed && body.name === 'Terra') requestDetail(renderer, renderer.cloudMap);
   const map =
     options.bake || body.name === 'Terra' || body.exoplanet_class === 'gas'
       ? null
-      : renderer.surfaceMap(body);
+      : renderer.surfaceMap(body, false, detailed);
   gl.uniform1f(uniforms.uSurfaceReady, map?.ready ? 1 : 0);
   gl.activeTexture(gl.TEXTURE1);
   gl.bindTexture(gl.TEXTURE_2D, map?.ready ? map.texture : renderer.texture);
@@ -196,7 +251,7 @@ function renderGlobe(renderer, target, body, x, y, radius, options) {
     gl.uniform3fv(uniforms.uStellar, new Float32Array(surfaceProfile.stellar));
   gl.uniform1f(uniforms.uVolumeQuality, [1, 0.5, 0][renderer.qualityLevel]);
   gl.uniform1f(uniforms.uRingCount, surfaceProfile.ringCount || 0);
-  gl.uniform1f(uniforms.uPixelSize, (2 * extent) / (resolution * Math.max(1, options.zoom || 1)));
+  gl.uniform1f(uniforms.uPixelSize, pixelSize);
   const pressure =
     body.environment?.dry_pressure_bar ??
     surfaceProfile.pressure ??
@@ -213,7 +268,7 @@ function renderGlobe(renderer, target, body, x, y, radius, options) {
   gl.uniform2fv(uniforms.uViewOffset, new Float32Array(viewOffset));
   gl.uniform1f(uniforms.uExtent, extent);
   gl.uniform1f(uniforms.uType, surfaceProfile.type);
-  gl.uniform1f(uniforms.uTilt, (surfaceProfile.tilt * Math.PI) / 180);
+  gl.uniform1f(uniforms.uTilt, degreesToRadians(surfaceProfile.tilt));
   gl.uniform1f(
     uniforms.uRotation,
     ((spinTime / surfaceProfile.period) * 2 * Math.PI) % (2 * Math.PI),
@@ -286,8 +341,6 @@ function renderGlobe(renderer, target, body, x, y, radius, options) {
   const heats = new Float32Array(8);
   const deposits = new Float32Array(32);
   const weathering = new Float32Array(32);
-  const lab = getLab();
-  const history = lab?.impactSites?.(body) || body.environment?.craters || [];
   let activeSite = -1;
   let rain = [0, 0, 0, 0];
   for (const [i, crater] of history
@@ -364,7 +417,6 @@ function renderGlobe(renderer, target, body, x, y, radius, options) {
   gl.uniform3fv(uniforms['uCraterDrift[0]'], drifts);
   gl.uniform4fv(uniforms['uCraterSites[0]'], sites);
   gl.uniform1fv(uniforms['uCraterHeat[0]'], heats);
-  const age = active ? impactAge(active, now) : -IMPACT_LEAD;
   gl.uniform4fv(uniforms.uImpactorShape, merging || [0, 0, 0, 0]);
   const priorWeight = renderer.reducedMotion ? 1 - ease01(age / 3) : 1;
   gl.uniform4fv(
@@ -388,7 +440,7 @@ function renderGlobe(renderer, target, body, x, y, radius, options) {
     gl.uniform1i(uniforms.uImpactorMap, 2);
     const turn = (renderer.rotationTime(source, active.event.time) / material.period) * 2 * Math.PI;
     gl.uniform3fv(uniforms.uImpactorMaterial, [
-      (material.tilt * Math.PI) / 180,
+      degreesToRadians(material.tilt),
       turn % (2 * Math.PI),
       ready ? 1 : 0,
     ]);
@@ -428,9 +480,6 @@ function renderGlobe(renderer, target, body, x, y, radius, options) {
     uniforms.uGiantImpact,
     active?.giant && !active.grazing ? (renderer.reducedMotion ? 2 : 1) : 0,
   );
-  const showVapor =
-    active?.giant && !active.grazing && !renderer.reducedMotion && options.giantVapor !== false;
-  const material = active ? renderer.impactMaterial(body, active.point, active.event) : 'rock';
   gl.uniform4fv(uniforms.uContactRim, frame?.rim || [0, 0, 0, 0]);
   gl.uniform2fv(
     uniforms.uContactPulse,
@@ -458,30 +507,14 @@ function renderGlobe(renderer, target, body, x, y, radius, options) {
     projectileMix(active?.sourceMaterial || active?.event.pre_contact?.projectile),
   );
   gl.uniform1f(uniforms.uBlastPower, active?.grazing ? 0 : power);
-  let slabCount = 0;
   let crustSlots = 0;
-  if (
-    active?.giant &&
-    !active.grazing &&
-    !renderer.reducedMotion &&
-    options.giantVapor !== false &&
-    age > 0 &&
-    age < 10 &&
-    giantSolidEjecta(active, material)
-  ) {
-    slabCount = 12;
-    const slabs = new Float32Array(slabCount * 4);
-    const mineral = material === 'gas' ? 0.55 : material === 'water' ? 0.85 : 1;
-    const scale = active.contactScale * (0.85 + 0.35 * active.strength) * mineral;
-    // The larger blocks stay close to the source while the fine spray races ahead.
-    const blast = { ...active, scale: scale * 0.24 };
+  if (slabs) {
     if (cloud?.plates.length) {
       const axes = new Float32Array(8);
       const crosses = new Float32Array(6);
       const atlas = cloud.plates[0].atlas;
       for (const piece of cloud.plates) {
-        const { slot, position, axis, cross } = piece;
-        slabs.set([...position, Math.hypot(...axis)], 4 * slot);
+        const { slot, axis, cross } = piece;
         axes.set([...axis, piece.handoff], 4 * slot);
         crosses.set(cross, 3 * slot);
         crustSlots = Math.max(crustSlots, slot + 1);
@@ -513,18 +546,10 @@ function renderGlobe(renderer, target, body, x, y, radius, options) {
       }
       gl.uniform1i(uniforms.uCrustMap, 3);
     }
-    for (let i = active.armPaths?.some((path) => path.plate) ? 2 : 0; i < slabCount; i++) {
-      const piece = ejectaPosition(blast, age * 0.72, i);
-      if (piece) {
-        const size =
-          scale * (0.065 + 0.065 * piece.seed) * ease01(age / 0.48) * (1 - ease01((age - 6) / 4));
-        slabs.set([...piece.position, size], 4 * i);
-      }
-    }
     gl.uniform4fv(uniforms['uEjectaSlabs[0]'], slabs);
   }
   gl.uniform1f(uniforms.uCrustCount, crustSlots);
-  gl.uniform1f(uniforms.uSlabCount, slabCount);
+  gl.uniform1f(uniforms.uSlabCount, slabs ? slabs.length / 4 : 0);
   gl.uniform1f(uniforms.uEjectaGravity, ejectaGravity(active));
   gl.uniform1f(uniforms.uBlastScale, active?.giant ? active.contactScale : active?.scale || 0.03);
   gl.uniform1f(
@@ -566,6 +591,10 @@ function renderGlobe(renderer, target, body, x, y, radius, options) {
   }
   gl.drawArrays(gl.TRIANGLES, 0, 6);
   if (crop) gl.disable(gl.SCISSOR_TEST);
+  if (tile) {
+    tile.span = side;
+    return true;
+  }
   // WebGL's viewport starts at the bottom left; Canvas source rectangles at the top.
   target.drawImage(
     renderer.canvas,
@@ -611,7 +640,7 @@ function renderGlobe(renderer, target, body, x, y, radius, options) {
   renderer.drawOrbitalSunshade(target, body, x, y, radius, options);
   renderer.drawInfrastructure(target, body, x, y, radius, options);
   if (radius >= 64 || activeEffects || body.impact_disk?.length)
-    renderer.recordDrawCost(visualNow() - started);
+    renderer.recordDrawCost(visualNow() - started, resolution);
   return true;
 }
 

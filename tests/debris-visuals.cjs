@@ -521,7 +521,7 @@ console.log(
 // Without WebGL the mineral and molten layers rotate together on the same clock.
 {
   const r = new R(),
-    moon = JSON.parse(fs.readFileSync('previews/lua-depois.json', 'utf8')).bodies.find(
+    moon = JSON.parse(fs.readFileSync('tests/fixtures/lua-depois.json', 'utf8')).bodies.find(
       (b) => b.impact_origin?.birth_a,
     );
   const rotations = [],

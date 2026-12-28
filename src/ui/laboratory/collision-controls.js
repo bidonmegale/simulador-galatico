@@ -1,5 +1,6 @@
-import { getPlanetRenderer } from '../../infrastructure/browser/services.js';
+import { KM_PER_AU } from '../../core/physics/units.js';
 export function createCollisionControlsController({
+  renderer,
   labSession,
   getState,
   api,
@@ -8,16 +9,20 @@ export function createCollisionControlsController({
   body,
   update,
 }) {
-  const tides = getPlanetRenderer().tideSettings;
   for (const [id, key, scale] of /** @type {Array<[string,string,number]>} */ ([
     ['tide-rigidity', 'rigidity', 1],
     ['tide-stretch', 'maxStretch', 100],
     ['tide-start', 'startRadii', 1],
   ])) {
     const input = $(id);
-    input.onchange = () => {
-      if (input.value !== '' && input.validity.valid) tides[key] = input.valueAsNumber / scale;
-      input.value = String(tides[key] * scale);
+    input.onchange = async () => {
+      try {
+        if (input.value !== '' && input.validity.valid)
+          await api('tides', { [key]: input.valueAsNumber / scale });
+      } catch (error) {
+        $('lab-error').textContent = error.message;
+      }
+      input.value = String(renderer.tideSettings[key] * scale);
     };
   }
   let collisionKey = '';
@@ -80,7 +85,7 @@ export function createCollisionControlsController({
       phase =
         (hot ? '5 · Lua incandescente' : '6 · Resfriamento e afastamento') +
         ' · ' +
-        Math.round(moon.kepler.a * 149597870.7).toLocaleString('pt-BR') +
+        Math.round(moon.kepler.a * KM_PER_AU).toLocaleString('pt-BR') +
         ' km do centro';
     }
     $('lunar-phase').textContent = phase;

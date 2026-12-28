@@ -196,7 +196,7 @@ if (process.argv.includes('--preview')) {
     svg += `<circle cx="${x}" cy="${y}" r="65" fill="${kind === 'star' ? '#ffda83' : '#468dbb'}"/><text x="${x}" y="445" text-anchor="middle" font-size="17">${label}</text>`;
     svg += render({ [id]: 1 }, { now: 2000, yaw: 0.2, pitch: 0.3 }, kind, false, x, y, 65);
   }
-  fs.writeFileSync('previews/projetos-espaciais.svg', svg + '</g></svg>');
+  fs.writeFileSync('docs/images/projetos-espaciais.svg', svg + '</g></svg>');
 }
 
 const postStages = [
@@ -240,7 +240,7 @@ if (process.argv.includes('--outpost-preview')) {
       '</text>' +
       render(p, { now: 2000, yaw: 0.2, pitch: 0.3 }, 'star', false, x, 250, 55);
   });
-  fs.writeFileSync('previews/postos-interestelares.svg', svg + '</g></svg>');
+  fs.writeFileSync('docs/images/postos-interestelares.svg', svg + '</g></svg>');
 }
 
 const yard = render({ outpost: 1, industry: 1, dyson: 1, shipyard: 1 }, { now: 0 }, 'star');
@@ -258,5 +258,5 @@ if (process.argv.includes('--strategy-preview')) {
       68,
     ) +
     '<text x="580" y="210" font-size="18">Dyson + indústria orbital</text><text x="580" y="250" font-size="14">Estaleiro e naves de expansão</text><text x="580" y="280" font-size="14">1 bilhão de estrelas por setor</text><text x="580" y="310" font-size="14">Integração gradual → energia</text><text x="30" y="470" font-size="14">3 postos Dyson → setores vizinhos → 10³⁶ W → Kardashev III</text></g></svg>';
-  fs.writeFileSync('previews/conquista-galactica.svg', svg);
+  fs.writeFileSync('docs/images/conquista-galactica.svg', svg);
 }

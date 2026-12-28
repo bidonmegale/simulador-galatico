@@ -2,28 +2,7 @@
 (function () {
   'use strict';
 
-  const TAU = Math.PI * 2;
-  const SOLAR_TURN_DAYS = 900;
-  const PC_LY = 3.26156;
-  // ICRS -> Galactic rotation from the Hipparcos definition (Perryman & ESA 1997).
-  const EQUATORIAL_TO_GALACTIC = [
-    [-0.0548755604162154, -0.873437090234885, -0.483835015548713],
-    [0.494109427875584, -0.444829629960011, 0.746982244497219],
-    [-0.867666149019005, -0.198076373431202, 0.455983776175067],
-  ];
-  const CENTRAL_BLACK_HOLE = Object.freeze({
-    id: 'sagittarius-a-star',
-    name: 'Sagittarius A*',
-    color: '#ffb653',
-    kind: 'black_hole',
-    catalog: false,
-    position: Object.freeze([0, 0, 0]),
-    mass_solar: 4e6,
-    schwarzschild_radius_km: (2 * 6.6743e-11 * 4e6 * 1.98847e30) / 299792458 ** 2 / 1000,
-    source_url:
-      'https://eventhorizontelescope.org/publications/first-sagittarius-event-horizon-telescope-results-i-shadow-supermassive-black-hole',
-    aliases: ['Sagitário A*', 'Sgr A*', 'buraco negro', 'centro galáctico', 'horizonte de eventos'],
-  });
+  /** @type {Record<string,string>} */
   const colors = {
     O: '#a6c8ff',
     B: '#bfd8ff',
@@ -33,26 +12,12 @@
     K: '#ffc18b',
     M: '#f49c82',
   };
-  const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
-  function randomSeed(seed) {
-    let n = seed >>> 0;
-    return () => {
-      n = (Math.imul(n, 1664525) + 1013904223) >>> 0;
-      return n / 4294967296;
-    };
-  }
-  const rotationRate = (r) =>
-    Math.sqrt(0.55 * 0.55 + 0.075 * 0.075) / Math.sqrt(r * r + 0.075 * 0.075);
-  const rotate = (p, a) => [
-    p[0] * Math.cos(a) - p[1] * Math.sin(a),
-    p[0] * Math.sin(a) + p[1] * Math.cos(a),
-    p[2],
-  ];
-  function toGalactic(p) {
-    return EQUATORIAL_TO_GALACTIC.map((row) => row.reduce((sum, n, k) => sum + n * p[k], 0));
-  }
   // Use the recorded class first. For an unclassified host, interpolate
   // only its display color from the relative temperature; keep its label.
+  /** @param {string} spectral
+   * @param {number} luminosity
+   * @param {number} radius
+   * @param {string} fallback */
   function stellarColor(spectral, luminosity, radius, fallback) {
     if (colors[spectral]) return colors[spectral];
     if (!(luminosity > 0 && radius > 0)) return fallback;
@@ -72,7 +37,7 @@
       const [end, b] = stops[i];
       const [start, a] = stops[i - 1];
       if (temperatureRatio > end) continue;
-      const f = clamp((temperatureRatio - start) / (end - start), 0, 1);
+      const f = Math.max(0, Math.min(1, (temperatureRatio - start) / (end - start)));
       return (
         '#' +
         [1, 3, 5]
@@ -87,6 +52,63 @@
       );
     }
     return colors.O;
+  }
+
+  // Orbital state uses AU, days and solar masses. Body radii stay in km.
+  // See docs/tecnica/unidades.md for reference values and compatibility rounding.
+  const G = 0.0002959122082855911; // AU³ / (solar mass × day²)
+  const EARTH_MASS_IN_SOLAR_MASSES = 3.0034896e-6;
+  const LIGHT_YEARS_PER_PARSEC = 3.26156;
+
+  const EARTH_RADIUS_KM = 6371;
+  const SOLAR_RADIUS_KM = 695700;
+  const SOLAR_MASS_KG = 1.98847e30;
+  const GRAVITATIONAL_CONSTANT_SI = 6.6743e-11; // m³ / (kg × s²)
+
+  /** @param {number} degrees */
+  function degreesToRadians(degrees) {
+    return (degrees * Math.PI) / 180;
+  }
+
+  const TAU = Math.PI * 2;
+  const SOLAR_TURN_DAYS = 900;
+  // ICRS -> Galactic rotation from the Hipparcos definition (Perryman & ESA 1997).
+  const EQUATORIAL_TO_GALACTIC = [
+    [-0.0548755604162154, -0.873437090234885, -0.483835015548713],
+    [0.494109427875584, -0.444829629960011, 0.746982244497219],
+    [-0.867666149019005, -0.198076373431202, 0.455983776175067],
+  ];
+  const CENTRAL_BLACK_HOLE = Object.freeze({
+    id: 'sagittarius-a-star',
+    name: 'Sagittarius A*',
+    color: '#ffb653',
+    kind: 'black_hole',
+    catalog: false,
+    position: Object.freeze([0, 0, 0]),
+    mass_solar: 4e6,
+    schwarzschild_radius_km:
+      (2 * GRAVITATIONAL_CONSTANT_SI * 4e6 * SOLAR_MASS_KG) / 299792458 ** 2 / 1000,
+    source_url:
+      'https://eventhorizontelescope.org/publications/first-sagittarius-event-horizon-telescope-results-i-shadow-supermassive-black-hole',
+    aliases: ['Sagitário A*', 'Sgr A*', 'buraco negro', 'centro galáctico', 'horizonte de eventos'],
+  });
+  const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+  function randomSeed(seed) {
+    let n = seed >>> 0;
+    return () => {
+      n = (Math.imul(n, 1664525) + 1013904223) >>> 0;
+      return n / 4294967296;
+    };
+  }
+  const rotationRate = (r) =>
+    Math.sqrt(0.55 * 0.55 + 0.075 * 0.075) / Math.sqrt(r * r + 0.075 * 0.075);
+  const rotate = (p, a) => [
+    p[0] * Math.cos(a) - p[1] * Math.sin(a),
+    p[0] * Math.sin(a) + p[1] * Math.cos(a),
+    p[2],
+  ];
+  function toGalactic(p) {
+    return EQUATORIAL_TO_GALACTIC.map((row) => row.reduce((sum, n, k) => sum + n * p[k], 0));
   }
 
   function createCamera() {
@@ -246,7 +268,7 @@
   }
   function spiralPhase(radius) {
     return (
-      -Math.log(Math.max(100, radius) / 2200) / Math.tan((SPIRAL_MODEL.pitch_degrees * Math.PI) / 180)
+      -Math.log(Math.max(100, radius) / 2200) / Math.tan(degreesToRadians(SPIRAL_MODEL.pitch_degrees))
     );
   }
   function armStrength(radius) {
@@ -349,14 +371,100 @@
       Math.max(9, Math.min(width * 0.15, height * 0.19)),
     );
     if (
-      p.x + radius * 3 < 0 ||
-      p.x - radius * 3 > width ||
-      p.y + radius * 3 < 0 ||
-      p.y - radius * 3 > height
+      p.x + radius * 3.4 < 0 ||
+      p.x - radius * 3.4 > width ||
+      p.y + radius * 3.4 < 0 ||
+      p.y - radius * 3.4 > height
     )
       return null;
     const detailed = view.selected === view.blackHole.id && view.camera.distance < 100;
-    const phase = view.reducedMotion ? 0 : wrap(days * 0.08);
+    const phase = view.reducedMotion ? 0 : wrap(days * 0.009);
+    const layer = view.starLayer;
+    if (layer?.direct && layer.available && layer.drawAccretion && !layer.gl.isContextLost()) {
+      layer.drawAccretion(p, radius, width, height, view.camera, phase);
+      // The background starfield is a transparent Canvas above the GPU layer.
+      // Clear it inside the silhouette before placing the optional guide.
+      g.save();
+      g.globalCompositeOperation = 'destination-out';
+      g.fillStyle = '#000';
+      g.beginPath();
+      g.arc(p.x, p.y, radius, 0, TAU);
+      g.fill();
+      g.restore();
+    } else {
+      drawCanvasDisk(view, g, p, radius, phase);
+    }
+    // Schwarzschild shadow radius = sqrt(27)/2 times the event horizon radius.
+    const horizonRadius = (radius * 2) / Math.sqrt(27);
+    const guide = detailed && view.horizonGuide;
+    if (guide) {
+      g.save();
+      g.strokeStyle = '#080d1d99';
+      g.lineWidth = 3;
+      g.setLineDash([3, 4]);
+      g.beginPath();
+      g.arc(p.x, p.y, horizonRadius, 0, TAU);
+      g.stroke();
+      g.strokeStyle = '#a8daf2b0';
+      g.lineWidth = 1;
+      g.stroke();
+      g.setLineDash([]);
+      const title = 'Horizonte de eventos · guia';
+      const caption = 'Silhueta aparente maior que o horizonte';
+      const y = p.y + radius * 1.67;
+      g.textAlign = 'center';
+      g.lineJoin = 'round';
+      g.lineWidth = 3.5;
+      g.strokeStyle = '#050a16e6';
+      g.font = '12px system-ui';
+      g.fillStyle = '#c3e8fa';
+      g.strokeText(title, p.x, y);
+      g.fillText(title, p.x, y);
+      g.font = '10px system-ui';
+      g.fillStyle = '#e1dacf';
+      g.strokeText(caption, p.x, y + 19);
+      g.fillText(caption, p.x, y + 19);
+      g.restore();
+    }
+    const selected = view.selected === view.blackHole.id;
+    if ((labels || selected) && !detailed && p.x >= 0 && p.x <= width && p.y >= 0 && p.y <= height) {
+      // The inspector already carries the description. On small screens
+      // place the name clear of the bright midplane and the Sun's callout.
+      const compact = width < 760 || p.x + radius + 240 > width;
+      const x = compact ? clamp(p.x - 42, 8, width - 100) : p.x + radius * 1.2 + 8;
+      const y = compact ? p.y + radius * 1.3 + 24 : p.y - radius * 0.9;
+      g.save();
+      g.lineWidth = 3;
+      g.lineJoin = 'round';
+      g.strokeStyle = '#060a16df';
+      g.font = '12px system-ui';
+      g.fillStyle = '#ffd397';
+      g.strokeText(view.blackHole.name, x, y);
+      g.fillText(view.blackHole.name, x, y);
+      if (!compact && !selected) {
+        const hint = 'Centro galáctico · clique para inspecionar';
+        g.font = '10px system-ui';
+        g.fillStyle = '#c5ad93';
+        g.strokeText(hint, x, y + 17);
+        g.fillText(hint, x, y + 17);
+      }
+      g.restore();
+    }
+    return {
+      id: view.blackHole.id,
+      x: p.x,
+      y: p.y,
+      r: Math.max(12, radius * 1.3),
+      depth: p.depth,
+      shadow_radius: radius,
+      event_horizon_radius: horizonRadius,
+      guide,
+      phase,
+      scale_exaggerated: true,
+    };
+  }
+
+  function drawCanvasDisk(view, g, p, radius, phase) {
     const flattening = clamp(Math.abs(Math.sin(view.camera.pitch)) * 0.72, 0.12, 0.72);
     const glow = g.createRadialGradient(p.x, p.y, 0, p.x, p.y, radius * 3.4);
     glow.addColorStop(0, '#ffe6bc30');
@@ -467,60 +575,6 @@
     g.fillStyle = ring;
     g.fillRect(p.x - radius * 1.5, p.y - radius * 1.5, radius * 3, radius * 3);
     streams(true);
-    // Schwarzschild shadow radius = sqrt(27)/2 times the event horizon radius.
-    const horizonRadius = (radius * 2) / Math.sqrt(27);
-    const guide = detailed && view.horizonGuide;
-    if (guide) {
-      g.strokeStyle = '#a8daf2b0';
-      g.lineWidth = 1;
-      g.setLineDash([3, 4]);
-      g.beginPath();
-      g.arc(p.x, p.y, horizonRadius, 0, TAU);
-      g.stroke();
-      g.setLineDash([]);
-      g.font = '12px system-ui';
-      g.fillStyle = '#c3e8fa';
-      g.fillText('Horizonte de eventos · guia', p.x - 78, p.y + radius * 1.67);
-      g.font = '10px system-ui';
-      g.fillStyle = '#b9b4ab';
-      g.fillText('Silhueta aparente maior que o horizonte', p.x - 100, p.y + radius * 1.67 + 19);
-    }
-    const selected = view.selected === view.blackHole.id;
-    if ((labels || selected) && !detailed && p.x >= 0 && p.x <= width && p.y >= 0 && p.y <= height) {
-      // The inspector already carries the description. On small screens
-      // place the name clear of the bright midplane and the Sun's callout.
-      const compact = width < 760 || p.x + radius + 240 > width;
-      const x = compact ? clamp(p.x - 42, 8, width - 100) : p.x + radius * 1.2 + 8;
-      const y = compact ? p.y + radius * 1.3 + 24 : p.y - radius * 0.9;
-      g.save();
-      g.lineWidth = 3;
-      g.lineJoin = 'round';
-      g.strokeStyle = '#060a16df';
-      g.font = '12px system-ui';
-      g.fillStyle = '#ffd397';
-      g.strokeText(view.blackHole.name, x, y);
-      g.fillText(view.blackHole.name, x, y);
-      if (!compact && !selected) {
-        const hint = 'Centro galáctico · clique para inspecionar';
-        g.font = '10px system-ui';
-        g.fillStyle = '#c5ad93';
-        g.strokeText(hint, x, y + 17);
-        g.fillText(hint, x, y + 17);
-      }
-      g.restore();
-    }
-    return {
-      id: view.blackHole.id,
-      x: p.x,
-      y: p.y,
-      r: Math.max(12, radius * 1.3),
-      depth: p.depth,
-      shadow_radius: radius,
-      event_horizon_radius: horizonRadius,
-      guide,
-      phase,
-      scale_exaggerated: true,
-    };
   }
 
   function createGlowSprite() {
@@ -780,6 +834,128 @@
     ];
   }
 
+  // The quad is local to Sagittarius A*. All lengths below are in apparent
+  // silhouette radii. The screen center and radius come from the picking code.
+  const vertexSource = `
+attribute vec2 aCorner;
+uniform vec4 uFrame;
+varying vec2 vPlane;
+void main() {
+  vPlane = aCorner * 3.4;
+  gl_Position = vec4(uFrame.xy + uFrame.zw * vPlane, 0., 1.);
+}
+`;
+
+  const fragmentSource = `
+precision highp float;
+varying vec2 vPlane;
+uniform sampler2D uNoise;
+uniform vec4 uFlow; // opening, rotation, orbital phase, pixel footprint
+
+// Sample circular orbits in Cartesian coordinates so the turbulence also
+// joins across the back of the disk. Integer speeds close the loop in time.
+vec2 orbit(vec2 axis, float turn) {
+  return mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * axis;
+}
+vec3 gas(vec2 axis, float r, float speed) {
+  vec2 flow = orbit(axis, uFlow.y - uFlow.z * speed + 2.9 * log(max(r, .2)));
+  vec2 strip = vec2(r * 14., r * 3.) + flow * vec2(1.98, 11.2);
+  vec3 cells = texture2D(uNoise, strip / 256.).rgb - .5;
+  vec2 folds = strip * vec2(4.7, 1.8) + cells.xy * 2.4;
+  vec3 braids = texture2D(uNoise, folds / 256.).rgb - .5;
+  vec3 sparks = texture2D(uNoise, (folds * 2.8 + braids.yz * 3.2) / 256.).rgb - .5;
+  vec3 billow = texture2D(uNoise, (axis * r + flow * 4. + cells.xy * .38) / 256.).rgb - .5;
+  return cells * .72 + braids * .64 + sparks * .58 + billow * .69;
+}
+
+void main() {
+  vec2 p = vPlane;
+  float impact = max(.0001, length(p));
+  float pixel = uFlow.w;
+  float opening = uFlow.x;
+  vec2 plane = vec2(p.x, p.y / opening);
+  float span = max(.0001, length(plane));
+  vec2 axis = plane / span;
+  float tilt = sqrt(max(0., 1. - opening * opening));
+  float behind = axis.y * tilt;
+
+  // Approximate bending for a thin emitting sheet, not a geodesic solver.
+  // Invert b² = r² sin²(angle) + Rs r (1 + behind)² for positive r.
+  // This lifts the far side above the silhouette and keeps the foreground
+  // in front even as the camera crosses the plane of the disk.
+  float offset = .385 * (1. + behind) * (1. + behind);
+  float transverse = 2. * impact * impact / span;
+  float r = 2. * impact * impact / max(.0001, offset + length(vec2(offset, transverse)));
+  float rim = impact - 1.;
+  float outside = smoothstep(-pixel, pixel, rim);
+  float visible = mix(1., outside, smoothstep(-.28, .0, behind));
+  float beaming = 1. - .44 * axis.x * tilt;
+  vec3 turbulence = mix(gas(axis, r, 3.), gas(axis, r, 1.), smoothstep(1.19, 2.55, r));
+  float stream = r + .063 * turbulence.g;
+  float inner = smoothstep(.83, 1.28, stream);
+  float outer = 1. - smoothstep(2.04, 3.38, stream);
+  float threads = .5 + .5 * sin(stream * 119. + turbulence.r * 3.);
+  float resolved = 1. - smoothstep(.008, .042, pixel * span / impact);
+  float heat = max(.08, 1. + turbulence.r * 1.56 + turbulence.b * .87 +
+                   (threads - .5) * .60 * resolved);
+  float energy = 2.14 * inner * outer * exp(-1.47 * max(0., r - 1.23)) *
+                 visible * beaming * beaming;
+  vec3 spectrum = mix(vec3(1., .56, .24), vec3(1., .17, .045), smoothstep(1.16, 2.55, r));
+  spectrum += vec3(.04, .18, .23) * smoothstep(.95, 1.48, beaming);
+  vec3 light = spectrum * energy * (.21 + heat);
+
+  // A fainter secondary image hugs the ring. Integrate its narrow lines
+  // over the pixel width before adding the wider, low-energy scatter.
+  float width = max(.0055, .61 * pixel);
+  float line = exp(-abs(rim) / width) * min(1., .011 / width);
+  float arc = abs(rim - .066 - .036 * behind);
+  float echo = exp(-arc * 39.) * (.92 + .93 * turbulence.z);
+  vec3 ring = vec3(1., .73, .43) * (4.9 * line + .36 * exp(-abs(rim) * 24.));
+  ring += vec3(1., .41, .13) * (echo + .52 * exp(-abs(rim) * 4.)) * outside;
+  light += ring * (1. - .30 * p.x / impact * tilt);
+  float haze = exp(-1.10 * abs(span - 1.24)) * smoothstep(.48, 1.38, span);
+  float scatter = .27 * haze * visible + .21 * exp(-1.65 * abs(rim)) * outside;
+  light += vec3(1., .49, .23) * scatter * beaming;
+  float fade = 1. - smoothstep(3., 3.4, impact);
+  light = (1. - exp(-light)) * fade;
+  light += vec3(.002, .003, .009) * (1. - outside) * (1. - light);
+  float alpha = max(1. - outside, max(light.r, max(light.g, light.b)));
+  gl_FragColor = vec4(light, alpha);
+}
+`;
+
+  function createAccretionPass(gl, createProgram) {
+    // Unit zero already holds the galaxy's seamless noise texture.
+    const program = createProgram(vertexSource, fragmentSource);
+    const quad = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    const corner = gl.getAttribLocation(program, 'aCorner');
+    const frame = gl.getUniformLocation(program, 'uFrame');
+    const flow = gl.getUniformLocation(program, 'uFlow');
+    return function drawAccretion(point, radius, width, height, camera, phase) {
+      // Exaggerate low inclinations to separate the lensed arcs in the atlas.
+      const opening = 0.115 + 0.885 * Math.abs(Math.sin(camera.pitch)) ** 3.6;
+      const pixel = width / (gl.drawingBufferWidth * radius);
+      gl.useProgram(program);
+      gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+      gl.enableVertexAttribArray(corner);
+      gl.vertexAttribPointer(corner, 2, gl.FLOAT, false, 0, 0);
+      gl.uniform4f(
+        frame,
+        (2 * point.x) / width - 1,
+        1 - (2 * point.y) / height,
+        (2 * radius) / width,
+        (2 * radius) / height,
+      );
+      gl.uniform4f(flow, opening, camera.yaw + camera.frameRotation, phase, pixel);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      gl.disableVertexAttribArray(corner);
+    };
+  }
+
   function diskShell() {
     const vertices = [];
     const step = TAU / 24;
@@ -819,7 +995,7 @@ varying vec3 vRay;
 uniform sampler2D uNoise;
 uniform vec3 uEye;
 uniform vec2 uSpiral;
-uniform float uOpacity;
+uniform float uOpacity, uPixelAngle;
 
 // For an ellipsoidal Gaussian the peak on a ray is its closest point
 // in scaled space. This also works exactly in the plane of the galaxy.
@@ -847,6 +1023,28 @@ vec3 clouds(vec2 p) {
   vec3 wisps = noise(p);
   p = spin * (p + wisps.xz * .0019);
   return broad * .33 + eddy * .31 + wisps * .26 + noise(p) * .23 + noise(spin * p) * .17;
+}
+// Small associations are unresolved light, never extra catalog entries.
+// Their centers stay inside cells in the rotating density-wave frame.
+// Fade the wings before a cell boundary and average the pinpoints at distance.
+vec3 nurseries(vec2 position, vec3 turbulence, float pixel) {
+  vec2 cell = position / .72;
+  vec3 seed = texture2D(uNoise, (floor(cell) + .5) / 256., -8.).rgb;
+  vec2 offset = fract(cell) - (.32 + .36 * seed.xy);
+  float radius = length(offset);
+  vec2 drift = offset + turbulence.xy * .17;
+  float shape = length(drift) * (1.55 - .79 * seed.x + .42 * turbulence.z);
+  float width = .024 + .033 * seed.y;
+  float area = width * width + pixel * pixel;
+  float point = exp(-dot(offset, offset) / area) * width * width / area;
+  float envelope = 1. - smoothstep(.14, .32, radius);
+  float cloud = exp(-24. * shape * shape);
+  float shell = 1. - smoothstep(.014, .079, abs(shape - .17));
+  float line = smoothstep(.65, .88, seed.z);
+  vec3 gas = mix(vec3(.14, .57, 1.), vec3(1., .095, .21), line);
+  float clumps = max(.06, .73 + turbulence.z * 1.35 + turbulence.x * .8);
+  vec3 group = gas * (cloud * clumps + shell * .21) + vec3(.85, .96, 1.) * point * 2.9;
+  return group * envelope * smoothstep(.15, .63, seed.z);
 }
 void main() {
   vec3 envelope = peak(${diskAxes}) / ${diskAxes};
@@ -891,6 +1089,7 @@ void main() {
   float wave = phase * uSpiral.x + drift.x * 1.65 + gas.x * 3.16 + knots.z * .64;
   float arms = mix(pow(.5 + .5 * cos(wave), 2.), .26, edge);
   float ridge = pow(.5 + .5 * cos(wave - .40 + gas.z * 3.5 + spurs.y * 3.4), 7.);
+  float braid = pow(.5 + .5 * cos(wave - 1.07 + 1.66 * spurs.y + 2.1 * gas.z), 11.);
   float lanes = pow(.5 + .5 * cos(wave + .86 + gas.y * 3.1 + spurs.z * 1.35), 6.);
   float structure =
       max(.08, 1. + 3.4 * gas.y + 1.6 * gas.z + knots.r * 1.5 + grain.g * 1.2 + drift.b * 1.35);
@@ -900,24 +1099,61 @@ void main() {
   // The central bar and bulge are thicker than the young spiral arms.
   vec3 bar = peak(vec3(4.9, 1.42, 1.18)) / vec3(4.9, 1.42, 1.18);
   float core = length(peak(vec3(1., 1., .79)) / vec3(1., 1., .79));
-  vec3 light = vec3(1., .59, .29) * (.87 * density(bar) + .78 * exp(-core * .46));
-  light += vec3(1., .92, .78) * 1.69 * exp(-core * .97);
-  light += vec3(.64, .63, 1.) * halo * (.15 + .25 * edge);
+  vec3 light = vec3(1., .52, .205) * (1.14 * density(bar) + .84 * exp(-core * .46));
+  light += vec3(1., .91, .70) * 2.75 * exp(-core * 1.05);
+  light += vec3(.48, .48, 1.) * halo * (.17 + .23 * edge);
   light *= 1. + plane * (gas.x * .7 + stars * .68 + grain.y * .4 + knots.x * .23);
-  vec3 young = mix(vec3(.26, .47, 1.), vec3(.68, .91, 1.), smoothstep(-.05, .38, gas.y));
-  float emission = mix((.41 * arms + .33 * ridge) * (.95 + spurs.x * .97) + .065, .58, edge);
+  vec3 young = mix(vec3(.18, .44, 1.), vec3(.64, .96, 1.), smoothstep(-.05, .38, gas.y));
+  float emission = mix((.55 * arms + .48 * ridge) * (1. + spurs.x * 1.18) + .052, .66, edge);
   light += young * emission * structure * population;
-  light += vec3(.68, .85, 1.) * stars * (.17 + .76 * arms) * population;
+  light += vec3(.32, .27, .89) * (1. - edge) * braid * (.23 + structure * .21) * population;
+  light += vec3(.68, .85, 1.) * stars * (.18 + .91 * arms) * population;
   light +=
-      vec3(1., .10, .32) * smoothstep(.18, .41, gas.z + knots.g * .46) * arms * population * 1.7;
+      vec3(1., .085, .31) * smoothstep(.16, .41, gas.z + knots.g * .46) * arms * population * 1.85;
+  float pixel = .5 * length(disk - uEye) * uPixelAngle / .72;
+  float banks = (.12 * arms + .77 * ridge + .38 * braid) * (1. - edge);
+  light += nurseries(disk.xy, gas + .58 * knots, pixel) * banks * population * 2.24;
 
   // A thin, irregular lane of foreground dust crosses the bulge in profile.
   float dust = mix(lanes * population, exp(-lane * lane) * fade, edge);
   dust *= smoothstep(-.41, .21, gas.z + knots.y * .4 + grain.g * .2) + edge * .46;
-  light *= exp(-vec3(1.48, 2.13, 2.62) * dust);
+  light *= exp(-vec3(1.65, 2.31, 2.85) * dust);
   light += vec3(.09, .041, .036) * dust;
   light = (1. - exp(-light)) * uOpacity * (1. - smoothstep(.57, 1., extent));
   gl_FragColor = vec4(light, max(light.r, max(light.g, light.b)));
+}
+`;
+
+  const pointVertex = `
+attribute vec3 aPoint;
+attribute vec4 aColor;
+uniform vec2 uSize;
+uniform float uDpr;
+varying vec4 vColor;
+varying float vRadius;
+varying float vSize, vGlow;
+void main() {
+  gl_Position = vec4(aPoint.x / uSize.x * 2.0 - 1.0, 1.0 - aPoint.y / uSize.y * 2.0, 0.0, 1.0);
+  vRadius = aPoint.z * uDpr;
+  // Only the brightest few points need a larger area for optical scatter.
+  vGlow = smoothstep(1.17, 1.33, aPoint.z);
+  vSize = ceil(vRadius * (6.0 + 10.0 * vGlow) + 2.0);
+  gl_PointSize = vSize;
+  vColor = aColor;
+}
+`;
+  const pointFragment = `
+precision mediump float;
+varying vec4 vColor;
+varying float vRadius;
+varying float vSize, vGlow;
+void main() {
+  float distance = length((gl_PointCoord - .5) * vSize);
+  float d = distance / max(vRadius, .62);
+  float core = exp(-1.8 * d * d), halo = .17 * exp(-.39 * d * d) * smoothstep(.6, 1.4, vRadius);
+  halo += vGlow * (.19 * exp(-.085 * d * d) + .32 * exp(-.62 * d * d));
+  float alpha = vColor.a * min(1., core + halo);
+  gl_FragColor = vec4(mix(vColor.rgb, vec3(1.), .53 * core) * alpha, alpha);
 }
 `;
 
@@ -952,58 +1188,34 @@ void main() {
         });
         if (!gl) return;
         this.gl = gl;
-        const compile = (type, source) => {
-          const shader = gl.createShader(type);
-          gl.shaderSource(shader, source);
-          gl.compileShader(shader);
-          if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-            const log = gl.getShaderInfoLog(shader);
-            gl.deleteShader(shader);
-            throw new Error(log);
+        const createProgram = (vertex, fragment) => {
+          const program = gl.createProgram();
+          try {
+            for (const [type, source] of [
+              [gl.VERTEX_SHADER, vertex],
+              [gl.FRAGMENT_SHADER, fragment],
+            ]) {
+              const shader = gl.createShader(type);
+              gl.shaderSource(shader, source);
+              gl.compileShader(shader);
+              if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+                const log = gl.getShaderInfoLog(shader);
+                gl.deleteShader(shader);
+                throw new Error(log);
+              }
+              gl.attachShader(program, shader);
+              gl.deleteShader(shader);
+            }
+            gl.linkProgram(program);
+            if (!gl.getProgramParameter(program, gl.LINK_STATUS))
+              throw new Error(gl.getProgramInfoLog(program));
+            return program;
+          } catch (error) {
+            gl.deleteProgram(program);
+            throw error;
           }
-          return shader;
         };
-        const vertex = compile(
-          gl.VERTEX_SHADER,
-          `
-attribute vec3 aPoint;
-attribute vec4 aColor;
-uniform vec2 uSize;
-uniform float uDpr;
-varying vec4 vColor;
-varying float vRadius;
-void main() {
-  gl_Position = vec4(aPoint.x / uSize.x * 2.0 - 1.0, 1.0 - aPoint.y / uSize.y * 2.0, 0.0, 1.0);
-  vRadius = aPoint.z * uDpr;
-  gl_PointSize = ceil(vRadius * 6.0 + 2.0);
-  vColor = aColor;
-}
-`,
-        );
-        const fragment = compile(
-          gl.FRAGMENT_SHADER,
-          `
-precision mediump float;
-varying vec4 vColor;
-varying float vRadius;
-void main() {
-  float size = ceil(vRadius * 6.0 + 2.0);
-  float distance = length((gl_PointCoord - .5) * size);
-  float d = distance / max(vRadius, .62);
-  float core = exp(-1.8 * d * d), halo = .17 * exp(-.39 * d * d) * smoothstep(.6, 1.4, vRadius);
-  float alpha = vColor.a * min(1., core + halo);
-  gl_FragColor = vec4(mix(vColor.rgb, vec3(1.), .53 * core) * alpha, alpha);
-}
-`,
-        );
-        this.program = gl.createProgram();
-        gl.attachShader(this.program, vertex);
-        gl.attachShader(this.program, fragment);
-        gl.linkProgram(this.program);
-        gl.deleteShader(vertex);
-        gl.deleteShader(fragment);
-        if (!gl.getProgramParameter(this.program, gl.LINK_STATUS))
-          throw new Error('Galactic program');
+        this.program = createProgram(pointVertex, pointFragment);
         this.buffer = gl.createBuffer();
         gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
         gl.bufferData(gl.ARRAY_BUFFER, this.data.byteLength, gl.DYNAMIC_DRAW);
@@ -1011,27 +1223,24 @@ void main() {
         this.color = gl.getAttribLocation(this.program, 'aColor');
         this.size = gl.getUniformLocation(this.program, 'uSize');
         this.dpr = gl.getUniformLocation(this.program, 'uDpr');
-        this.initializeDisk(compile);
+        this.initializeDisk(createProgram(diskVertex, diskFragment));
+        // A driver may reject this optional effect without affecting the atlas.
+        // The Canvas symbol still supplies the same selection and horizon guide.
+        this.accretionError = null;
+        try {
+          this.drawAccretion = createAccretionPass(gl, createProgram);
+        } catch (error) {
+          this.drawAccretion = null;
+          this.accretionError = error.message;
+        }
         this.available = true;
       } catch (error) {
         this.error = error.message;
         this.available = false;
       }
     }
-    initializeDisk(compile) {
+    initializeDisk(program) {
       const gl = this.gl;
-      const program = gl.createProgram();
-      for (const [type, source] of [
-        [gl.VERTEX_SHADER, diskVertex],
-        [gl.FRAGMENT_SHADER, diskFragment],
-      ]) {
-        const shader = compile(type, source);
-        gl.attachShader(program, shader);
-        gl.deleteShader(shader);
-      }
-      gl.linkProgram(program);
-      if (!gl.getProgramParameter(program, gl.LINK_STATUS))
-        throw new Error(gl.getProgramInfoLog(program));
       const shell = gl.createBuffer();
       const vertices = diskShell();
       gl.bindBuffer(gl.ARRAY_BUFFER, shell);
@@ -1045,9 +1254,9 @@ void main() {
       gl.generateMipmap(gl.TEXTURE_2D);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
       const uniforms =
-        /** @type {Record<'uBasis'|'uScreen'|'uEye'|'uSpiral'|'uOpacity',WebGLUniformLocation>} */ (
+        /** @type {Record<'uBasis'|'uScreen'|'uEye'|'uSpiral'|'uOpacity'|'uPixelAngle',WebGLUniformLocation>} */ (
           Object.fromEntries(
-            ['uBasis', 'uScreen', 'uEye', 'uSpiral', 'uOpacity'].map((k) => [
+            ['uBasis', 'uScreen', 'uEye', 'uSpiral', 'uOpacity', 'uPixelAngle'].map((k) => [
               k,
               gl.getUniformLocation(program, k),
             ]),
@@ -1095,9 +1304,10 @@ void main() {
       gl.uniform2f(
         d.uSpiral,
         SPIRAL_MODEL.arms,
-        1 / Math.tan((SPIRAL_MODEL.pitch_degrees * Math.PI) / 180),
+        1 / Math.tan(degreesToRadians(SPIRAL_MODEL.pitch_degrees)),
       );
       gl.uniform1f(d.uOpacity, opacity);
+      gl.uniform1f(d.uPixelAngle, width / (focal * gl.drawingBufferWidth));
       gl.disable(gl.BLEND);
       gl.enable(gl.CULL_FACE);
       gl.drawArrays(gl.TRIANGLES, 0, d.count);
@@ -1177,7 +1387,7 @@ void main() {
         entry?.spectral_type ||
         entry?.spectral_class ||
         (body.name === 'Sol' ? 'G2V' : 'Não catalogada');
-      const size = body.radius / 695700;
+      const size = body.radius / SOLAR_RADIUS_KM;
       const family =
         entry?.id === 'aavso-v1400-centauri'
           ? 'Pré-sequência principal'
@@ -1211,14 +1421,12 @@ void main() {
     create(id, epoch) {
       const system = this.get(id);
       if (!system) throw new Error('Sistema não disponível.');
-      const earthMassInSolarMasses = 3.0034896e-6;
-      const G = 0.0002959122082855911;
       const star = {
         id: 'sun',
         name: system.name,
         kind: 'star',
         mass: system.stellar_mass_solar,
-        radius: system.stellar_radius_solar * 695700,
+        radius: system.stellar_radius_solar * SOLAR_RADIUS_KM,
         luminosity_solar: system.luminosity_solar,
         color: system.stellar_mass_solar < 0.6 ? '#ffad82' : '#ffdc9a',
         position: [0, 0, 0],
@@ -1235,19 +1443,22 @@ void main() {
           const e = p.eccentricity;
           const a = p.semimajor_au;
           const r = a * (1 - e);
-          const v = Math.sqrt((G * (star.mass + mass * earthMassInSolarMasses) * (1 + e)) / r);
+          const v = Math.sqrt((G * (star.mass + mass * EARTH_MASS_IN_SOLAR_MASSES) * (1 + e)) / r);
           const body = {
             id: id + '-planet-' + i,
             name: p.name,
             kind: 'planet',
             exoplanet_class: mass > 30 ? 'gas' : 'rock',
-            mass: mass * earthMassInSolarMasses,
-            radius: radius * 6371,
+            mass: mass * EARTH_MASS_IN_SOLAR_MASSES,
+            radius: radius * EARTH_RADIUS_KM,
             color: colors[i % colors.length],
             position: [r * Math.cos(phase), r * Math.sin(phase), 0],
             velocity: [-v * Math.sin(phase), v * Math.cos(phase), 0],
           };
-          if (getLab()?.giant(body) || (radius * 6371 >= 15000 && (5514 * mass) / radius ** 3 < 3000))
+          if (
+            getLab()?.giant(body) ||
+            (radius * EARTH_RADIUS_KM >= 15000 && (5514 * mass) / radius ** 3 < 3000)
+          )
             body.exoplanet_class = 'gas';
           return body;
         }),
@@ -1659,7 +1870,7 @@ void main() {
   GalaxyRenderer.toGalactic = toGalactic;
   GalaxyRenderer.makeCatalog = makeCatalog;
   GalaxyRenderer.SOLAR_TURN_DAYS = SOLAR_TURN_DAYS;
-  GalaxyRenderer.PC_LY = PC_LY;
+  GalaxyRenderer.PC_LY = LIGHT_YEARS_PER_PARSEC;
   GalaxyRenderer.stellarColor = stellarColor;
 
   window.OrbitaGalaxyRenderer = GalaxyRenderer;

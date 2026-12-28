@@ -2,6 +2,189 @@
 (function () {
   'use strict';
 
+  /** @template T
+   * @param {T} value
+   * @returns {T} */
+  function cloneJson(value) {
+    return JSON.parse(JSON.stringify(value));
+  }
+
+  /** @param {unknown} value
+   * @param {string} label
+   * @param {number} min
+   * @param {number} max */
+  const validateNumber = (value, label, min, max) => {
+    const n = Number(value);
+    if (
+      value === null ||
+      value === '' ||
+      typeof value === 'boolean' ||
+      !Number.isFinite(n) ||
+      n < min ||
+      n > max
+    )
+      throw new Error(`${label}: valor fora do intervalo ${min} a ${max}.`);
+    return n;
+  };
+  /** @param {unknown} v
+   * @param {string} label
+   * @param {number} max */
+  const validateVector = (v, label, max) => {
+    if (!Array.isArray(v) || v.length !== 3) throw new Error(`${label}: informe três coordenadas.`);
+    return /** @type {import('../types/simulation').Vector3} */ (
+      v.map((x) => validateNumber(x, label, -max, max))
+    );
+  };
+  /** @param {unknown} x */
+  const isHexColor = (x) => typeof x === 'string' && /^#[0-9a-f]{6}$/i.test(x);
+
+  // Playback rate in simulated days per real second, shared by controls and saves.
+  /** @param {unknown} value */
+  function validateSimulationSpeed(value) {
+    return validateNumber(value, 'Velocidade', 0.1, 365);
+  }
+
+  // Orbital state uses AU, days and solar masses. Body radii stay in km.
+  // See docs/tecnica/unidades.md for reference values and compatibility rounding.
+  const G = 0.0002959122082855911; // AU³ / (solar mass × day²)
+  const EARTH_MASS_IN_SOLAR_MASSES = 3.0034896e-6;
+  const KM_PER_AU = 149597870.7;
+  const METERS_PER_AU = KM_PER_AU * 1000;
+  const SECONDS_PER_DAY = 86400;
+  const DAYS_PER_JULIAN_YEAR = 365.25;
+  const SOLAR_RADIUS_KM = 695700;
+  const SOLAR_MASS_KG = 1.98847e30;
+  const SOLAR_LUMINOSITY_W = 3.828e26;
+  const GRAVITATIONAL_CONSTANT_SI = 6.6743e-11; // m³ / (kg × s²)
+
+  // Keep multiplication before division to preserve existing trajectories.
+  /** @param {number} kmPerSecond */
+  function kmPerSecondToAuPerDay(kmPerSecond) {
+    return (kmPerSecond * SECONDS_PER_DAY) / KM_PER_AU;
+  }
+
+  /** @param {number} degrees */
+  function degreesToRadians(degrees) {
+    return (degrees * Math.PI) / 180;
+  }
+
+  // Kinetic energy in joules requires m/s, including returning ejecta.
+  /** @param {number} auPerDay */
+  function auPerDayToMetersPerSecond(auPerDay) {
+    return (auPerDay * METERS_PER_AU) / SECONDS_PER_DAY;
+  }
+
+  /** @import {CelestialBody,Vector3} from '../../types/simulation' */
+
+  /** @param {CelestialBody} body */
+  function launchable(body) {
+    return (
+      ['planet', 'moon', 'asteroid', 'comet'].includes(body.kind) &&
+      !body.debris &&
+      !body.stream &&
+      body.mass > 0
+    );
+  }
+
+  /** @param {CelestialBody[]} bodies
+   * @param {import('../../types/commands').CommandData['stellar-launch']} input */
+  function predictEncounter(bodies, input) {
+    const star = bodies.find((b) => b.id === 'sun');
+    if (!star || star.kind !== 'star')
+      throw new Error('O lançamento exige uma estrela com fotosfera.');
+    const source = bodies.find((b) => b.id === input.source);
+    if (input.source !== '' && (!source || !launchable(source)))
+      throw new Error('Projétil indisponível.');
+    if (
+      !['physical', 'free'].includes(input.mode) ||
+      !['rock', 'air', 'gas'].includes(input.material)
+    )
+      throw new Error('Modo ou material inválido.');
+    const mass =
+      validateNumber(input.mass, 'Massa terrestre', 1e-15, 4000) * EARTH_MASS_IN_SOLAR_MASSES;
+    const radius = validateNumber(input.radius, 'Raio em km', 0.001, 200000);
+    const speed = kmPerSecondToAuPerDay(validateNumber(input.speed, 'Velocidade em km/s', 1, 10000));
+    const direction = degreesToRadians(validateNumber(input.direction, 'Direção', -360, 360));
+    const angle = degreesToRadians(validateNumber(input.angle, 'Incidência', 0, 90));
+    const clearance = validateNumber(input.clearance, 'Folga em raios estelares', 0, 4);
+    const hit = clearance === 0;
+    const distanceKm = star.radius * (1 + clearance) + radius;
+    const closest = distanceKm / KM_PER_AU;
+    const start = (6 * (star.radius + radius)) / KM_PER_AU;
+    const mu = G * (star.mass + mass);
+    // Energia específica e momento angular fixam o primeiro contato na perna
+    // de entrada, inclusive na tangência. Na passagem, a mira fixa o periastro.
+    const terminalSpeed = Math.sqrt(speed ** 2 + 2 * mu * (1 / closest - 1 / start));
+    const momentum = closest * terminalSpeed * (hit ? Math.sin(angle) : 1);
+    if (momentum >= start * speed)
+      throw new Error('Aumente a velocidade ou reduza a folga ou o ângulo.');
+    const parameter = momentum ** 2 / mu;
+    const eccentricity = Math.hypot(
+      parameter / start - 1,
+      (momentum * Math.sqrt(speed ** 2 - (momentum / start) ** 2)) / mu,
+    );
+    /** @param {number} r */
+    const anomaly = (r) => Math.acos(Math.max(-1, Math.min(1, (parameter / r - 1) / eccentricity)));
+    const initial = anomaly(start);
+    // Amostrar em raio concentra pontos no periastro sem singularidade no tiro radial.
+    const path = [];
+    for (let i = 0; i <= (hit ? 120 : 240); i++) {
+      const r = closest + (start - closest) * ((i - 120) / 120) ** 2;
+      const theta = direction + initial + (i > 120 ? 1 : -1) * anomaly(r);
+      path.push({ x: r * Math.cos(theta), y: r * Math.sin(theta), r, theta });
+    }
+    /** @param {number} theta @param {number} sign @returns {Vector3} */
+    function velocity(theta, sign) {
+      const tangent = momentum / start;
+      const radial = sign * Math.sqrt(speed ** 2 - tangent ** 2);
+      return [
+        radial * Math.cos(theta) - tangent * Math.sin(theta),
+        radial * Math.sin(theta) + tangent * Math.cos(theta),
+        0,
+      ];
+    }
+    // Limite de Roche fluido para gás, aproximação rígida para rocha.
+    const rocheKm = (input.material === 'gas' ? 2.44 : 1.26) * radius * Math.cbrt(star.mass / mass);
+    const fragmented = rocheKm > distanceKm;
+    const energy = hit
+      ? ((0.5 * SOLAR_MASS_KG * mass * star.mass) / (star.mass + mass)) *
+        auPerDayToMetersPerSecond(terminalSpeed) ** 2
+      : 0;
+    // Fração ilustrativa limitada, crescente com a energia e a incidência rasante.
+    const bindingEnergy =
+      mass * SOLAR_MASS_KG * auPerDayToMetersPerSecond(Math.sqrt(mu / closest)) ** 2;
+    const ejected =
+      mass * Math.min(0.45, (energy / bindingEnergy) * (0.05 + 0.1 * Math.sin(angle) ** 2));
+    const incorporated = hit ? mass - ejected : 0;
+    if (star.mass + incorporated > 600) throw new Error('Massa final acima de 600 M☉.');
+    if (
+      !hit &&
+      ((!source && bodies.length >= 1000) ||
+        ((!source || source.catalog) && bodies.filter((b) => !b.catalog).length >= 60))
+    )
+      throw new Error('Sem espaço para mais um corpo dinâmico.');
+    const report = {
+      name: source?.name ?? 'Projétil estelar',
+      fragmented,
+      distanceKm,
+      incorporated,
+      ejected,
+      energy,
+    };
+    return {
+      star,
+      source,
+      mass,
+      radius,
+      path,
+      report,
+      rocheKm,
+      material: input.material,
+      incoming: velocity(direction, -1),
+      outgoing: velocity(path[path.length - 1].theta, 1),
+    };
+  }
+
   /** @import { Vector3 } from '../../types/simulation' */
 
   /**
@@ -26,8 +209,293 @@
     a[0] * b[1] - a[1] * b[0],
   ];
 
+  /** @type {Record<string,string>} */
+  const colors = {
+    O: '#a6c8ff',
+    B: '#bfd8ff',
+    A: '#e5edff',
+    F: '#fff0ce',
+    G: '#ffdf9d',
+    K: '#ffc18b',
+    M: '#f49c82',
+  };
+  // Use the recorded class first. For an unclassified host, interpolate
+  // only its display color from the relative temperature; keep its label.
+  /** @param {string} spectral
+   * @param {number} luminosity
+   * @param {number} radius
+   * @param {string} fallback */
+  function stellarColor(spectral, luminosity, radius, fallback) {
+    if (colors[spectral]) return colors[spectral];
+    if (!(luminosity > 0 && radius > 0)) return fallback;
+    const temperatureRatio = (luminosity / (radius * radius)) ** 0.25;
+    /** @type {Array<[number,string]>} */
+    const stops = [
+      [0.45, '#f47a59'],
+      [0.65, colors.M],
+      [0.83, colors.K],
+      [1, colors.G],
+      [1.15, colors.F],
+      [1.38, colors.A],
+      [1.8, colors.B],
+      [3, colors.O],
+    ];
+    for (let i = 1; i < stops.length; i++) {
+      const [end, b] = stops[i];
+      const [start, a] = stops[i - 1];
+      if (temperatureRatio > end) continue;
+      const f = Math.max(0, Math.min(1, (temperatureRatio - start) / (end - start)));
+      return (
+        '#' +
+        [1, 3, 5]
+          .map((k) =>
+            Math.round(
+              parseInt(a.slice(k, k + 2), 16) * (1 - f) + parseInt(b.slice(k, k + 2), 16) * f,
+            )
+              .toString(16)
+              .padStart(2, '0'),
+          )
+          .join('')
+      );
+    }
+    return colors.O;
+  }
+
+  /** @import {CelestialBody} from '../../types/simulation' */
+
+  const compactKinds = ['black_hole', 'neutron_star', 'pulsar', 'magnetar'];
+  const activities = ['flare', 'arc', 'cme'];
+  const solarTemperatureK = 5772;
+
+  /** @param {CelestialBody} body */
+  function stellarValues(body) {
+    const luminosity = body.luminosity_solar ?? 1;
+    const radius = body.radius / SOLAR_RADIUS_KM;
+    return {
+      mass: body.mass,
+      radius,
+      luminosity,
+      temperature: solarTemperatureK * (luminosity / radius ** 2) ** 0.25,
+      period: body.rotation_period_days ?? 25.05,
+    };
+  }
+
+  // Período orbital na superfície, sem correções por pressão ou relatividade.
+  /** @param {number} radiusKm
+   * @param {number} mass */
+  function breakupDays(radiusKm, mass) {
+    return 2 * Math.PI * Math.sqrt((radiusKm / KM_PER_AU) ** 3 / (G * mass));
+  }
+
+  /** @param {CelestialBody} star
+   * @param {import('../../types/commands').CommandData['stellar']} input */
+  function predictStar(star, input) {
+    const { mode, kind, activity } = input;
+    if (!['physical', 'free'].includes(mode)) throw new Error('Modo estelar inválido.');
+    const mass = validateNumber(input.mass ?? star.mass, 'Massa solar', 0.001, 600);
+    if (star.kind !== 'star' && mode !== 'free')
+      throw new Error('Para trocar um remanescente, use o modo livre ou desfaça o experimento.');
+    if (kind !== 'star') {
+      if (mode !== 'free' || !compactKinds.includes(kind) || activity)
+        throw new Error(
+          'Escolha o modo livre para transformar a estrela. Atividade solar exige uma estrela.',
+        );
+      const blackHole = kind === 'black_hole';
+      // Raio de Schwarzschild em km. Remanescentes de nêutrons usam um raio
+      // ilustrativo fixo e emissão térmica de corpo negro, sem aquecimento por feixes.
+      const radius = blackHole
+        ? (2 * GRAVITATIONAL_CONSTANT_SI * SOLAR_MASS_KG * mass) / 299792458 ** 2 / 1000
+        : 12;
+      const luminosity_solar = blackHole
+        ? 0
+        : (radius / SOLAR_RADIUS_KM) ** 2 * (1e6 / solarTemperatureK) ** 4;
+      return {
+        ...star,
+        kind,
+        mass,
+        radius,
+        luminosity_solar,
+        rotation_period_days: undefined,
+        color: blackHole ? '#ffb653' : kind === 'magnetar' ? '#ff99c7' : '#9ae6ff',
+      };
+    }
+    if (activity && !activities.includes(activity)) throw new Error('Atividade desconhecida.');
+    const physical = mode === 'physical';
+    const radius = validateNumber(
+      input.radius,
+      'Raio em R☉',
+      physical ? 0.01 : 0.000001,
+      1e9 / SOLAR_RADIUS_KM,
+    );
+    const temperature = validateNumber(
+      input.temperature,
+      'Temperatura em K',
+      physical ? 1500 : 1,
+      physical ? 100000 : 1e7,
+    );
+    const period = validateNumber(input.period, 'Rotação em dias', 0.001, 1e8);
+    const radiusKm = radius * SOLAR_RADIUS_KM;
+    const minimum = breakupDays(radiusKm, mass);
+    if (physical && period < minimum)
+      throw new Error(
+        'Rotação acima do limite de ruptura. Use pelo menos ' +
+          Math.ceil(minimum * 1000) / 1000 +
+          ' dias ou escolha o modo livre.',
+      );
+    const luminosity_solar = validateNumber(
+      radius ** 2 * (temperature / solarTemperatureK) ** 4,
+      'Luminosidade solar',
+      0,
+      1e8,
+    );
+    return {
+      ...star,
+      kind,
+      mass,
+      radius: radiusKm,
+      rotation_period_days: period,
+      luminosity_solar,
+      color:
+        star.kind === 'star' && temperature === stellarValues(star).temperature
+          ? star.color
+          : stellarColor('', luminosity_solar, radius, star.color),
+    };
+  }
+
+  /** @param {CelestialBody} star
+   * @param {CelestialBody[]} bodies */
+  function engulfedBodies(star, bodies) {
+    const swallowed = new Set();
+    for (const body of bodies) {
+      if (body.id === star.id) continue;
+      const distanceKm = KM_PER_AU * Math.hypot(...body.position.map((x, i) => x - star.position[i]));
+      if (distanceKm <= star.radius + body.radius) swallowed.add(body.id);
+    }
+    // As órbitas de catálogo dependem do hospedeiro e deixam o cenário com ele.
+    let previous;
+    do {
+      previous = swallowed.size;
+      for (const body of bodies) if (swallowed.has(body.parent)) swallowed.add(body.id);
+    } while (previous !== swallowed.size);
+    return bodies.filter((body) => swallowed.has(body.id));
+  }
+
+  /** @param {CelestialBody} star
+   * @param {CelestialBody[]} bodies
+   * @param {import('../../types/commands').CommandData['stellar']} input */
+  function predictExperiment(star, bodies, input) {
+    const result = predictStar(star, input);
+    const captured =
+      result.kind === 'star' && result.radius > star.radius ? engulfedBodies(result, bodies) : [];
+    // Expansão instantânea com absorção inelástica dos corpos dinâmicos.
+    // A troca isolada preserva exatamente os vetores do centro.
+    for (const body of captured) {
+      if (body.catalog || !body.mass) continue;
+      const total = result.mass + body.mass;
+      for (const key of /** @type {const} */ (['velocity', 'position'])) {
+        result[key] = /** @type {import('../../types/simulation').Vector3} */ (
+          result[key].map((x, i) => (x * result.mass + body[key][i] * body.mass) / total)
+        );
+      }
+      result.mass = total;
+    }
+    if (result.mass > 600) throw new Error('A absorção ultrapassaria 600 massas solares.');
+    return { result, captured };
+  }
+
+  /** @param {import('../../types/simulation').SimulationState} state
+   * @param {import('../../types/commands').CommandData['stellar']} input */
+  function applyStellarExperiment(state, input) {
+    const star = state.bodies.find((body) => body.id === 'sun');
+    if (!star) throw new Error('O sistema não tem estrela central.');
+    const { result, captured } = predictExperiment(star, state.bodies, input);
+    state.stellar_experiment = {
+      before: state.stellar_experiment?.before ?? cloneJson(state),
+      mode: input.mode,
+      activity: input.activity || null,
+      captured: [
+        ...(state.stellar_experiment?.captured ?? []),
+        ...captured.map((body) => body.name),
+      ].slice(-1e3),
+    };
+    Object.assign(star, result);
+    if (captured.length) state.bodies = state.bodies.filter((body) => !captured.includes(body));
+  }
+
+  /** @param {import('../../types/simulation').SimulationState} state
+   * @param {import('../../types/commands').CommandData['stellar-launch']} input */
+  function launchAtStar(state, input) {
+    const { star, source, mass, radius, path, report, incoming, outgoing } = predictEncounter(
+      state.bodies,
+      input,
+    );
+    const captured = report.incorporated > 0;
+    const removed = new Set(source && captured ? [source.id] : []);
+    for (const body of state.bodies)
+      if (body.parent === source?.id && source && captured) removed.add(body.id);
+    state.stellar_experiment = {
+      before: state.stellar_experiment?.before ?? cloneJson(state),
+      mode: input.mode,
+      activity: null,
+      captured: [
+        ...(state.stellar_experiment?.captured ?? []),
+        ...state.bodies.filter((b) => removed.has(b.id)).map((b) => b.name),
+      ].slice(-1e3),
+      encounter: report,
+    };
+    // A ejeção é isotrópica no referencial do centro de massa. Na passagem
+    // o recuo compensa a deflexão do projétil na bancada.
+    star.velocity = mapVector(
+      star.velocity,
+      (v, k) => v + (mass / (star.mass + mass)) * (incoming[k] - (captured ? 0 : outgoing[k])),
+    );
+    star.mass += report.incorporated;
+    if (captured) {
+      state.bodies = state.bodies.filter((b) => !removed.has(b.id));
+      return;
+    }
+    let serial = 1;
+    while (state.bodies.some((b) => b.id === 'stellar-projectile-' + serial)) serial++;
+    const id = 'stellar-projectile-' + serial;
+    const end = path[path.length - 1];
+    /** @type {import('../../types/simulation').CelestialBody} */
+    const body = {
+      id,
+      name: report.name,
+      color: '#efb780',
+      kind: 'planet',
+      ...source,
+      mass,
+      radius,
+      position: mapVector(star.position, (x, k) => x + [end.x, end.y, 0][k]),
+      velocity: mapVector(star.velocity, (v, k) => v + outgoing[k]),
+    };
+    delete body.catalog;
+    delete body.kepler;
+    delete body.parent;
+    if (source) {
+      for (const moon of state.bodies.filter((b) => b.parent === source.id)) {
+        moon.position = mapVector(moon.position, (x, k) => x - source.position[k] + body.position[k]);
+        moon.velocity = mapVector(moon.velocity, (v, k) => v - source.velocity[k] + body.velocity[k]);
+      }
+      state.bodies[state.bodies.indexOf(source)] = body;
+    } else state.bodies.push(body);
+  }
+
   /** @import {Vector3} from '../../types/simulation' */
   /** @typedef {{position: Vector3, velocity: Vector3, solarDistance?: {a:number,e:number}}} OrbitStep */
+  /**
+   * @typedef {object} ConicOrbit
+   * @property {Vector3} position UA
+   * @property {number} gravitationalParameter UA³/dia²
+   * @property {number} inverseSemiMajorAxis 1/UA
+   * @property {number} eccentricity
+   * @property {Vector3} periapsisAxis
+   * @property {Vector3} transverseAxis
+   */
+
+  /** @param {ConicOrbit} orbit
+   * @param {number} days */
   function advanceEllipse(
     {
       position,
@@ -71,6 +539,8 @@
     return { x, y, vx, vy };
   }
 
+  /** @param {ConicOrbit} orbit
+   * @param {number} days */
   function advanceHyperbola(
     { position, gravitationalParameter, inverseSemiMajorAxis, eccentricity, transverseAxis },
     days,
@@ -102,32 +572,23 @@
     return { x, y, vx, vy };
   }
 
-  // Long jumps and debris trajectories use two-body motion. Regular steps use Verlet.
-  /** @param {Vector3} position Posição relativa em UA.
-   * @param {Vector3} velocity Velocidade relativa em UA por dia.
-   * @param {number} gravitationalParameter Parâmetro gravitacional em UA³ por dia².
-   * @param {number} days
-   * @returns {OrbitStep} */
-  function driftConic(position, velocity, gravitationalParameter, days) {
+  /** @param {Vector3} position
+   * @param {Vector3} velocity
+   * @param {number} gravitationalParameter */
+  function instantaneousOrbit(position, velocity, gravitationalParameter) {
     const distance = Math.hypot(...position);
     const speedSquared = dot(velocity, velocity);
     const angularMomentum = cross(position, velocity);
     const angularMomentumMagnitude = Math.hypot(...angularMomentum);
-    /** @returns {OrbitStep} */
-    const linearMotion = () => ({
-      position: mapVector(position, (component, axis) => component + velocity[axis] * days),
-      velocity: [...velocity],
-    });
     if (gravitationalParameter <= 0 || distance < 1e-12 || angularMomentumMagnitude < 1e-14)
-      return linearMotion();
+      return null;
     const eccentricityVector = mapVector(
       cross(velocity, angularMomentum),
       (component, axis) => component / gravitationalParameter - position[axis] / distance,
     );
     const eccentricity = Math.hypot(...eccentricityVector);
     const inverseSemiMajorAxis = 2 / distance - speedSquared / gravitationalParameter;
-    if (Math.abs(inverseSemiMajorAxis) < 1e-12 || Math.abs(eccentricity - 1) < 1e-9)
-      return linearMotion();
+    if (Math.abs(inverseSemiMajorAxis) < 1e-12 || Math.abs(eccentricity - 1) < 1e-9) return null;
     // The first axis points to periapsis. Circular orbits use the current radius.
     const periapsisAxis =
       eccentricity > 1e-9
@@ -136,7 +597,7 @@
     const normal = mapVector(angularMomentum, (component) => component / angularMomentumMagnitude);
     const transverseAxis = cross(normal, periapsisAxis);
 
-    const orbit = {
+    return {
       position,
       gravitationalParameter,
       inverseSemiMajorAxis,
@@ -144,6 +605,44 @@
       periapsisAxis,
       transverseAxis,
     };
+  }
+
+  /** Convert a bound trajectory to the catalogue's mean anomaly at day zero.
+   * @param {Vector3} position
+   * @param {Vector3} velocity
+   * @param {number} gravitationalParameter
+   * @param {number} time */
+  function catalogOrbit(position, velocity, gravitationalParameter, time) {
+    const orbit = instantaneousOrbit(position, velocity, gravitationalParameter);
+    if (!orbit || orbit.inverseSemiMajorAxis <= 0 || orbit.eccentricity >= 0.999) return null;
+    const { eccentricity: e, periapsisAxis: u, transverseAxis: v } = orbit;
+    const a = 1 / orbit.inverseSemiMajorAxis;
+    const period = 2 * Math.PI * Math.sqrt(a ** 3 / gravitationalParameter);
+    // Keep the elements within the bounds accepted by scenario files.
+    if (a < 1e-10 || a > 100 || period < 0.001 || period > 1e8) return null;
+    const anomaly = Math.atan2(
+      dot(position, v) / (a * Math.sqrt(1 - e * e)),
+      dot(position, u) / a + e,
+    );
+    const mean = anomaly - e * Math.sin(anomaly) - 2 * Math.PI * ((time % period) / period);
+    return { a, e, period, mean, u, v };
+  }
+
+  // Long jumps and debris trajectories use two-body motion. Regular steps use Verlet.
+  /** @param {Vector3} position Posição relativa em UA.
+   * @param {Vector3} velocity Velocidade relativa em UA por dia.
+   * @param {number} gravitationalParameter Parâmetro gravitacional em UA³ por dia².
+   * @param {number} days
+   * @returns {OrbitStep} */
+  function driftConic(position, velocity, gravitationalParameter, days) {
+    /** @returns {OrbitStep} */
+    const linearMotion = () => ({
+      position: mapVector(position, (component, axis) => component + velocity[axis] * days),
+      velocity: [...velocity],
+    });
+    const orbit = instantaneousOrbit(position, velocity, gravitationalParameter);
+    if (!orbit) return linearMotion();
+    const { inverseSemiMajorAxis, eccentricity, periapsisAxis, transverseAxis } = orbit;
     let orbitalState;
     if (inverseSemiMajorAxis > 0 && eccentricity < 1) {
       orbitalState = advanceEllipse(orbit, days);
@@ -153,6 +652,7 @@
 
     // Project the in-plane solution back into the original 3D frame.
     const { x, y, vx, vy } = orbitalState;
+    /** @type {OrbitStep} */
     const result = {
       position: mapVector(
         periapsisAxis,
@@ -169,12 +669,6 @@
       result.solarDistance = { a: 1 / inverseSemiMajorAxis, e: eccentricity };
     return result;
   }
-
-  // Positions in AU, velocities in AU/day, masses in solar masses and radii in km.
-  const G = 0.0002959122082855911; // AU³ / (solar mass × day²)
-  const EARTH_MASS_IN_SOLAR_MASSES = 3.0034896e-6;
-  const KM_PER_AU = 149597870.7;
-  const SECONDS_PER_DAY = 86400;
 
   /** @import {CelestialBody} from '../types/simulation' */
   /**
@@ -233,7 +727,7 @@
             (secondBody.kind === 'planet' || secondBody.kind === 'moon')
           ) {
             const onset =
-              (tides.tideSettings.startRadii * Math.max(firstBody.radius, secondBody.radius)) /
+              (simulation.tideSettings.startRadii * Math.max(firstBody.radius, secondBody.radius)) /
               KM_PER_AU;
             if (
               separation < onset * 1.1 ||
@@ -257,7 +751,10 @@
       const strongest = new Map();
       for (const [a, b, start] of encounters) {
         const end = KM_PER_AU * Math.hypot(...a.position.map((x, k) => x - b.position[k]));
-        const outer = Math.min(start, tides.tideSettings.startRadii * Math.max(a.radius, b.radius));
+        const outer = Math.min(
+          start,
+          simulation.tideSettings.startRadii * Math.max(a.radius, b.radius),
+        );
         const inner = Math.max(end, a.radius + b.radius);
         if (outer <= inner) continue;
         const seconds = (stepDays * SECONDS_PER_DAY * (outer - inner)) / (start - end);
@@ -265,7 +762,7 @@
           [a, b],
           [b, a],
         ]) {
-          const stress = tides.tideStress(body, other, (outer + inner) / 2);
+          const stress = tides.tideStress(body, other, (outer + inner) / 2, simulation.tideSettings);
           if (stress > (strongest.get(body)?.stress || 0))
             strongest.set(body, { source: other.id, stress, seconds });
         }
@@ -395,8 +892,8 @@
         if (parents.get(id) === 'sun' && orbit.solarDistance) {
           const { a, e } = orbit.solarDistance;
           overrides[id] =
-            ((primary.luminosity_solar ?? 1) * 3.828e26) /
-            (4 * Math.PI * (a * 149597870700) ** 2 * Math.sqrt(1 - e * e));
+            ((primary.luminosity_solar ?? 1) * SOLAR_LUMINOSITY_W) /
+            (4 * Math.PI * (a * METERS_PER_AU) ** 2 * Math.sqrt(1 - e * e));
         }
       for (let i = 0; i < 3; i++)
         for (const b of simulation.state.bodies)
@@ -412,7 +909,7 @@
    * @param {() => number} nowMilliseconds
    */
   function* advanceYearSteps(simulation, years, lab, nowMilliseconds) {
-    const days = years * 365.25;
+    const days = years * DAYS_PER_JULIAN_YEAR;
     const end = simulation.state.time + days;
     if (end > 1e10) throw new Error('O salto ultrapassa o limite de tempo do cenário.');
     const incoming = () =>
@@ -464,12 +961,13 @@
    * @param {number} time */
   function placeSatellite(body, parent, time) {
     const orbit = body.kepler;
+    if (!orbit) throw new Error('Satélite sem elementos orbitais.');
     let phase = orbit.mean + (2 * Math.PI * time) / orbit.period;
-    if (body.impact_origin?.birth_a) {
-      const origin = body.impact_origin;
+    const origin = body.impact_origin;
+    if (origin?.birth_a) {
       const age = Math.max(0, time - origin.formed);
       // Constant-Q tidal approximation: a^(13/2) grows linearly with time.
-      const tau = 365.25 * 5000;
+      const tau = DAYS_PER_JULIAN_YEAR * 5000;
       const log = Math.log1p(age / tau);
       const birthPeriod = 2 * Math.PI * Math.sqrt(origin.birth_a ** 3 / (G * parent.mass));
       phase =
@@ -587,40 +1085,10 @@
     }
   }
 
-  /** @template T
-   * @param {T} value
-   * @returns {T} */
-  function cloneJson(value) {
-    return JSON.parse(JSON.stringify(value));
-  }
-
-  /** @param {unknown} value
-   * @param {string} label
-   * @param {number} min
-   * @param {number} max */
-  const validateNumber = (value, label, min, max) => {
-    const n = Number(value);
-    if (
-      value === null ||
-      value === '' ||
-      typeof value === 'boolean' ||
-      !Number.isFinite(n) ||
-      n < min ||
-      n > max
-    )
-      throw new Error(`${label}: valor fora do intervalo ${min} a ${max}.`);
-    return n;
-  };
-  const validateVector = (v, label, max) => {
-    if (!Array.isArray(v) || v.length !== 3) throw new Error(`${label}: informe três coordenadas.`);
-    return /** @type {import('../types/simulation').Vector3} */ (
-      v.map((x) => validateNumber(x, label, -max, max))
-    );
-  };
-  const isHexColor = (x) => typeof x === 'string' && /^#[0-9a-f]{6}$/i.test(x);
-
   function migrateClock(environment, oldYears, newYears) {
-    const convert = (value) => Math.max(0, newYears - Math.max(0, oldYears - value) / 3652.5);
+    const legacyYearsPerJulianYear = 3652.5;
+    const convert = (value) =>
+      Math.max(0, newYears - Math.max(0, oldYears - value) / legacyYearsPerJulianYear);
     const civilization = environment.civilization;
     if (civilization) {
       civilization.history.forEach((x) => (x.years = convert(x.years)));
@@ -636,7 +1104,7 @@
             migrateClock(
               sample.visual.environment,
               sample.visual.environment.civilization?.years || 0,
-              Math.min(newYears, log.time / 365.25),
+              Math.min(newYears, log.time / DAYS_PER_JULIAN_YEAR),
             );
         }
   }
@@ -675,8 +1143,8 @@
         ].includes(b.kind)
       )
         throw new Error('Corpo inválido.');
-      if (id === 'sun' && (b.kind !== 'star' || mass <= 0))
-        throw new Error('Um corpo identificado como Sol deve ser uma estrela de massa positiva.');
+      if (id === 'sun' && ((b.kind !== 'star' && !compactKinds.includes(b.kind)) || mass <= 0))
+        throw new Error('O centro deve ser uma estrela ou remanescente de massa positiva.');
       let catalogFields = {};
       if (b.catalog && b.stream) catalogFields = { catalog: true };
       else if (b.catalog) {
@@ -709,9 +1177,11 @@
             }
           : {};
       const stellar =
-        b.kind === 'star' && b.luminosity_solar != null
-          ? { luminosity_solar: validateNumber(b.luminosity_solar, 'Luminosidade solar', 0, 1e8) }
-          : {};
+        b.kind === 'black_hole' && id === 'sun'
+          ? { luminosity_solar: 0 }
+          : (b.kind === 'star' || id === 'sun') && b.luminosity_solar != null
+            ? { luminosity_solar: validateNumber(b.luminosity_solar, 'Luminosidade solar', 0, 1e8) }
+            : {};
       const exoplanet =
         b.kind === 'planet' && ['gas', 'rock'].includes(b.exoplanet_class)
           ? { exoplanet_class: b.exoplanet_class }
@@ -742,7 +1212,7 @@
       if (b.parent && (!ids.has(b.parent) || b.parent === b.id))
         throw new Error('Corpo principal do satélite inválido.');
     const time = validateNumber(data.time, 'Tempo', 0, 1e10);
-    const speed = validateNumber(data.speed ?? 35, 'Velocidade', 0.1, 365);
+    const speed = validateSimulationSpeed(data.speed ?? 35);
     const epoch = data.epoch ?? '2000-01-01T12:00:00Z';
     if (
       typeof epoch !== 'string' ||
@@ -768,11 +1238,42 @@
     if (data.clock_version !== 2)
       for (const b of bodies)
         if (b.environment)
-          migrateClock(b.environment, b.environment.civilization?.years || 0, time / 365.25);
+          migrateClock(
+            b.environment,
+            b.environment.civilization?.years || 0,
+            time / DAYS_PER_JULIAN_YEAR,
+          );
     const history = collisions.validate(data);
     const system_id = typeof data.system_id === 'string' ? data.system_id.slice(0, 80) : null;
     const interstellar = expeditions.validate(data.interstellar);
+    const experiment = data.stellar_experiment;
+    let stellar_experiment = null;
+    if (experiment != null) {
+      const { before, mode, activity, captured } = experiment;
+      if (
+        !before ||
+        before.stellar_experiment != null ||
+        typeof before.paused !== 'boolean' ||
+        !['physical', 'free'].includes(mode) ||
+        (activity !== null && !activities.includes(activity)) ||
+        !Array.isArray(captured) ||
+        captured.length > 1000 ||
+        captured.some((name) => typeof name !== 'string' || name.length > 40)
+      )
+        throw new Error('Experimento estelar inválido.');
+      const restored = parseScenario(before, { collisions, lab, expeditions });
+      if (restored.system_id !== system_id || !restored.bodies.some((body) => body.id === 'sun'))
+        throw new Error('Sistema de origem inválido.');
+      stellar_experiment = {
+        before: { ...restored, version: 1, paused: before.paused },
+        mode,
+        activity,
+        captured: [...captured],
+        encounter: parseEncounter(experiment.encounter),
+      };
+    }
     return {
+      stellar_experiment,
       interstellar,
       system_id,
       bodies,
@@ -783,7 +1284,25 @@
       reference_frame,
       ...history,
       clock_version: 2,
-      paused: true,
+      paused: stellar_experiment && typeof data.paused === 'boolean' ? data.paused : true,
+    };
+  }
+
+  function parseEncounter(report) {
+    if (report == null) return undefined;
+    if (
+      typeof report.name !== 'string' ||
+      report.name.length > 40 ||
+      typeof report.fragmented !== 'boolean'
+    )
+      throw new Error('Relatório estelar inválido.');
+    return {
+      name: report.name,
+      fragmented: report.fragmented,
+      distanceKm: validateNumber(report.distanceKm, 'Distância', 0, 1e10),
+      incorporated: validateNumber(report.incorporated, 'Massa incorporada', 0, 1),
+      ejected: validateNumber(report.ejected, 'Massa ejetada', 0, 1),
+      energy: validateNumber(report.energy, 'Energia', 0, 1e60),
     };
   }
 
@@ -887,7 +1406,7 @@
 
       return;
     }
-    /** @type {PhysicalBody & {id?:string}} */
+    /** @type {(PhysicalBody & {id?:string}) | undefined} */
     let sun =
       kind === 'moon'
         ? state.bodies.find((b) => b.id === data.parent && b.kind === 'planet')
@@ -919,10 +1438,11 @@
       );
       velocity = mapVector(
         validateVector(data.velocity, 'Velocidade', 10000),
-        (x, k) => (x * SECONDS_PER_DAY) / KM_PER_AU + sun.velocity[k],
+        (x, k) => kmPerSecondToAuPerDay(x) + sun.velocity[k],
       );
     } else {
       if (data.mode && data.mode !== 'orbital') throw new Error('Modo de criação inválido.');
+      if (!('a' in data) || !('e' in data)) throw new Error('Informe semieixo e excentricidade.');
       const a = validateNumber(data.a, 'Semieixo', kind === 'moon' ? 1e-8 : 0.05, 1000);
       const e = validateNumber(data.e, 'Excentricidade', 0, 0.9999);
       const minimum =
@@ -933,8 +1453,8 @@
         throw new Error(
           'A órbita cruza a superfície do corpo principal. Aumente a distância ou reduza a excentricidade.',
         );
-      const inc = (validateNumber(data.inclination ?? 0, 'Inclinação', 0, 180) * Math.PI) / 180;
-      const mean = (validateNumber(data.phase ?? 0, 'Fase', 0, 360) * Math.PI) / 180;
+      const inc = degreesToRadians(validateNumber(data.inclination ?? 0, 'Inclinação', 0, 180));
+      const mean = degreesToRadians(validateNumber(data.phase ?? 0, 'Fase', 0, 360));
       let eccentric = e < 0.8 ? mean : Math.PI;
       for (let i = 0; i < 30; i++) {
         const correction =
@@ -947,8 +1467,8 @@
       const n = Math.sqrt((G * (sun.mass + mass)) / (a * a * a));
       const vx = (-a * n * Math.sin(eccentric)) / (1 - e * Math.cos(eccentric));
       const vy = (a * n * Math.sqrt(1 - e * e) * Math.cos(eccentric)) / (1 - e * Math.cos(eccentric));
-      const node = (validateNumber(data.node ?? 0, 'Nó ascendente', 0, 360) * Math.PI) / 180;
-      const arg = (validateNumber(data.arg ?? 0, 'Argumento de periélio', 0, 360) * Math.PI) / 180;
+      const node = degreesToRadians(validateNumber(data.node ?? 0, 'Nó ascendente', 0, 360));
+      const arg = degreesToRadians(validateNumber(data.arg ?? 0, 'Argumento de periélio', 0, 360));
       const cO = Math.cos(node);
       const sO = Math.sin(node);
       const cw = Math.cos(arg);
@@ -983,8 +1503,53 @@
     });
   }
 
-  /** @param {import('../../types/simulation').SimulationState} state
-   * @param {import('../../types/commands').CommandData['collision-launch']} data */
+  /** @import {SimulationState, CelestialBody} from '../../types/simulation' */
+  /** @param {SimulationState} state
+   * @param {CelestialBody} source
+   * @param {CelestialBody} target
+   * @param {number} available
+   * @param {(moon:CelestialBody)=>number} rotationPeriod */
+  function releaseMoons(state, source, target, available, rotationPeriod) {
+    // Only the selected projectile moves. Release its moons at their current
+    // inertial positions and velocities before changing the projectile's frame.
+    const moons = state.bodies.filter(
+      (b) => b.parent === source.id && b !== target && b.kind === 'moon' && !b.debris && !b.stream,
+    );
+    const released = [];
+    const catalogMoons = moons.filter((b) => b.catalog);
+    // Large systems (e.g. Saturn) exceed the dynamic body limit. Keep bound
+    // moons on heliocentric ellipses and reserve dynamic slots for escapees.
+    const sun = state.bodies.find((b) => b.id === 'sun');
+    const useSolarOrbits = catalogMoons.length > available && sun;
+    const solarOrbits = new Map();
+    for (const moon of catalogMoons) {
+      const orbit =
+        useSolarOrbits &&
+        !moon.impact_origin &&
+        catalogOrbit(
+          mapVector(moon.position, (x, k) => x - sun.position[k]),
+          mapVector(moon.velocity, (v, k) => v - sun.velocity[k]),
+          G * sun.mass,
+          state.time,
+        );
+      if (orbit) solarOrbits.set(moon, orbit);
+      else released.push(moon);
+    }
+    if (released.length > available)
+      throw new Error('Não há espaço para liberar as luas do projétil.');
+    for (const moon of moons) delete moon.parent;
+    for (const [moon, orbit] of solarOrbits) {
+      moon.rotation_period_days = rotationPeriod(moon);
+      moon.parent = 'sun';
+      moon.kepler = orbit;
+    }
+    if (target.parent === source.id) delete target.parent;
+    return released;
+  }
+
+  /** @param {SimulationState} state
+   * @param {import('../../types/commands').CommandData['collision-launch']} data
+   * @param {{lab: {rotationProfile(body: CelestialBody): {period: number}}, updateCatalog(): void}} services */
   function launchCollision(state, data, { lab, updateCatalog }) {
     const target = state.bodies.find((b) => b.id === data.target);
     const source = state.bodies.find((b) => b.id === data.source);
@@ -1001,20 +1566,26 @@
       source.mass > target.mass
     )
       throw new Error('Escolha um alvo maior e um projétil diferente, ambos com massa.');
-    const speed =
-      (validateNumber(data.speed ?? 12, 'Velocidade', 1, 100) * SECONDS_PER_DAY) / KM_PER_AU;
-    const angle = (validateNumber(data.angle ?? 25, 'Ângulo', 0, 65) * Math.PI) / 180;
-    if (
-      state.bodies.length > 974 ||
-      state.bodies.filter((b) => !b.catalog).length +
-        (source.catalog ? 1 : 0) +
-        (target.catalog ? 1 : 0) >
-        60
-    )
+    const speed = kmPerSecondToAuPerDay(validateNumber(data.speed ?? 12, 'Velocidade', 1, 100));
+    const angle = degreesToRadians(validateNumber(data.angle ?? 25, 'Ângulo', 0, 65));
+    const available =
+      60 -
+      state.bodies.filter((b) => !b.catalog).length -
+      Number(!!source.catalog) -
+      Number(!!target.catalog);
+    if (state.bodies.length > 974 || available < 0)
       throw new Error('Não há espaço para o experimento e seus detritos.');
     updateCatalog();
+
+    const released = releaseMoons(
+      state,
+      source,
+      target,
+      available,
+      (moon) => lab.rotationProfile(moon).period,
+    );
     const distance = ((target.radius + source.radius) * 1.6) / KM_PER_AU;
-    for (const b of [source, target]) {
+    for (const b of [source, target, ...released]) {
       if (b.catalog) b.rotation_period_days = lab.rotationProfile(b).period;
       delete b.catalog;
       delete b.kepler;
@@ -1035,6 +1606,8 @@
     state.speed = 0.1;
   }
 
+  /** @param {SimulationState} state
+   * @param {string} id */
   function launchDemoImpact(state, id) {
     const planet = state.bodies.find((b) => b.id === id && b.kind === 'planet' && b.mass > 0);
     if (!planet) throw new Error('Escolha um planeta para testar o impacto.');
@@ -1053,7 +1626,7 @@
       color: '#ffb078',
       position: [planet.position[0] + distance, planet.position[1], planet.position[2]],
       velocity: [
-        planet.velocity[0] - (20 * SECONDS_PER_DAY) / KM_PER_AU,
+        planet.velocity[0] - kmPerSecondToAuPerDay(20),
         planet.velocity[1],
         planet.velocity[2],
       ],
@@ -1091,6 +1664,9 @@
         this.playbackSpeed;
         /** @type {(progress: TimeProgress) => void} */
         this.onTimeProgress;
+        /** @type {((metric:string, milliseconds:number) => void) | undefined} */
+        this.recordTiming = undefined;
+        this.tideSettings = { ...collisions?.tideSettings };
         this.reset();
       }
 
@@ -1120,7 +1696,11 @@
 
       /** @param {number} days */
       advance(days) {
-        return integrate(this, days, lab, collisions);
+        if (!this.recordTiming) return integrate(this, days, lab, collisions);
+        const start = nowMilliseconds();
+        const result = integrate(this, days, lab, collisions);
+        this.recordTiming('physics', nowMilliseconds() - start);
+        return result;
       }
       jumpOrbits(days, landings) {
         return jumpOrbits(this, days, landings);
@@ -1225,9 +1805,7 @@
           case 'control': {
             const controls = data ?? {};
             const speed =
-              'speed' in controls
-                ? validateNumber(controls.speed, 'Velocidade', 0.1, 365)
-                : this.state.speed;
+              'speed' in controls ? validateSimulationSpeed(controls.speed) : this.state.speed;
             if ('paused' in controls && typeof controls.paused !== 'boolean')
               throw new Error('Estado de pausa inválido.');
             this.state.speed = speed;
@@ -1250,6 +1828,24 @@
             expeditions.launch(this.state, data);
             this.edit();
             break;
+          case 'stellar-launch':
+            launchAtStar(this.state, data);
+            this.edit();
+            break;
+          case 'stellar':
+            applyStellarExperiment(this.state, data);
+            this.edit();
+            break;
+          case 'stellar-undo': {
+            const before = this.state.stellar_experiment?.before;
+            if (!before) throw new Error('Não há experimento estelar para desfazer.');
+            Object.assign(this.state, before, {
+              revision: this.state.revision,
+              stellar_experiment: null,
+            });
+            this.edit();
+            break;
+          }
           case 'lab-open': {
             const body = this.state.bodies.find((b) => b.id === data.target);
             if (!body) throw new Error('Corpo não encontrado.');
@@ -1301,6 +1897,21 @@
             this.edit();
             break;
           }
+          case 'tides': {
+            const settings = { ...this.tideSettings, ...data };
+            this.tideSettings = {
+              rigidity: validateNumber(settings.rigidity, 'Rigidez', 0.1, 10),
+              maxStretch: validateNumber(settings.maxStretch, 'Alongamento', 0.01, 0.6),
+              startRadii: validateNumber(settings.startRadii, 'Início da maré', 2.1, 10),
+            };
+            break;
+          }
+          case 'resume':
+            // Internal handoff between engines. Legacy imports open paused.
+            this.load(data);
+            this.state.paused = data.paused;
+            this.state.engine = data.engine;
+            break;
           case 'reset':
             this.reset();
             break;
@@ -1312,12 +1923,18 @@
         }
         expeditions.update(
           this.state,
-          ['load', 'reset'].includes(path) ? 0 : this.state.time - previousTime,
+          ['load', 'resume', 'reset', 'stellar-undo'].includes(path)
+            ? 0
+            : this.state.time - previousTime,
         );
         this.state.energy_error = this.referenceEnergy
           ? Math.abs((this.energy() - this.referenceEnergy) / this.referenceEnergy)
           : 0;
-        return cloneJson(this.state);
+        if (!this.recordTiming) return cloneJson(this.state);
+        const start = nowMilliseconds();
+        const snapshot = cloneJson(this.state);
+        this.recordTiming('copy', nowMilliseconds() - start);
+        return snapshot;
       }
     }
     LocalSimulation.driftConic = driftConic;

@@ -1,4 +1,4 @@
-import { G } from '../core/physics/units.js';
+import { G, DAYS_PER_JULIAN_YEAR } from '../core/physics/units.js';
 /* Display-only interpolation; calculated snapshots remain immutable. */
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
@@ -61,7 +61,7 @@ export function createTimePlayback(getSolver) {
       this.current = initial;
       this.display = initial;
       this.seconds = seconds;
-      this.days = years * 365.25;
+      this.days = years * DAYS_PER_JULIAN_YEAR;
       // A condensate keeps its ID when it becomes a moon. Leave both stages
       // on the frame's simulation time, including births partway through a jump.
       this.rotation = new Map();

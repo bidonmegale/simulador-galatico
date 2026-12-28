@@ -1,3 +1,4 @@
+import { degreesToRadians } from '../../core/physics/units.js';
 import {
   clamp,
   TAU,
@@ -38,7 +39,7 @@ function orbitFrequencies(radius) {
 }
 function spiralPhase(radius) {
   return (
-    -Math.log(Math.max(100, radius) / 2200) / Math.tan((SPIRAL_MODEL.pitch_degrees * Math.PI) / 180)
+    -Math.log(Math.max(100, radius) / 2200) / Math.tan(degreesToRadians(SPIRAL_MODEL.pitch_degrees))
   );
 }
 function armStrength(radius) {

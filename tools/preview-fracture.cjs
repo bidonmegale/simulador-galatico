@@ -14,12 +14,10 @@ const tiles = entries
   )
   .join('');
 fs.writeFileSync(
-  'previews/fratura-planetaria.svg',
+  'docs/images/fratura-planetaria.svg',
   `<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="488" viewBox="0 0 1080 488"><rect width="100%" height="100%" fill="#080e19"/><g fill="#edf3ff" font-family="sans-serif"><text x="24" y="34" font-size="24">Impacto gigante · recomposição do planeta</text><text x="24" y="59" font-size="13">Capturas reais do shader · compressão, fluxo de material quente e acomodação gravitacional · sem sombras</text>${tiles}<text x="24" y="471" font-size="12" fill="#abc0d4">Lua → Terra. Vapor e detritos omitidos para mostrar o contorno. A cicatriz quente permanece; nenhum pedaço fica faltando.</text></g></svg>`,
 );
-for (const name of ['contato-0', 'contato-1', 'contato-2'])
-  fs.copyFileSync(path.join(source, name + '.png'), path.join('previews', name + '.png'));
-console.log('Preview updated: previews/fratura-planetaria.svg');
+console.log('Preview updated: docs/images/fratura-planetaria.svg');
 
 const flowEntries = [
   ['contato-fluxo-1', 'Contato · fusão localizada'],
@@ -33,7 +31,7 @@ const flowTiles = flowEntries
   )
   .join('');
 fs.writeFileSync(
-  'previews/fluxo-impacto.svg',
+  'docs/images/fluxo-impacto.svg',
   `<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="480"><rect width="100%" height="100%" fill="#080e19"/><g fill="#edf3ff" font-family="sans-serif"><text x="24" y="33" font-size="24">Material fundido · fluxo e acomodação</text><text x="24" y="58" font-size="13">Shader real · superfície íntegra e inteiramente iluminada, sem sombras</text>${flowTiles}<text x="24" y="463" font-size="12" fill="#abc0d4">Geometria e câmera fixas para isolar o fluxo. A temperatura e o resfriamento físico permanecem no modelo do cenário.</text></g></svg>`,
 );
-console.log('Preview updated: previews/fluxo-impacto.svg');
+console.log('Preview updated: docs/images/fluxo-impacto.svg');

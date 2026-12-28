@@ -1,6 +1,15 @@
-import { validateNumber, validateVector, isHexColor } from '../../core/validation.js';
+import { compactKinds, activities } from '../../domain/stars/model.js';
+import { DAYS_PER_JULIAN_YEAR } from '../../core/physics/units.js';
+import {
+  validateSimulationSpeed,
+  validateNumber,
+  validateVector,
+  isHexColor,
+} from '../../core/validation.js';
 function migrateClock(environment, oldYears, newYears) {
-  const convert = (value) => Math.max(0, newYears - Math.max(0, oldYears - value) / 3652.5);
+  const legacyYearsPerJulianYear = 3652.5;
+  const convert = (value) =>
+    Math.max(0, newYears - Math.max(0, oldYears - value) / legacyYearsPerJulianYear);
   const civilization = environment.civilization;
   if (civilization) {
     civilization.history.forEach((x) => (x.years = convert(x.years)));
@@ -16,7 +25,7 @@ function migrateClock(environment, oldYears, newYears) {
           migrateClock(
             sample.visual.environment,
             sample.visual.environment.civilization?.years || 0,
-            Math.min(newYears, log.time / 365.25),
+            Math.min(newYears, log.time / DAYS_PER_JULIAN_YEAR),
           );
       }
 }
@@ -55,8 +64,8 @@ export function parseScenario(data, { collisions, lab, expeditions }) {
       ].includes(b.kind)
     )
       throw new Error('Corpo inválido.');
-    if (id === 'sun' && (b.kind !== 'star' || mass <= 0))
-      throw new Error('Um corpo identificado como Sol deve ser uma estrela de massa positiva.');
+    if (id === 'sun' && ((b.kind !== 'star' && !compactKinds.includes(b.kind)) || mass <= 0))
+      throw new Error('O centro deve ser uma estrela ou remanescente de massa positiva.');
     let catalogFields = {};
     if (b.catalog && b.stream) catalogFields = { catalog: true };
     else if (b.catalog) {
@@ -89,9 +98,11 @@ export function parseScenario(data, { collisions, lab, expeditions }) {
           }
         : {};
     const stellar =
-      b.kind === 'star' && b.luminosity_solar != null
-        ? { luminosity_solar: validateNumber(b.luminosity_solar, 'Luminosidade solar', 0, 1e8) }
-        : {};
+      b.kind === 'black_hole' && id === 'sun'
+        ? { luminosity_solar: 0 }
+        : (b.kind === 'star' || id === 'sun') && b.luminosity_solar != null
+          ? { luminosity_solar: validateNumber(b.luminosity_solar, 'Luminosidade solar', 0, 1e8) }
+          : {};
     const exoplanet =
       b.kind === 'planet' && ['gas', 'rock'].includes(b.exoplanet_class)
         ? { exoplanet_class: b.exoplanet_class }
@@ -122,7 +133,7 @@ export function parseScenario(data, { collisions, lab, expeditions }) {
     if (b.parent && (!ids.has(b.parent) || b.parent === b.id))
       throw new Error('Corpo principal do satélite inválido.');
   const time = validateNumber(data.time, 'Tempo', 0, 1e10);
-  const speed = validateNumber(data.speed ?? 35, 'Velocidade', 0.1, 365);
+  const speed = validateSimulationSpeed(data.speed ?? 35);
   const epoch = data.epoch ?? '2000-01-01T12:00:00Z';
   if (
     typeof epoch !== 'string' ||
@@ -148,11 +159,42 @@ export function parseScenario(data, { collisions, lab, expeditions }) {
   if (data.clock_version !== 2)
     for (const b of bodies)
       if (b.environment)
-        migrateClock(b.environment, b.environment.civilization?.years || 0, time / 365.25);
+        migrateClock(
+          b.environment,
+          b.environment.civilization?.years || 0,
+          time / DAYS_PER_JULIAN_YEAR,
+        );
   const history = collisions.validate(data);
   const system_id = typeof data.system_id === 'string' ? data.system_id.slice(0, 80) : null;
   const interstellar = expeditions.validate(data.interstellar);
+  const experiment = data.stellar_experiment;
+  let stellar_experiment = null;
+  if (experiment != null) {
+    const { before, mode, activity, captured } = experiment;
+    if (
+      !before ||
+      before.stellar_experiment != null ||
+      typeof before.paused !== 'boolean' ||
+      !['physical', 'free'].includes(mode) ||
+      (activity !== null && !activities.includes(activity)) ||
+      !Array.isArray(captured) ||
+      captured.length > 1000 ||
+      captured.some((name) => typeof name !== 'string' || name.length > 40)
+    )
+      throw new Error('Experimento estelar inválido.');
+    const restored = parseScenario(before, { collisions, lab, expeditions });
+    if (restored.system_id !== system_id || !restored.bodies.some((body) => body.id === 'sun'))
+      throw new Error('Sistema de origem inválido.');
+    stellar_experiment = {
+      before: { ...restored, version: 1, paused: before.paused },
+      mode,
+      activity,
+      captured: [...captured],
+      encounter: parseEncounter(experiment.encounter),
+    };
+  }
   return {
+    stellar_experiment,
     interstellar,
     system_id,
     bodies,
@@ -163,6 +205,24 @@ export function parseScenario(data, { collisions, lab, expeditions }) {
     reference_frame,
     ...history,
     clock_version: 2,
-    paused: true,
+    paused: stellar_experiment && typeof data.paused === 'boolean' ? data.paused : true,
+  };
+}
+
+function parseEncounter(report) {
+  if (report == null) return undefined;
+  if (
+    typeof report.name !== 'string' ||
+    report.name.length > 40 ||
+    typeof report.fragmented !== 'boolean'
+  )
+    throw new Error('Relatório estelar inválido.');
+  return {
+    name: report.name,
+    fragmented: report.fragmented,
+    distanceKm: validateNumber(report.distanceKm, 'Distância', 0, 1e10),
+    incorporated: validateNumber(report.incorporated, 'Massa incorporada', 0, 1),
+    ejected: validateNumber(report.ejected, 'Massa ejetada', 0, 1),
+    energy: validateNumber(report.energy, 'Energia', 0, 1e60),
   };
 }

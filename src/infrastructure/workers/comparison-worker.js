@@ -8,6 +8,7 @@ if (typeof document === 'undefined' && typeof self !== 'undefined') {
         self.ORBITA_INITIAL = event.data.initial;
         reference = new self.OrbitaLocalSimulation();
         reference.load(event.data.initial);
+        if (event.data.tideSettings) reference.request('tides', event.data.tideSettings);
       }
       self.postMessage(orbitaReferenceStep(reference, event.data.actual));
     } catch (error) {

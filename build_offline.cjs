@@ -11,10 +11,12 @@ async function buildOffline() {
   const write = (name, text) => fs.writeFileSync(path.join(staticDir, name), text);
   write(
     'star-catalog.js',
-    'window.ORBITA_STAR_CATALOG = ' + JSON.stringify(JSON.parse(read('star_catalog.json'))) + ';\n',
+    'window.ORBITA_STAR_CATALOG = ' +
+      JSON.stringify(JSON.parse(read('data/star_catalog.json'))) +
+      ';\n',
   );
-  const profiles = JSON.parse(read('lab_profiles.json')).profiles;
-  const initial = JSON.parse(read('initial-state.json'));
+  const profiles = JSON.parse(read('data/lab_profiles.json')).profiles;
+  const initial = JSON.parse(read('data/initial-state.json'));
   initial.clock_version = 2;
   const now = new Date();
   initial.epoch = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()))
@@ -45,28 +47,10 @@ async function buildOffline() {
   write(
     'comet-presets.js',
     'window.ORBITA_COMETS = ' +
-      JSON.stringify(JSON.parse(read('comet_catalog.json')).comets) +
+      JSON.stringify(JSON.parse(read('data/comet_catalog.json')).comets) +
       ';\n',
   );
-  const earth = earthImage.toString('base64');
-  const materials = JSON.parse(read('static/assets/surfaces/manifest.json'));
-  const surfaces = {};
-  for (const [name, filename] of Object.entries(materials.maps))
-    surfaces[name] =
-      'data:image/png;base64,' +
-      fs.readFileSync(path.join(staticDir, 'assets/surfaces', filename)).toString('base64');
-  write(
-    'planet-assets.js',
-    'window.ORBITA_PLANET_ASSETS = ' +
-      JSON.stringify({
-        earthClouds:
-          'data:image/png;base64,' +
-          fs.readFileSync(path.join(staticDir, 'assets/earth-clouds.png')).toString('base64'),
-        earth: 'data:image/png;base64,' + earth,
-        surfaces,
-      }) +
-      ';\n',
-  );
+  require('./tools/planet-textures.cjs').buildPlanetTextures(earthImage);
   // Each worker uses the same physics sources as the main window.
   function buildWorker(name, globalName) {
     const scripts = [
@@ -86,7 +70,7 @@ async function buildOffline() {
   buildWorker('time', 'ORBITA_TIME_WORKER');
 
   const offlineHtml = require('./tools/offline-html.cjs');
-  const filename = 'Abrir Galaxy Simulator.html';
+  const filename = 'index.html';
   function saveHtml(directory, html) {
     const file = path.join(directory, filename);
     fs.writeFileSync(file, html);

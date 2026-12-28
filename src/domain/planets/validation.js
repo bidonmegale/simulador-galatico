@@ -1,4 +1,4 @@
-import { finite } from './parameters.js';
+import { finite, MIN_COOLING_DAYS, MAX_COOLING_DAYS } from './parameters.js';
 import { projectileComposition } from './composition.js';
 import { gameValidate } from './civilization.js';
 
@@ -76,7 +76,12 @@ function validate(raw) {
       throw new Error('Reservatório de magma inválido.');
     e.impact_thermal = {
       capacity_j_k: finite(t.capacity_j_k, 'Capacidade da rocha', 1, 1e40),
-      cooling_days: finite(t.cooling_days, 'Resfriamento da rocha', 365.25, 365.25 * 1e7),
+      cooling_days: finite(
+        t.cooling_days,
+        'Resfriamento da rocha',
+        MIN_COOLING_DAYS,
+        MAX_COOLING_DAYS,
+      ),
       resurfaced: finite(t.resurfaced, 'Crosta refundida', 0, 1),
     };
   }

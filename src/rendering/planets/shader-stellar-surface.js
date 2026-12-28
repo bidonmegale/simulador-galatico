@@ -37,6 +37,27 @@ float granulation(vec3 p) {
 // Cool dwarfs, extended envelopes and hot photospheres blend continuously.
 // These are visual weights, independent of the simulated spin and irradiance.
 uniform vec3 uStellar;
+// A bundle of rising magnetic loops opens into a departing front. Distances
+// are in stellar radii. Stagger the cycles so the regions peak in turn.
+float plasmaEjection(float lateral, float height, float cycle, float turbulence,
+                     float strands, float pixel) {
+  if (cycle > .48 || abs(lateral) > .44) return 0.;
+  float rise = smoothstep(0., .32, cycle);
+  float release = smoothstep(.19, .48, cycle);
+  float intensity = smoothstep(0., .085, cycle) * (1. - smoothstep(.26, .48, cycle));
+  float width = .075 + .082 * rise + .094 * release;
+  float x = (lateral - height * (.42 + .18 * turbulence)) / width;
+  float y = (height - .24 * release) / (.085 + .184 * rise);
+  float shell = length(vec2(x, y)) + .16 * turbulence;
+  float distanceToFront = abs(shell - 1.);
+  float braid = sin(45. * shell + strands * 3. - cycle * 26. + x * 2.);
+  float contrast = 1. - smoothstep(.002, .012, pixel);
+  float ropes = .48 + contrast * (.36 * braid + .16 * sin(79. * shell - cycle * 38.));
+  float front = exp(-distanceToFront * 12.) + ropes * exp(-distanceToFront * 3.8);
+  float wake = exp(-abs(x) * 2.4) * (1. - smoothstep(.55, 1.2, y)) * release;
+  return intensity * (front + wake) * (.46 + 1.24 * strands);
+}
+
 vec4 stellarSurface(vec2 q) {
   float dwarf = uStellar.x, giant = uStellar.y, blue = uStellar.z;
   float seed = mod(uSurfaceSeed, 73.);
@@ -78,7 +99,7 @@ vec4 stellarSurface(vec2 q) {
     corona += blue * (.3 + 1.5 * pow(rays, 3.)) * exp(-h * 7.);
     // Fold nested loops back into the limb. The field is sampled in
     // rotating body coordinates so the prominences follow camera motion.
-    float arc = 0.;
+    float arc = 0., ejecta = 0.;
     for (int i = 0; i < 3; i++) {
       float k = float(i);
       float angle = 2.1 * k + .2 + phase;
@@ -86,7 +107,13 @@ vec4 stellarSurface(vec2 q) {
       float along = dot(point, axis);
       float slope = length(cross(point, axis));
       float span = (.106 + .042 * k) * max(.4, slope) * (1. + .4 * giant - .22 * dwarf);
-      float dx = (along + .19 * sin(k * 2.4 + phase + time * .027) - .27 * h) / span;
+      float latitude = along + .19 * sin(k * 2.4 + phase + time * .027);
+      float dx = (latitude - .27 * h) / span;
+      float cycle = fract(time / 24. + k / 3. + .13 + seed * .127);
+      // Select one side of the magnetic belt instead of mirroring the eruption.
+      float side = dot(point, vec3(-sin(angle), cos(angle), .28));
+      ejecta += smoothstep(-.32, .38, side) * smoothstep(.26, .69, slope) *
+                plasmaEjection(latitude, h, cycle, field - .5, strands, pixel);
       float dy = h / ((.15 + .062 * sin(k * 4. + .8 + phase + time * .057)) *
                       (1. + .44 * dwarf - .37 * giant));
       float shell = length(vec2(dx, dy));
@@ -101,8 +128,11 @@ vec4 stellarSurface(vec2 q) {
     }
     arc *= (1. - smoothstep(.009, .057, pixel)) * activityScale *
            (1. + 1.7 * dwarf - .78 * blue - .55 * giant);
-    float alpha = (1. - exp(-corona - 1.35 * arc)) * (1. - smoothstep(.24, .38, h));
-    return vec4(mix(ember, hot, clamp(.37 * corona + .54 * arc, 0., 1.)), alpha);
+    ejecta *= (1. + .48 * dwarf - .42 * giant) * (1. - smoothstep(.013, .036, pixel));
+    float emission = 1.65 * arc + 2.6 * ejecta;
+    float alpha = (1. - exp(-corona - emission)) * (1. - smoothstep(.265, .38, h));
+    vec3 plasma = mix(ember, tint, smoothstep(0., 1.1, corona + emission));
+    return vec4(mix(plasma, hot, smoothstep(.7, 3.4, corona + emission)), alpha);
   }
   float footprint = pixel / max(.13, sqrt(1. - r * r));
   float resolved = 1. - smoothstep(.005, .026, footprint);
@@ -138,6 +168,13 @@ vec4 stellarSurface(vec2 q) {
     float stream = plasmaNoise(origin * vec3(7., 7., 40.) + 1.2 * large + time * .03);
     heat = mix(heat, .54 + .14 * (stream - .5) + .22 * (field - .5) + .12 * (grain - .5), blue);
   }
+  // Follow the contours of the magnetic regions across the photosphere.
+  float ribbon = abs(faculae - .63 + .09 * sin(large * 16. + time * .29 + field));
+  float ribbonFlux = exp(-ribbon * 42.) * smoothstep(.46, .81, large) * resolved;
+  heat += ribbonFlux * (.22 + .23 * field);
+  // Compress highlights as the disk fills the frame, retaining convective detail.
+  float exposure = smoothstep(1., 3.6, uZoom);
+  heat = heat * (1. - .14 * exposure) - .055 * warmth;
   vec3 color = mix(ember, tint, smoothstep(.03, .56, heat));
   color = mix(color, hot, smoothstep(.43, .92, heat));
   float spots = plasmaNoise(origin * (49. - 16. * activityScale) + field * .87 +

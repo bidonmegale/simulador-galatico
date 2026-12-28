@@ -30,10 +30,16 @@ interface StarCatalog {
 interface Window {
   ORBITA_INITIAL: import('./simulation').InitialState;
   ORBITA_STAR_CATALOG: StarCatalog;
-  ORBITA_COMETS: typeof import('../../comet_catalog.json').comets;
-  ORBITA_LAB_PROFILES: typeof import('../../lab_profiles.json').profiles;
+  ORBITA_COMETS: typeof import('../../data/comet_catalog.json').comets;
+  ORBITA_LAB_PROFILES: typeof import('../../data/lab_profiles.json').profiles;
   ORBITA_EARTH_WATER: { width: number; height: number; hex: string };
-  ORBITA_PLANET_ASSETS: { earth: string; earthClouds: string; surfaces: Record<string, string> };
+  ORBITA_PLANET_ASSETS: {
+    earth: string;
+    earthClouds: string;
+    surfaces: Record<string, string>;
+    detailFiles?: Record<string, string>;
+    base?: string;
+  };
   ORBITA_TIME_WORKER: string;
   ORBITA_COMPARISON_WORKER: string;
   OrbitaLab: typeof import('../domain/planets/lab.js').lab;

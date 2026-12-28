@@ -3,6 +3,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { parseAst } = require('rollup/parseAst');
+const { placeSatellite } = require('../src/core/physics/satellites.js');
+const { addBody } = require('../src/application/commands/add-body.js');
 const { driftConic } = require('../src/core/physics/conics.js');
 const { totalEnergy, accelerationsFor } = require('../src/core/physics/gravity.js');
 const { G } = require('../src/core/physics/units.js');
@@ -51,6 +53,16 @@ assert.deepEqual(accelerationsFor(bodies), [
 assert.equal(contact([0, 0, 0], [4, 0, 0], [3, 0, 0], [3, 0, 0], 1), 0.5);
 const circle = driftConic([1, 0, 0], [0, Math.sqrt(G), 0], G, Math.PI / Math.sqrt(G));
 assert(Math.abs(circle.position[0] + 1) < 1e-12);
+
+assert.throws(() => placeSatellite(bodies[1], bodies[0], 0), /sem elementos orbitais/);
+const orbitalState = { bodies: [{ ...bodies[0], id: 'sun' }] };
+for (const partialOrbit of [{ a: 1 }, { e: 0 }]) {
+  assert.throws(
+    () => addBody(orbitalState, { name: 'Teste', mass: 1, radius: 1, ...partialOrbit }),
+    /semieixo e excentricidade/,
+  );
+  assert.equal(orbitalState.bodies.length, 1);
+}
 
 const Simulation = createSimulation({
   initialState: () => ({ bodies, time: 0 }),

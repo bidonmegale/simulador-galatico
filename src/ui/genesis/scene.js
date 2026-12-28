@@ -1,3 +1,4 @@
+import { KM_PER_AU } from '../../core/physics/units.js';
 import { clamp, ease } from './timing.js';
 export function genesisCamera({
   width,
@@ -67,6 +68,7 @@ export function drawScene(context, width, height, now, renderer, planetGraphics,
       { ...scene.effect, pausedAt: null },
       body,
       scene.effect.born + scene.contactSeconds * 1000,
+      renderer.tideSettings,
     );
     const anchor = ((frame?.radius ?? body.radius) / body.radius) * (1 + 0.35 * span);
     const coordinate = (i) =>
@@ -134,7 +136,7 @@ export function drawScene(context, width, height, now, renderer, planetGraphics,
   let newborn;
   if (scene.finished && moon && sequence) {
     const position = moon.position.map(
-      (v, k) => ((v - body.position[k]) * 149597870.7) / body.radius,
+      (v, k) => ((v - body.position[k]) * KM_PER_AU) / body.radius,
     );
     const [dx, dy, dz] = position;
     const plane = Math.hypot(dx, dy);

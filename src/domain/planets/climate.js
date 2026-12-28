@@ -1,7 +1,20 @@
+import { irradiance as stellarIrradiance } from '../stars/model.js';
+import { SECONDS_PER_DAY } from '../../core/physics/units.js';
 import { inputs } from './inputs.js';
-import { MSUN, AU, YEAR_DAYS, SIGMA, clone, G, clamp } from './parameters.js';
+import {
+  MSUN,
+  YEAR_DAYS,
+  MIN_COOLING_DAYS,
+  MAX_COOLING_DAYS,
+  SIGMA,
+  clone,
+  G,
+  clamp,
+} from './parameters.js';
 import { gameEnsure } from './population.js';
 
+// Preserve the rounded mass at the historical density classification boundaries.
+const classificationEarthMassKg = 5.972e24;
 function giant(b) {
   if (!b || b.kind !== 'planet' || b.mass <= 0 || b.radius <= 0) return false;
   if (
@@ -11,22 +24,26 @@ function giant(b) {
   )
     return true;
   const density = (b.mass * MSUN) / ((4 / 3) * Math.PI * (b.radius * 1000) ** 3);
-  return b.radius >= 15000 && b.mass * MSUN >= 10 * 5.972e24 && density >= 100 && density <= 3000;
+  return (
+    b.radius >= 15000 &&
+    b.mass * MSUN >= 10 * classificationEarthMassKg &&
+    density >= 100 &&
+    density <= 3000
+  );
 }
 function supported(b) {
   if (!b || !['planet', 'moon'].includes(b.kind) || b.mass <= 0 || b.radius_unknown) return false;
   if (giant(b)) return true;
   if (b.kind === 'moon' || ['Terra', 'Marte', 'Mercúrio', 'Vênus'].includes(b.name)) return true;
   const density = (b.mass * MSUN) / ((4 / 3) * Math.PI * (b.radius * 1000) ** 3);
-  return b.mass * MSUN < 20 * 5.972e24 && density >= 1200 && density <= 20000;
+  return b.mass * MSUN < 20 * classificationEarthMassKg && density >= 1200 && density <= 20000;
 }
 function flux(body, state) {
   if (state.flux_overrides && Number.isFinite(state.flux_overrides[body.id]))
     return state.flux_overrides[body.id];
   const sun = state.bodies.find((b) => b.id === 'sun');
   if (!sun || sun.id === body.id) return 0;
-  const r = Math.hypot(...body.position.map((v, k) => v - sun.position[k])) * AU;
-  return r > 0 ? ((sun.luminosity_solar ?? 1) * 3.828e26) / (4 * Math.PI * r * r) : 0;
+  return stellarIrradiance(sun, body);
 }
 /** @param {import('../../types/simulation').CelestialBody} body
  * @param {Pick<import('../../types/simulation').SimulationState,'bodies'|'time'>} state
@@ -92,7 +109,7 @@ function analyseGiant(body, state) {
       (SIGMA *
         (temperatureKelvin + target) *
         (temperatureKelvin * temperatureKelvin + target * target)) /
-      86400,
+      SECONDS_PER_DAY,
     0.1,
     1e6,
   );
@@ -245,7 +262,7 @@ function analyse(body, state) {
       (SIGMA *
         (Math.max(temperatureKelvin, 30) + Math.max(target, 3)) *
         (Math.max(temperatureKelvin, 30) ** 2 + Math.max(target, 3) ** 2)) /
-      86400,
+      SECONDS_PER_DAY,
     0.1,
     1e6,
   );
@@ -332,7 +349,11 @@ function formImpactMoon(body, state) {
   if (body.impact_origin?.birth_a) body.color = '#fff1ae';
   e.impact_thermal = {
     capacity_j_k: capacity,
-    cooling_days: clamp((capacity * 2500) / (area * 30000) / 86400, YEAR_DAYS, YEAR_DAYS * 1e7),
+    cooling_days: clamp(
+      (capacity * 2500) / (area * 30000) / SECONDS_PER_DAY,
+      MIN_COOLING_DAYS,
+      MAX_COOLING_DAYS,
+    ),
     resurfaced: 1,
   };
   e.history = [];

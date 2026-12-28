@@ -58,7 +58,7 @@ function element(id = '') {
     setPointerCapture() {},
     scrollIntoView() {},
     getBoundingClientRect: () => ({ left: 0, top: 0, width: 600, height: 420 }),
-    getContext: (kind) => (kind === 'webgl' ? gl : graphics),
+    getContext: (kind) => (kind === 'webgl' || kind === 'webgl2' ? gl : graphics),
     showModal() {
       this.open = true;
     },

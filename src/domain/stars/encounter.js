@@ -1,0 +1,120 @@
+/** @import {CelestialBody,Vector3} from '../../types/simulation' */
+import { validateNumber } from '../../core/validation.js';
+import {
+  G,
+  KM_PER_AU,
+  SOLAR_MASS_KG,
+  EARTH_MASS_IN_SOLAR_MASSES,
+  degreesToRadians,
+  kmPerSecondToAuPerDay,
+  auPerDayToMetersPerSecond,
+} from '../../core/physics/units.js';
+
+/** @param {CelestialBody} body */
+export function launchable(body) {
+  return (
+    ['planet', 'moon', 'asteroid', 'comet'].includes(body.kind) &&
+    !body.debris &&
+    !body.stream &&
+    body.mass > 0
+  );
+}
+
+/** @param {CelestialBody[]} bodies
+ * @param {import('../../types/commands').CommandData['stellar-launch']} input */
+export function predictEncounter(bodies, input) {
+  const star = bodies.find((b) => b.id === 'sun');
+  if (!star || star.kind !== 'star')
+    throw new Error('O lançamento exige uma estrela com fotosfera.');
+  const source = bodies.find((b) => b.id === input.source);
+  if (input.source !== '' && (!source || !launchable(source)))
+    throw new Error('Projétil indisponível.');
+  if (
+    !['physical', 'free'].includes(input.mode) ||
+    !['rock', 'air', 'gas'].includes(input.material)
+  )
+    throw new Error('Modo ou material inválido.');
+  const mass =
+    validateNumber(input.mass, 'Massa terrestre', 1e-15, 4000) * EARTH_MASS_IN_SOLAR_MASSES;
+  const radius = validateNumber(input.radius, 'Raio em km', 0.001, 200000);
+  const speed = kmPerSecondToAuPerDay(validateNumber(input.speed, 'Velocidade em km/s', 1, 10000));
+  const direction = degreesToRadians(validateNumber(input.direction, 'Direção', -360, 360));
+  const angle = degreesToRadians(validateNumber(input.angle, 'Incidência', 0, 90));
+  const clearance = validateNumber(input.clearance, 'Folga em raios estelares', 0, 4);
+  const hit = clearance === 0;
+  const distanceKm = star.radius * (1 + clearance) + radius;
+  const closest = distanceKm / KM_PER_AU;
+  const start = (6 * (star.radius + radius)) / KM_PER_AU;
+  const mu = G * (star.mass + mass);
+  // Energia específica e momento angular fixam o primeiro contato na perna
+  // de entrada, inclusive na tangência. Na passagem, a mira fixa o periastro.
+  const terminalSpeed = Math.sqrt(speed ** 2 + 2 * mu * (1 / closest - 1 / start));
+  const momentum = closest * terminalSpeed * (hit ? Math.sin(angle) : 1);
+  if (momentum >= start * speed)
+    throw new Error('Aumente a velocidade ou reduza a folga ou o ângulo.');
+  const parameter = momentum ** 2 / mu;
+  const eccentricity = Math.hypot(
+    parameter / start - 1,
+    (momentum * Math.sqrt(speed ** 2 - (momentum / start) ** 2)) / mu,
+  );
+  /** @param {number} r */
+  const anomaly = (r) => Math.acos(Math.max(-1, Math.min(1, (parameter / r - 1) / eccentricity)));
+  const initial = anomaly(start);
+  // Amostrar em raio concentra pontos no periastro sem singularidade no tiro radial.
+  const path = [];
+  for (let i = 0; i <= (hit ? 120 : 240); i++) {
+    const r = closest + (start - closest) * ((i - 120) / 120) ** 2;
+    const theta = direction + initial + (i > 120 ? 1 : -1) * anomaly(r);
+    path.push({ x: r * Math.cos(theta), y: r * Math.sin(theta), r, theta });
+  }
+  /** @param {number} theta @param {number} sign @returns {Vector3} */
+  function velocity(theta, sign) {
+    const tangent = momentum / start;
+    const radial = sign * Math.sqrt(speed ** 2 - tangent ** 2);
+    return [
+      radial * Math.cos(theta) - tangent * Math.sin(theta),
+      radial * Math.sin(theta) + tangent * Math.cos(theta),
+      0,
+    ];
+  }
+  // Limite de Roche fluido para gás, aproximação rígida para rocha.
+  const rocheKm = (input.material === 'gas' ? 2.44 : 1.26) * radius * Math.cbrt(star.mass / mass);
+  const fragmented = rocheKm > distanceKm;
+  const energy = hit
+    ? ((0.5 * SOLAR_MASS_KG * mass * star.mass) / (star.mass + mass)) *
+      auPerDayToMetersPerSecond(terminalSpeed) ** 2
+    : 0;
+  // Fração ilustrativa limitada, crescente com a energia e a incidência rasante.
+  const bindingEnergy =
+    mass * SOLAR_MASS_KG * auPerDayToMetersPerSecond(Math.sqrt(mu / closest)) ** 2;
+  const ejected =
+    mass * Math.min(0.45, (energy / bindingEnergy) * (0.05 + 0.1 * Math.sin(angle) ** 2));
+  const incorporated = hit ? mass - ejected : 0;
+  if (star.mass + incorporated > 600) throw new Error('Massa final acima de 600 M☉.');
+  if (
+    !hit &&
+    ((!source && bodies.length >= 1000) ||
+      ((!source || source.catalog) && bodies.filter((b) => !b.catalog).length >= 60))
+  )
+    throw new Error('Sem espaço para mais um corpo dinâmico.');
+  const report = {
+    name: source?.name ?? 'Projétil estelar',
+    fragmented,
+    distanceKm,
+    incorporated,
+    ejected,
+    energy,
+  };
+  return {
+    star,
+    source,
+    mass,
+    radius,
+    path,
+    report,
+    rocheKm,
+    material: input.material,
+    incoming: velocity(direction, -1),
+    outgoing: velocity(path[path.length - 1].theta, 1),
+  };
+}

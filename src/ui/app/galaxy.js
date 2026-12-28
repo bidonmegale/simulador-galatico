@@ -1,3 +1,5 @@
+import { stellarDistance } from './stellar-lab.js';
+import { DAYS_PER_JULIAN_YEAR } from '../../core/physics/units.js';
 import { createGalaxyPanel } from './galaxy-panel.js';
 import {
   createLocalSimulation,
@@ -89,7 +91,7 @@ export function createGalaxyController({
     const brand = /** @type {HTMLElement} */ (document.querySelector('.brand'));
     if (brand) brand.inert = false;
     if (!resumeCivilization) {
-      navigationSpeed(35);
+      if (!simulationSession.snapshot.stellar_experiment) navigationSpeed(35);
       navigationState.selected = null;
       navigationState.systemRoot = null;
       navigationState.following = false;
@@ -109,8 +111,20 @@ export function createGalaxyController({
     if (id !== 'sun' && !exoplanetSystem(id)) return;
     galaxyState.switchingSystem = true;
     try {
-      if (planetRenderer.graphicsDeferred && window.preparePlanetTextures)
-        await window.preparePlanetTextures();
+      if (planetRenderer.graphicsDeferred) {
+        await window.preparePlanetTextures?.();
+        const stages = {
+          overview: 'Preparando a visão geral…',
+          exploration: 'Preparando as superfícies dos planetas…',
+          impact: 'Preparando os efeitos de colisão…',
+        };
+        const progress = $('loading-progress');
+        await planetRenderer.prepareSystem(galaxyRenderer.get(id), (stage) => {
+          $('loading-label').textContent = stages[stage];
+          progress.value = Object.keys(stages).indexOf(stage) + 1;
+        });
+        progress.value = progress.max;
+      }
       const before = await api('state');
       const current = before.system_id || 'sun';
       if (id !== current) {
@@ -187,7 +201,7 @@ export function createGalaxyController({
     $('galaxy-date').dateTime = date.iso;
     $('galaxy-clock').textContent = date.clock;
     $('galaxy-elapsed').textContent =
-      number(simulationSession.snapshot.time / 365.25, 2) +
+      number(simulationSession.snapshot.time / DAYS_PER_JULIAN_YEAR, 2) +
       ' anos decorridos · ' +
       number(simulationSession.snapshot.speed, 1) +
       ' dias/s';
@@ -286,14 +300,26 @@ export function createGalaxyController({
   };
   $('explore-close').onclick = () => {
     const body = simulationSession.snapshot?.bodies.find((b) => b.id === navigationState.selected);
-    if (navigationState.viewMode !== 'solar' || !body || !['planet', 'moon'].includes(body.kind))
+    if (
+      navigationState.viewMode !== 'solar' ||
+      !body ||
+      (body.id !== 'sun' && !['planet', 'moon'].includes(body.kind))
+    )
       return;
     // Re-arm proximity controls after a manual dismissal; they open on arrival.
     labUI.navigation(null, false, true);
     navigationState.following = true;
-    navigationState.targetDistance = Math.max(0.000002, (body.radius / AU) * 4);
+    navigationState.targetDistance =
+      body.id === 'sun' ? stellarDistance(body) : Math.max(0.000002, (body.radius / AU) * 4);
     beginCameraTransition(body.position, navigationState.yaw, navigationState.pitch);
     updateInspector();
+  };
+  $('stellar-simple').onclick = () => {
+    if (!simulationSession.snapshot?.bodies.some((b) => b.id === 'sun')) return;
+    leaveGalaxy();
+    navigationState.systemRoot = null;
+    navigationState.selected = 'sun';
+    $('explore-close').onclick();
   };
   $('follow').onclick = () => {
     navigationState.cameraTransition = null;
@@ -336,9 +362,6 @@ export function createGalaxyController({
       await api('reset');
       galaxyState.galaxyTimeOffset = 0;
       visitedSystems.clear();
-      sceneState.trails.clear();
-      sceneState.lastTrail = -Infinity;
-      sceneState.orbitStamp = -Infinity;
       home();
       toast('Sistema Solar reiniciado.');
     } catch (e) {
@@ -374,7 +397,7 @@ export function createGalaxyController({
   };
   $('save').onclick = async () => {
     try {
-      const snapshot = await api('state');
+      const snapshot = { ...(await api('state')) };
       snapshot.exploration = {
         version: 1,
         galaxy_days: galaxyDays(),
@@ -417,8 +440,7 @@ export function createGalaxyController({
           )
             throw new Error('Sistema salvo inválido.');
           const validator = createLocalSimulation();
-          validator.load(entry.scenario);
-          restored.set(entry.id, validator.request('state'));
+          restored.set(entry.id, validator.request('load', entry.scenario));
         }
       }
       const savedGalaxyDays = data.exploration?.galaxy_days;
@@ -432,11 +454,21 @@ export function createGalaxyController({
         savedGalaxyDays == null ? 0 : savedGalaxyDays - simulationSession.snapshot.time;
       visitedSystems.clear();
       for (const [id, scenario] of restored) visitedSystems.set(id, scenario);
-      sceneState.trails.clear();
-      sceneState.lastTrail = -Infinity;
-      sceneState.orbitStamp = -Infinity;
+      const snapshot = simulationSession.snapshot;
+      if (snapshot.stellar_experiment && snapshot.bodies.some((body) => body.id === 'sun')) {
+        // Abrir diretamente no centro evita que a navegação de uma lua
+        // substitua a velocidade gravada no experimento.
+        if (navigationState.viewMode === 'galaxy')
+          await openPlanetarySystem(snapshot.system_id || 'sun');
+        navigationState.systemRoot = null;
+        navigationState.selected = 'sun';
+      }
       home();
-      toast('Cenário carregado e pausado.');
+      toast(
+        simulationSession.snapshot.paused
+          ? 'Cenário carregado e pausado.'
+          : 'Cenário carregado em execução.',
+      );
     } catch (err) {
       toast(err instanceof SyntaxError ? 'Arquivo JSON inválido.' : err.message);
     } finally {

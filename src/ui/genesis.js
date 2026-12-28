@@ -1,3 +1,4 @@
+import { KM_PER_AU } from '../core/physics/units.js';
 import { getCollisions, getPlanetRenderer } from '../infrastructure/browser/services.js';
 /* Gênese: an observation director. All mass and accretion changes belong to the engine. */
 import { advanceTimeline } from './genesis/timeline.js';
@@ -13,6 +14,7 @@ export function createGenesis({ getState, api, renderer }) {
   const planetGraphics = getPlanetRenderer();
   let shot = null;
   let replay = null;
+  let pausedFrame = null;
   function start(target, source) {
     const state = getState();
     const host = state.bodies.find((b) => b.id === target);
@@ -22,7 +24,7 @@ export function createGenesis({ getState, api, renderer }) {
     const gap = Math.max(
       0,
       Math.hypot(...projectile.position.map((v, k) => v - host.position[k])) -
-        (host.radius + projectile.radius) / 149597870.7,
+        (host.radius + projectile.radius) / KM_PER_AU,
     );
     const speed = Math.hypot(...projectile.velocity.map((v, k) => v - host.velocity[k]));
     shot = {
@@ -50,6 +52,25 @@ export function createGenesis({ getState, api, renderer }) {
       evolving: false,
     };
 
+    openCinema();
+  }
+  function startStellar(stellar) {
+    shot = {
+      stellar,
+      title: stellar.title,
+      returnFocus: document.activeElement,
+      manual: false,
+      zoom: 1,
+      yaw: stellar.yaw,
+      pitch: 0.88,
+      seconds: 0,
+    };
+    replay = null;
+    openCinema();
+  }
+  function openCinema() {
+    $('genesis').setAttribute('data-stellar', String(!!shot.stellar));
+    $('genesis-result-label').textContent = shot.stellar ? 'Incorporado' : 'Luas';
     $('genesis-replay').hidden = true;
     scrubber.hidden = true;
     $('genesis').hidden = false;
@@ -59,7 +80,10 @@ export function createGenesis({ getState, api, renderer }) {
   }
   function close() {
     if (!shot) return;
+    pausedFrame = null;
     const focus = shot.returnFocus;
+    if (shot.stellar) $('genesis-pause').removeAttribute('disabled');
+    shot.stellar?.leaveCinema();
     renderer.projectileSprite = null;
     pointer = null;
     shot = null;
@@ -76,6 +100,7 @@ export function createGenesis({ getState, api, renderer }) {
     $('genesis-replay').focus?.({ preventScroll: true });
   }
   $('genesis-replay').onclick = () => {
+    if (shot?.stellar) return shot.stellar.replay();
     if (replay) {
       leaveReplay();
       return;
@@ -108,7 +133,11 @@ export function createGenesis({ getState, api, renderer }) {
     const scene = replay || shot;
     scene.yaw = scene.lastCamera?.yaw ?? scene.yaw;
     scene.pitch = scene.lastCamera?.pitch ?? scene.pitch;
-    if (!manual) {
+    if (!manual && shot.stellar) {
+      scene.yaw = shot.stellar.yaw;
+      scene.pitch = 0.88;
+      scene.zoom = 1;
+    } else if (!manual) {
       const auto = genesisCamera({
         width: 1,
         height: 1,
@@ -132,6 +161,7 @@ export function createGenesis({ getState, api, renderer }) {
     if (shot) cameraMode(!(replay || shot).manual);
   };
   $('genesis-pause').onclick = () => {
+    if (shot?.stellar) return shot.stellar.pause();
     if (!shot) return;
     if (replay) {
       if (replay.contactSeconds >= clipDuration) replay.contactSeconds = 0;
@@ -144,6 +174,7 @@ export function createGenesis({ getState, api, renderer }) {
     api('control', { paused: !resume }).catch(fail);
   };
   evolveButton.onclick = async () => {
+    if (shot?.stellar) return shot.stellar.changeSpeed();
     if (replay || !shot?.disk.some((p) => p.group) || shot.evolving || shot.finished) return;
     const current = shot;
     current.error = null;
@@ -200,10 +231,31 @@ export function createGenesis({ getState, api, renderer }) {
     }
   });
   function rate(snapshot) {
-    return playbackRate(shot, replay, snapshot);
+    return shot?.stellar ? 0 : playbackRate(shot, replay, snapshot);
   }
   function render(context, width, height, now) {
     if (!shot) return false;
+    if (shot.stellar) {
+      const scene = shot;
+      const time = scene.stellar.advance(now);
+      const camera = genesisCamera({
+        width,
+        height,
+        ...time,
+        manual: scene.manual,
+        yaw: scene.yaw,
+        pitch: scene.pitch,
+        reduced: renderer.reducedMotion,
+      });
+      camera.radius *= scene.zoom;
+      scene.lastCamera = camera;
+      context.fillStyle = '#040915';
+      context.fillRect(0, 0, width, height);
+      planetGraphics.drawStarfield(context, width, height, camera.yaw, camera.pitch, 0.73);
+      scene.stellar.render(context, width, height, now, camera);
+      scene.stellar.panel(scene.manual);
+      return true;
+    }
     const scene = replay || shot;
     const state = getState();
     const body = replay ? scene.clip.body : state.bodies.find((b) => b.id === scene.target);
@@ -211,6 +263,37 @@ export function createGenesis({ getState, api, renderer }) {
       close();
       return false;
     }
+
+    // O cinema ocupa o Canvas inteiro. Em pausa, conserve o quadro nele
+    // até mudar a câmera, o instante, o cenário ou uma textura assíncrona.
+    const paused = replay ? !replay.playing : state.paused;
+    if (paused && scene.event && !scene.evolving && !scene.pending) {
+      const inputs = [
+        context,
+        width,
+        height,
+        window.devicePixelRatio,
+        scene,
+        scene.contactSeconds,
+        scene.yaw,
+        scene.pitch,
+        scene.zoom,
+        scene.manual,
+        scene.error,
+        state.time,
+        state.revision,
+        renderer.available,
+        renderer.earthReady,
+        renderer.materialRevision,
+        renderer.reducedMotion,
+        renderer.tideSettings,
+      ];
+      if (pausedFrame && inputs.every((value, index) => value === pausedFrame[index])) {
+        scene.last = now;
+        return true;
+      }
+      pausedFrame = inputs;
+    } else pausedFrame = null;
 
     const frame = advanceTimeline({
       scene,
@@ -233,6 +316,7 @@ export function createGenesis({ getState, api, renderer }) {
   }
   return {
     start,
+    startStellar,
     close,
     rate,
     render,

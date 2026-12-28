@@ -3,7 +3,7 @@ const assert = require('node:assert/strict'),
   path = require('node:path'),
   vm = require('node:vm');
 const root = path.resolve(__dirname, '..'),
-  launcher = fs.readFileSync(path.join(root, 'Abrir Galaxy Simulator.html'), 'utf8');
+  launcher = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const offlineHtml = require('../tools/offline-html.cjs');
 assert.equal(launcher, offlineHtml(), 'Rebuild the offline launcher.');
 assert(Buffer.byteLength(launcher) < 256 * 1024, 'Keep large assets out of the launcher.');
@@ -57,7 +57,7 @@ function scan(dir) {
 }
 scan(root);
 assert.deepEqual(forbidden, [], 'The standalone project must not contain legacy runtime files.');
-const initial = JSON.parse(fs.readFileSync(path.join(root, 'initial-state.json'), 'utf8'));
+const initial = JSON.parse(fs.readFileSync(path.join(root, 'data', 'initial-state.json'), 'utf8'));
 assert.equal(initial.bodies.length, 469);
 assert.equal(initial.speed, 35);
 console.log(

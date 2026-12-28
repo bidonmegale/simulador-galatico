@@ -41,9 +41,13 @@ export function createApplicationState() {
       drag: null,
       pinched: false,
       compactAnimationTime: 0,
+      stellarPreview: null,
+      stellarShot: null,
     },
     simulationSession: {
       lastStateAt: 0,
+      scenarioGeneration: 0,
+      cancelTimeAdvance: null,
       timePlayback: null,
       lastPlaybackUI: 0,
       speedTimer: undefined,

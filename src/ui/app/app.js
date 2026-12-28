@@ -1,3 +1,4 @@
+import { setupStellarLab } from './stellar-lab.js';
 import {
   createGalaxyRenderer,
   createGenesis,
@@ -12,6 +13,7 @@ import {
   G,
 } from '../../core/physics/units.js';
 import { formatSimulationDate } from './calendar.js';
+import { createDiagnostics } from './diagnostics.js';
 import { createApplicationState } from './state.js';
 import { createClockController } from './clock.js';
 import { createSimulationController } from './simulation.js';
@@ -36,12 +38,17 @@ export function startApplication() {
     comparisonState,
   } = stateGroups;
   const localSimulation = createLocalSimulation();
+  const diagnostics = window.location?.search?.split(/[?&]/).includes('diagnostico=1')
+    ? createDiagnostics(simulationSession)
+    : undefined;
+  if (diagnostics) localSimulation.recordTiming = diagnostics.record;
   const $ = (id) => document.getElementById(id);
   const canvas = /** @type {HTMLCanvasElement} */ ($('universe'));
   const ctx = canvas.getContext('2d');
   const planetRenderer = createPlanetRenderer({ deferGraphics: true });
   const galaxyRenderer = createGalaxyRenderer();
 
+  const skyHost = () => galaxyRenderer.get(simulationSession.snapshot?.system_id || 'sun');
   const visitedSystems = new Map();
 
   const galaxyDays = () => (simulationSession.snapshot?.time || 0) + galaxyState.galaxyTimeOffset;
@@ -75,7 +82,20 @@ export function startApplication() {
     api: /** @type {typeof api} */ ((...args) => api(...args)),
     renderer: planetRenderer,
   });
+  const stellarLab = setupStellarLab({
+    genesis,
+    renderer: planetRenderer,
+    rgba: (color, alpha) => rgba(color, alpha),
+    $,
+    simulationSession,
+    api: /** @type {typeof api} */ ((...args) => api(...args)),
+    sceneState,
+    navigationState,
+    kinds,
+    home: () => home(),
+  });
   const labUI = createLab({
+    stellarLab,
     getState: () => simulationSession.snapshot,
     api: /** @type {typeof api} */ ((...args) => api(...args)),
     renderer: planetRenderer,
@@ -103,6 +123,7 @@ export function startApplication() {
   const { updateAdaptiveTime, toast, advanceTimeInWorker, adaptiveSpeedLimit } =
     createClockController({
       simulationSession,
+      galaxyState,
       navigationState,
       surfaceState,
       sceneState,
@@ -189,6 +210,8 @@ export function startApplication() {
     drawSphere,
     resize,
   } = createProjectionController({
+    skyHost,
+    planetRenderer,
     sceneState,
     navigationState,
     simulationSession,
@@ -201,6 +224,7 @@ export function startApplication() {
   });
 
   const { renderSurface, ringExtent, observeSite, observatoryFrame } = createObservatoryController({
+    skyHost,
     surfaceState,
     simulationSession,
     navigationState,
@@ -223,6 +247,7 @@ export function startApplication() {
     drawTrail,
     drawBodyLabels,
     drawBody,
+    drawBodies,
     bodyDisplayPosition,
     placeBodyLabels,
   } = createBodiesController({
@@ -265,6 +290,7 @@ export function startApplication() {
   });
 
   const { home, zoom, render } = createSceneController({
+    diagnostics,
     simulationSession,
     navigationState,
     galaxyState,
@@ -302,7 +328,7 @@ export function startApplication() {
     projectSceneBody,
     drawTrail,
     drawBodyLabels,
-    drawBody,
+    drawBodies,
     drawOrbitComparison,
     updateGraphicsStatus,
     selectGalaxyStar: (...args) => selectGalaxyStar(...args),
@@ -453,6 +479,7 @@ export function startApplication() {
       updateFriendlyOrbit,
     },
     resources: {
+      diagnostics,
       localSimulation,
       $,
       canvas,

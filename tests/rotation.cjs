@@ -101,7 +101,8 @@ console.log(
 // The last condensate and the new moon share an ID. A replay started before
 // birth must never give the satellite the condensate's slowed material clock.
 vm.runInContext(fs.readFileSync('static/time-playback.js', 'utf8'), env);
-const snapshot = (stage) => JSON.parse(fs.readFileSync('previews/lua-' + stage + '.json', 'utf8'));
+const snapshot = (stage) =>
+  JSON.parse(fs.readFileSync('tests/fixtures/lua-' + stage + '.json', 'utf8'));
 const birth = snapshot('depois'),
   newMoon = birth.bodies.find((b) => b.impact_origin?.birth_a);
 const system = new env.window.OrbitaLocalSimulation();

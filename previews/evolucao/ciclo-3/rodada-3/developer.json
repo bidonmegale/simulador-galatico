@@ -1,3 +1,0 @@
-{
-  "mudancas": "Acrescentei raios minerais descontínuos de comprimentos variados em Mercúrio, um arco bifurcado em Vênus, clareiras oceânicas na frente austral da Terra e depósitos ocres localizados nas ramificações do cânion marciano. Em Proxima Centauri d a granulação acompanha apenas os contatos entre terrenos. No corpo violeta há um arco mineral lilás. A faixa de Júpiter curva junto à extremidade da tempestade, Pollux tem ondulação regional e a nuvem austral de Netuno bifurca sobre bandas mais azuis. Diferenciei os tons dos anéis interno e externo de Saturno, neutralizei o tom do anel de Urano e abri uma lacuna externa em J1407b. Verifiquei a identidade byte a byte do prefixo do materialShader e executei os testes do renderizador com WebGL simulado na candidata."
-}

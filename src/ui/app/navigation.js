@@ -1,3 +1,4 @@
+import { auPerDayToKmPerSecond } from '../../core/physics/units.js';
 import { getExoplanets } from '../../infrastructure/browser/services.js';
 export function createNavigationController({
   simulationSession,
@@ -248,7 +249,7 @@ export function createNavigationController({
     const velocity = sun?.velocity ||
       simulationSession.snapshot.reference_frame?.velocity || [0, 0, 0];
     const radius = Math.hypot(...b.position.map((v, k) => v - origin[k]));
-    const speed = (Math.hypot(...b.velocity.map((v, k) => v - velocity[k])) * AU) / 86400;
+    const speed = auPerDayToKmPerSecond(Math.hypot(...b.velocity.map((v, k) => v - velocity[k])));
     $('object-name').textContent = b.name;
     $('object-kind').textContent = b.catalog
       ? 'Lua · órbita kepleriana de catálogo'
@@ -283,7 +284,7 @@ export function createNavigationController({
     $('open-system').textContent = `◉ Explorar sistema de ${b.name}`;
     $('remove').hidden = false;
     $('remove').textContent =
-      b.id === 'sun' && !currentSystemName()
+      b.id === 'sun' && b.kind === 'star' && !currentSystemName()
         ? '☀ Remover o Sol'
         : b.kind === 'star'
           ? '☀ Remover estrela'
@@ -301,7 +302,7 @@ export function createNavigationController({
       row.append(dt, dd);
       $('object-data').append(row);
     }
-    $('explore-close').hidden = !['planet', 'moon'].includes(b.kind);
+    $('explore-close').hidden = b.id !== 'sun' && !['planet', 'moon'].includes(b.kind);
     $('follow').textContent = navigationState.following
       ? '◎ Acompanhando · parar'
       : '◎ Acompanhar corpo';

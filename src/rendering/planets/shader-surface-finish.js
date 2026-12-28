@@ -113,6 +113,7 @@ const surfaceFinishShader = `
   // toward the limb, where a single pixel spans a long arc of the globe.
   float footprint = uPixelSize / max(.16, n.z);
   float fine = 1. - smoothstep(.003, .012, footprint);
+#ifndef ORBITA_OVERVIEW
   if (fine > 0. && (uType == 1. || uType == 2. || uType == 5. || uType == 10. || uType == 11. ||
                     uType == 12. || uType == 13. || uType == 15. || uType == 16.)) {
     vec3 seam = stonePoint * 43. + 3. * (detail - .5);
@@ -239,6 +240,7 @@ const surfaceFinishShader = `
       }
     }
   }
+#endif
   vec3 currentClimate = vec3(uLabWater, uLabIce, uBiosphere);
   vec3 priorClimate = uContactClimate.w > 0.
                           ? uContactClimate.xyz
@@ -256,6 +258,7 @@ const surfaceFinishShader = `
   if (localAir.y > .001)
     color = mix(color, vec3(.83, .85, .88), smoothstep(.3, .7, fbm(b * 8.0)) * localAir.y * .8);
   float craterGlow = 0.0, citySurvival = 1.0, scarExposure = 0., cloudGap = 0.;
+#ifndef ORBITA_EXPLORATION
   for (int i = 0; i < 8; i++) {
     vec4 site = uCraterSites[i];
     if (site.w <= 0.)
@@ -469,6 +472,7 @@ const surfaceFinishShader = `
     }
     color += vec3(1.8, 1.25, .6) * flash * uBlastPower;
   }
+#endif
   // Illustrative coastal shallows, using the same geographic mask as the land.
   // Keep flood/ice/steam and impact materials authoritative over this finish.
   if (uType == 1. && uEarthReady > .5 && uLabWater < .0001 && uLabIce < .01 && localAir.y < .01 &&
@@ -509,6 +513,7 @@ const surfaceFinishShader = `
   // Keep suspended dust above water from replacing the ocean with rock color.
   vec3 dustySurface = mix(vec3(.24, .43, .57), vec3(.43, .35, .25), landMask);
   color = mix(color, dustySurface, haze * .72);
+#ifndef ORBITA_EXPLORATION
   for (int i = 0; i < 4; i++) {
     vec4 scar = uFractureSites[i];
     if (scar.w <= 0.)
@@ -589,8 +594,10 @@ const surfaceFinishShader = `
     }
     color = mix(color, surface, renewal);
   }
+#endif
   color += vec3(1.0, .22, .025) *
            (uLabHeat * .16 * thermalSpread * (1. - uResurfaced) + craterGlow * .8 * (1. - uMelt));
+#ifndef ORBITA_OVERVIEW
   if (uFragmentHeat > 0.) {
     vec3 flow = stonePoint * 21.;
     float crust = fbm(flow);
@@ -625,9 +632,11 @@ const surfaceFinishShader = `
       color += vec3(.22, .045, .008) * molten;
     }
   }
+#endif
   if (uType == 1.) {
     float response;
     vec3 density = earthCloudDensity(b, response);
+#ifndef ORBITA_OVERVIEW
     if (uVolumeQuality > .75 && uPixelSize < .0022 && uEarthCloudsReady > .5) {
       float compression, clearing;
       vec3 displacement = shockCloudCoordinate(b, compression, clearing) - b;
@@ -646,6 +655,7 @@ const surfaceFinishShader = `
       float tuft = fbm(weather * 256.) - .5;
       density *= 1. + fine * tuft * vec3(.54, .88, .31);
     }
+#endif
     // Thin out diffuse haze between banks, retaining translucent edges and
     // enough transmission to distinguish a global ocean under convection.
     float depth = dot(density, vec3(1.2, 3.5, .45));
@@ -655,6 +665,7 @@ const surfaceFinishShader = `
     response *= 1. - .97 * clamp(cloudGap, 0., 1.);
     color = earthCloudCompose(color, density, response);
   }
+#ifndef ORBITA_EXPLORATION
   // The pressure pulse runs along a great circle, ahead of the much
   // slower melt. A ragged band of condensed vapor follows the pulse.
   if (uGiantImpact > .5 && uGiantImpact < 1.5 && uBlastAge > 0. && uBlastAge < 5.8) {
@@ -671,6 +682,7 @@ const surfaceFinishShader = `
     color += amp * (vec3(1., .68, .37) * impulse * (.45 + .54 * grain) +
                     vec3(.40, .72, 1.) * uAir * wake * .70);
   }
+#endif
   // Additive limb scattering preserves every hemisphere's material brightness.
   vec3 airGlow = atmosphereColor() * uAir;
   color += airGlow * (.17 * pow(1. - n.z, 4.) + .12 * exp(-n.z * 12.));

@@ -1,3 +1,10 @@
+import {
+  KM_PER_AU,
+  GRAVITATIONAL_CONSTANT_SI,
+  SOLAR_MASS_KG,
+  EARTH_RADIUS_KM,
+  G,
+} from '../../core/physics/units.js';
 import { driftConic } from '../../core/physics/conics.js';
 import { getCollisions } from '../../infrastructure/browser/services.js';
 import { unit3, dot3, impactBasis, randomImpact, cross3 } from './vectors.js';
@@ -46,17 +53,19 @@ function impactEnvelope(body, event) {
     (event.ejected_mass_solar || 0) > 0 ||
     (event.impactor_radius_km || 0) / Math.max(1, body.radius) >= 0.08;
   const energy = Math.max(0, event.energy_j || 0);
-  const relativeSize = 6371 / Math.max(1, body.radius);
+  const relativeSize = EARTH_RADIUS_KM / Math.max(1, body.radius);
   const power = Math.max(0.15, Math.min(1.5, Math.pow(Math.max(1, energy) / 1e25, 0.12)));
   const crater = (event.crater_km || 0) / (2 * Math.max(1, body.radius));
   const flash = 0.015 * Math.pow(Math.max(1, energy) / 1e25, 0.18) * Math.pow(relativeSize, 0.65);
   const scale = Math.max(0.004, Math.min(0.24, Math.max(crater * 0.85, flash)));
   const duration = Math.min(IMPACT_DURATION, 10000 + 4000 * Math.log10(1 + energy / 1e22));
-  const gravity = (6.6743e-11 * body.mass * 1.98847e30) / (body.radius * 1000) ** 2;
+  const gravity =
+    (GRAVITATIONAL_CONSTANT_SI * body.mass * SOLAR_MASS_KG) / (body.radius * 1000) ** 2;
   // sqrt(R/g) sets a gravity response scale, compressed for presentation.
   // Binding energy limits the response to glancing/low-energy encounters.
   const binding =
-    (0.6 * 6.6743e-11 * (body.mass * 1.98847e30) ** 2) / Math.max(1, body.radius * 1000);
+    (0.6 * GRAVITATIONAL_CONSTANT_SI * (body.mass * SOLAR_MASS_KG) ** 2) /
+    Math.max(1, body.radius * 1000);
   const energyRatio = energy / Math.max(1, binding);
   const relaxation = Math.max(
     0.7,
@@ -81,6 +90,7 @@ function impactEnvelope(body, event) {
  * @typedef {object} ImpactFrame
  * @property {import('../../types/simulation').CollisionEvent} event
  * @property {number} born
+ * @property {number} [presentedMs] Tempo visual já exibido, sem as pausas entre quadros.
  * @property {number[]} point
  * @property {number[]} tangent
  * @property {number} [obliquity]
@@ -166,11 +176,11 @@ function impactArmPaths(body, event) {
   const disk = (body.impact_disk || []).filter((p) => p.born === event.time && p.launch);
   const streams = (body.impact_streams || []).filter((p) => p.born === event.time);
   const paths = [];
-  const radius = body.radius / 149597870.7;
+  const radius = body.radius / KM_PER_AU;
   const bound = disk.find((p) => p.group && p.a > 1) || disk[0];
   const daysPerSecond = bound
     ? bound.period * 0.05
-    : 0.42 * Math.sqrt(radius ** 3 / (0.0002959122082855911 * body.mass));
+    : 0.42 * Math.sqrt(radius ** 3 / (G * body.mass));
   function trace(kind, packet, position, duration = Infinity) {
     const points = [];
     for (let i = 0; i <= 56; i++) {

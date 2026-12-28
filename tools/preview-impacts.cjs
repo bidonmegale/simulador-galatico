@@ -29,7 +29,7 @@ function sheet(filename, title, entries) {
     })
     .join('');
   fs.writeFileSync(
-    path.join(__dirname, '../previews', filename),
+    path.join(__dirname, '../docs/images', filename),
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="100%" height="100%" fill="#080e19"/><g fill="#e4edf8" font-family="sans-serif"><text x="24" y="34" font-size="23">${title}</text><text x="24" y="58" font-size="13" fill="#a9bdd1">Capturas reais GLSL · mundos inteiramente iluminados · sem sombras</text><text x="24" y="78" font-size="12" fill="#a9bdd1">O jogo acrescenta os fragmentos em voo sobre esta camada de vapor e poeira.</text>${tiles}</g></svg>`,
   );
 }

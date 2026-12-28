@@ -1,8 +1,17 @@
-const YEAR_DAYS = 365.25;
-const MSUN = 1.98847e30;
-const AU = 149597870700;
-const SIGMA = 5.670374419e-8;
-const G = 6.6743e-11;
+// Legacy names used by the SI calculations in the planetary models.
+export {
+  DAYS_PER_JULIAN_YEAR as YEAR_DAYS,
+  METERS_PER_AU as AU,
+  SOLAR_MASS_KG as MSUN,
+  STEFAN_BOLTZMANN_SI as SIGMA,
+  GRAVITATIONAL_CONSTANT_SI as G,
+} from '../../core/physics/units.js';
+
+// The lab and saved scenarios share the same cooling time bounds.
+import { DAYS_PER_JULIAN_YEAR } from '../../core/physics/units.js';
+export const MIN_COOLING_DAYS = DAYS_PER_JULIAN_YEAR;
+export const MAX_COOLING_DAYS = DAYS_PER_JULIAN_YEAR * 1e7;
+
 const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
 const clone = (x) => JSON.parse(JSON.stringify(x));
 function finite(v, label, min, max) {
@@ -12,4 +21,4 @@ function finite(v, label, min, max) {
   return n;
 }
 
-export { clamp, YEAR_DAYS, finite, MSUN, AU, SIGMA, clone, G };
+export { clamp, finite, clone };

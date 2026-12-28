@@ -1,3 +1,4 @@
+import { KM_PER_AU } from '../../core/physics/units.js';
 import { getCollisions } from '../../infrastructure/browser/services.js';
 import { ease01, impactElapsed, impactAge } from './timing.js';
 import { dot3 } from './vectors.js';
@@ -24,7 +25,7 @@ function tidalResponse(body, other, offset, settings = getCollisions().tideSetti
       body.tidal_heating && body.tidal_heating.source === other.id ? body.tidal_heating.heat : 0,
   };
 }
-function approachTide(body, bodies) {
+function approachTide(body, bodies, settings) {
   if (!bodies || body.catalog || !['planet', 'moon'].includes(body.kind)) return null;
   let strongest = null;
   for (const other of bodies) {
@@ -46,7 +47,8 @@ function approachTide(body, bodies) {
     const tide = tidalResponse(
       body,
       other,
-      delta.map((v) => v * 149597870.7),
+      delta.map((v) => v * KM_PER_AU),
+      settings,
     );
     if (tide && tide.stress > (strongest?.stress || 0)) strongest = tide;
   }
@@ -101,7 +103,7 @@ function contactRim(shape, hostAxis) {
   ];
 }
 
-function mergingFrame(effect, body, now) {
+function mergingFrame(effect, body, now, tide = getCollisions()?.tideSettings) {
   const source = effect?.projectile;
   if (!source) return null;
   const record = effect.event.pre_contact?.target;
@@ -128,10 +130,9 @@ function mergingFrame(effect, body, now) {
   const offset = (hostRadius + source.radius) * fraction * settling;
   const drift = effect.obliquity || 0;
   const compression = ease01(t / 0.64);
-  const tide = getCollisions().tideSettings;
   const host = { mass: hostMass, radius: hostRadius };
   const distance = (source.radius + hostRadius) * (1 + 1e-6);
-  const stress = getCollisions().tideStress(source, host, distance);
+  const stress = getCollisions().tideStress(source, host, distance, tide);
   const axial = (1 + tide.maxStretch * stress) * (1 - compression) + 0.48 * compression;
   const remaining = 1 - 0.88 * ease01((t - 0.3) / 0.7);
   const shape = [
@@ -141,7 +142,7 @@ function mergingFrame(effect, body, now) {
     (ratio * remaining) / Math.sqrt(axial),
   ];
   // Carry the target's tidal bulge across the handoff from live orbits.
-  const stretch = tide.maxStretch * getCollisions().tideStress(host, source, distance);
+  const stretch = tide.maxStretch * getCollisions().tideStress(host, source, distance, tide);
   const strain = impactStrain(effect, impactAge(effect, now)) - stretch * (1 - ease01(t / 0.21));
   const phase = seconds * (0.6 + 1.1 / duration);
   const rim = phase < 2 && t < 0.56 ? contactRim(shape, 1 - strain) : null;

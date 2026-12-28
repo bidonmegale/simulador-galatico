@@ -1,6 +1,6 @@
 """Import a NASA pscomppars JSON export; preserve existing IDs and curated systems.
 Usage: python3 tools/expand-catalog.py /tmp/orbita-nasa-planets.json
-See docs/catalogo-expandido.md for the exact query and approximation policy.
+See docs/astronomia/catalogo-expandido.md for the exact query and approximation policy.
 """
 
 import json, math, sys, hashlib
@@ -9,7 +9,7 @@ from urllib.parse import quote
 from collections import defaultdict, Counter
 
 root = Path(__file__).resolve().parents[1]
-path = root / "star_catalog.json"
+path = root / "data" / "star_catalog.json"
 c = json.loads(path.read_text())
 rows = json.loads(Path(sys.argv[1]).read_text())
 pos = lambda x: isinstance(x, (int, float)) and math.isfinite(x) and x > 0
@@ -185,7 +185,7 @@ c["expansion_metadata"] = dict(
     notes="Sistemas curados existentes preservados; seleção não é um censo completo. Dados brutos dos planetas importados em source_parameters.",
 )
 c["notes"] += (
-    " Expansão NASA pscomppars em 16/11/2026; proveniência e critérios em expansion_metadata e docs/catalogo-expandido.md."
+    " Expansão NASA pscomppars em 16/11/2026; proveniência e critérios em expansion_metadata e docs/astronomia/catalogo-expandido.md."
 )
 path.write_text(json.dumps(c, ensure_ascii=False, indent=2) + "\n")
 print(json.dumps(c["expansion_metadata"], indent=2))

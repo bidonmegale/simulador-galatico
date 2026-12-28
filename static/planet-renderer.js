@@ -12,6 +12,10 @@
   const IMPACT_DURATION = 28000;
   const IMPACT_LEAD = 0.55;
   const DEFAULT_IMPACT_DURATION = 20000;
+  // A visão normal e o cinema protegem a mesma janela de compressão que
+  // pode ser revista em câmera lenta, com ao menos dez amostras por segundo.
+  const contactClipSeconds = 3;
+  const maxContactStepSeconds = 0.1;
   const ease01 = (t) => {
     t = Math.max(0, Math.min(1, t));
     return t * t * (3 - 2 * t);
@@ -25,6 +29,33 @@
   function impactAge(effect, now) {
     const lead = effect.giant ? 0 : IMPACT_LEAD * 1000;
     return (impactElapsed(effect, now) - lead) / ((impactTiming(effect) - lead) / 19);
+  }
+
+  // Orbital state uses AU, days and solar masses. Body radii stay in km.
+  // See docs/tecnica/unidades.md for reference values and compatibility rounding.
+  const G = 0.0002959122082855911; // AU³ / (solar mass × day²)
+  const KM_PER_AU = 149597870.7;
+  const SECONDS_PER_DAY = 86400;
+  const DAYS_PER_JULIAN_YEAR = 365.25;
+
+  const EARTH_RADIUS_KM = 6371;
+  const SOLAR_RADIUS_KM = 695700;
+  const SOLAR_MASS_KG = 1.98847e30;
+  const GRAVITATIONAL_CONSTANT_SI = 6.6743e-11; // m³ / (kg × s²)
+
+  /** @param {number} auPerDay */
+  function auPerDayToKmPerSecond(auPerDay) {
+    return (auPerDay * KM_PER_AU) / SECONDS_PER_DAY;
+  }
+
+  /** @param {number} degrees */
+  function degreesToRadians(degrees) {
+    return (degrees * Math.PI) / 180;
+  }
+
+  /** @param {number} radians */
+  function radiansToDegrees(radians) {
+    return (radians * 180) / Math.PI;
   }
 
   function dot3(a, b) {
@@ -58,7 +89,8 @@
       time - crater.time,
       crater.game_years == null
         ? 0
-        : ((body.environment?.civilization?.years ?? crater.game_years) - crater.game_years) * 365.25,
+        : ((body.environment?.civilization?.years ?? crater.game_years) - crater.game_years) *
+            DAYS_PER_JULIAN_YEAR,
     );
     return Math.exp(-elapsed / 10) * Math.min(1, crater.energy_j / 1e24);
   }
@@ -84,9 +116,10 @@
     return -Math.expm1(-Math.sqrt(density / 1.225) * (speed / 20) ** 2);
   }
   function incomingStrength(body, meteor) {
-    const distance = Math.hypot(...meteor.position.map((v, k) => v - body.position[k])) * 149597870.7;
-    const speed =
-      (Math.hypot(...meteor.velocity.map((v, k) => v - body.velocity[k])) * 149597870.7) / 86400;
+    const distance = Math.hypot(...meteor.position.map((v, k) => v - body.position[k])) * KM_PER_AU;
+    const speed = auPerDayToKmPerSecond(
+      Math.hypot(...meteor.velocity.map((v, k) => v - body.velocity[k])),
+    );
     return entryStrength(body, distance - body.radius - meteor.radius, speed);
   }
   function projectileMix(source) {
@@ -316,7 +349,7 @@
   // Relative effective temperature from L/Lsun = (R/Rsun)^2 (T/Tsun)^4.
   // Keep the existing solar material for stars with no luminosity estimate.
   function stellarTraits(body) {
-    const size = (body.radius || 695700) / 695700;
+    const size = (body.radius || SOLAR_RADIUS_KM) / SOLAR_RADIUS_KM;
     const temperature =
       body.luminosity_solar > 0 ? (body.luminosity_solar / (size * size)) ** 0.25 : 1;
     const unit = (x) => Math.min(1, Math.max(0, x));
@@ -444,25 +477,25 @@
   }
   function surfaceToWorld(body, normal, time) {
     const p = profile(body);
-    return tiltVector(spinVector(normal, (time / p.period) * 2 * Math.PI), (p.tilt * Math.PI) / 180);
+    return tiltVector(spinVector(normal, (time / p.period) * 2 * Math.PI), degreesToRadians(p.tilt));
   }
   function worldToSurface(body, normal, time) {
     const p = profile(body);
     return spinVector(
-      tiltVector(normal, (-p.tilt * Math.PI) / 180),
+      tiltVector(normal, degreesToRadians(-p.tilt)),
       (-time / p.period) * 2 * Math.PI,
     );
   }
   function surfaceCoordinates(body, world, time) {
     const n = worldToSurface(body, world, time);
     return {
-      latitude: (Math.asin(Math.max(-1, Math.min(1, n[2]))) * 180) / Math.PI,
-      longitude: (Math.atan2(n[1], n[0]) * 180) / Math.PI,
+      latitude: radiansToDegrees(Math.asin(Math.max(-1, Math.min(1, n[2])))),
+      longitude: radiansToDegrees(Math.atan2(n[1], n[0])),
     };
   }
   function surfaceProjection(body, latitude, longitude, options) {
-    const latitudeRadians = (latitude * Math.PI) / 180;
-    const longitudeRadians = (longitude * Math.PI) / 180;
+    const latitudeRadians = degreesToRadians(latitude);
+    const longitudeRadians = degreesToRadians(longitude);
     const worldNormal = surfaceToWorld(
       body,
       [
@@ -493,6 +526,8 @@
       ['earth', 'earthPixels'],
       ['earthClouds', 'cloudPixels'],
     ]) {
+      const url = getPlanetAssets()?.[key];
+      if (!url || renderer[field]) continue;
       const image = new Image();
       image.onload = () => {
         try {
@@ -500,7 +535,7 @@
           const canvas = document.createElement('canvas');
           canvas.width = image.naturalWidth || image.width;
           canvas.height = image.naturalHeight || image.height;
-          const context = canvas.getContext('2d');
+          const context = canvas.getContext('2d', { willReadFrequently: true });
           context.drawImage(image, 0, 0);
           renderer[field] = {
             width: canvas.width,
@@ -510,7 +545,7 @@
           renderer.cpuEarthKey = null;
         } catch {}
       };
-      image.src = getPlanetAssets()?.[key] || '';
+      image.src = url;
     }
   }
   function drawEarthCanvas(renderer, target, body, x, y, radius, options) {
@@ -654,6 +689,36 @@
     return true;
   }
 
+  // Use apenas as chaves do manifesto local. Um nome vindo de um cenário salvo
+  // nunca vira o endereço de um script.
+  async function loadTextureDetail(name) {
+    const assets = getPlanetAssets();
+    const files = assets?.detailFiles;
+    if (!files || !Object.hasOwn(files, name)) return null;
+    const file = files[name];
+    if (!assets.base) {
+      // O mapa pode ser solicitado antes do fim da leitura do HTML portátil.
+      if (document.readyState === 'loading')
+        await new Promise((resolve) =>
+          document.addEventListener('DOMContentLoaded', resolve, { once: true }),
+        );
+      return document.getElementById(file)?.textContent || null;
+    }
+    return new Promise((resolve) => {
+      const script = document.createElement('script');
+      script.src = new URL(file, assets.base).href;
+      script.addEventListener('texture', (event) =>
+        resolve(/** @type {CustomEvent} */ (event).detail),
+      );
+      // Um pacote opcional ausente conserva o mapa da vista geral.
+      script.onload = script.onerror = () => {
+        script.remove();
+        resolve(null);
+      };
+      document.head.append(script);
+    });
+  }
+
   const vertex = `
 attribute vec2 aPosition;
 varying vec2 vPosition;
@@ -710,7 +775,14 @@ float noise(vec3 x) {
              f.z);
 }
 float fbm(vec3 p) {
-  return .53 * noise(p) + .27 * noise(p * 2.03) + .13 * noise(p * 4.11) + .07 * noise(p * 8.17);
+  // Repeating the entire noise function at each call site makes software
+  // drivers compile thousands of trigonometric expressions on the first draw.
+  const vec4 frequency = vec4(1., 2.03, 4.11, 8.17);
+  const vec4 weight = vec4(.53, .27, .13, .07);
+  float sum = 0.;
+  for (int octave = 0; octave < 4; octave++)
+    sum += weight[octave] * noise(p * frequency[octave]);
+  return sum;
 }
 vec3 rotateX(vec3 p, float a) {
   float c = cos(a), s = sin(a);
@@ -723,23 +795,44 @@ vec3 rotateZ(vec3 p, float a) {
 vec3 bodyNormal(vec3 n) {
   return rotateZ(rotateX(n, -uTilt), -uRotation);
 }
-float ringDensity(float r, float pixelWidth) {
-  float inside = smoothstep(1.22, 1.26, r) * (1.0 - smoothstep(2.28, 2.33, r));
-  // Average the open division across the pixel footprint at grazing angles.
-  float feather = max(.007, pixelWidth * .5);
+// Widths are fractions of Saturn's radius. Integrate the narrow features
+// over the projected pixel so they fade smoothly as the rings tilt away.
+vec3 ringlets(float r, vec3 centers, vec3 widths, float pixelWidth) {
+  vec3 span = sqrt(widths * widths + .24 * pixelWidth * pixelWidth);
+  vec3 distance = (r - centers) / span;
+  return exp(-distance * distance) * widths / span;
+}
+
+vec4 saturnRings(float r, float pixelWidth) {
+  float feather = max(.004, .55 * pixelWidth);
+  float inner = smoothstep(1.23 - feather, 1.25 + feather, r);
+  float outer = 1. - smoothstep(2.276 - feather, 2.285 + feather, r);
   float cassini = smoothstep(1.94 - feather, 1.94 + feather, r) -
                   smoothstep(2.035 - feather, 2.035 + feather, r);
-  // Attenuate bands smaller than a projected pixel, especially edge-on rings.
-  vec3 frequency = vec3(70., 150., 270.);
+  // Tilt and distance attenuate the finer density waves first.
+  vec3 frequency = vec3(67., 157., 338.);
   vec3 filter = exp(-.10 * frequency * frequency * pixelWidth * pixelWidth);
-  float bands = 1. + dot(vec3(.055, .035, .018) * filter, sin(r * frequency));
-  // Broad C/B/A material zones and the narrow Encke division.
-  float zones = mix(.27, .88, smoothstep(1.49, 1.55, r));
-  zones += .055 * smoothstep(1.68, 1.83, r);
-  zones = mix(zones, .65, smoothstep(1.97, 2.02, r));
-  float encke = 1. - .65 * exp(-pow((r - 2.21) / max(.006, pixelWidth), 2.)) *
-                         min(1., .012 / max(.012, pixelWidth));
-  return inside * (1. - .98 * cassini) * encke * clamp(zones * bands, 0., 1.);
+  vec3 waves = sin(r * frequency + vec3(1.4, 2.1, 2.8) * sin(r * vec3(24., 29., 37.))) * filter;
+  float bands = dot(vec3(.082, .054, .059), waves);
+  float fine = sin(581. * r + 2.9 * sin(57. * r)) * exp(-33756. * pixelWidth * pixelWidth);
+  float icy = smoothstep(1.49, 1.55, r);
+  float pale = smoothstep(1.95, 2.04, r);
+  float zones = mix(.285, .89, icy) + .062 * smoothstep(1.68, 1.83, r);
+  zones = mix(zones, .695, pale);
+  vec3 gaps = ringlets(r, vec3(1.63, 1.848, 2.21), vec3(.014, .012, .007), pixelWidth);
+  float density = zones * (1. + bands + .042 * fine) * (1. - dot(gaps, vec3(.19, .12, .81)));
+  density *= inner * outer * (1. - .987 * cassini);
+  // Thin bright plateaus in the translucent C ring, a thread in the
+  // Cassini division and the detached, ice-rich outermost strand.
+  vec3 plateaus = ringlets(r, vec3(1.304, 1.395, 1.473), vec3(.013, .006, .012), pixelWidth);
+  vec3 strands = ringlets(r, vec3(1.962, 2.019, 2.323), vec3(.003, .004, .005), pixelWidth);
+  density += dot(plateaus, vec3(.23, .17, .24)) + dot(strands, vec3(.23, .17, .72));
+  vec3 dust = vec3(.65, .55, .448) + plateaus.x * .15;
+  vec3 ice = mix(vec3(.984, .893, .748), vec3(.935, .933, .927), pale);
+  float frost = smoothstep(.12, .85, .42 + .34 * waves.y + .33 * waves.x + .23 * fine);
+  ice += vec3(.018, .065, .119) * frost;
+  vec3 pigment = mix(dust, ice, icy);
+  return vec4(pigment, clamp(density, 0., 1.));
 }
 vec3 atmosphereColor() {
   if (uType == 5.)
@@ -846,6 +939,9 @@ float giantWave(vec3 point, float age) {
 vec3 shockCloudCoordinate(vec3 point, out float compression, out float clearing) {
   compression = 0.;
   clearing = 0.;
+#ifdef ORBITA_EXPLORATION
+  return point;
+#else
   if (uBlastPower <= 0. || uBlastAge < 0. || uAir < .01 || uBlastMaterial > 2.5)
     return point;
   vec3 source = normalize(uBlastPoint);
@@ -871,6 +967,7 @@ vec3 shockCloudCoordinate(vec3 point, out float compression, out float clearing)
   if (magnitude < .00001)
     return point;
   return normalize(source * cos(original) + tangent / magnitude * sin(original));
+#endif
 }
 
 // A volume-preserving spheroid compresses along the collision axis, rebounds,
@@ -921,7 +1018,7 @@ void applySurfaceClimate(inout vec3 color, inout float landMask, out float freez
 // Orthographic camera rays share the terrain's view, tilt and spin transforms.
 vec3 earthCloudShell(vec2 q, float height) {
   float blend = smoothstep(900., 2400., 2. / max(.00001, uPixelSize)) * step(.75, uVolumeQuality);
-  float radius = 1. + height / 6371. * blend;
+  float radius = 1. + height / ${EARTH_RADIUS_KM}. * blend;
   return bodyNormal(uViewToWorld * normalize(vec3(q, sqrt(max(0., radius * radius - dot(q, q))))));
 }
 // The second set of UVs moves the wrap by half a turn. Both reads use
@@ -1096,11 +1193,139 @@ vec3 grazingTrack(vec3 color, vec2 p, float heat, float opacity) {
 }
 `;
 
+  // Clouds in planet-fixed coordinates. The shared shock front displaces the
+  // moving air, while the centers of the large vortices stay on their parallels.
+  const giantWeatherShader = `
+vec2 spinCloud(vec2 p, float angle) {
+  float c = cos(angle), s = sin(angle);
+  return mat2(c, s, -s, c) * p;
+}
+
+// Backtrace several small counter-rotating eddies. Rotate in units of each
+// oval's axes, otherwise a long ellipse pulls a whole belt into a single wave.
+vec2 jovianWake(vec2 distance, vec2 axes, float strength) {
+  vec2 local = distance / axes;
+  float turn = strength * exp(-dot(local, local));
+  return (spinCloud(local, turn) - local) * axes;
+}
+
+vec2 jovianJets(vec2 storm, vec2 wind) {
+  vec2 oval = storm / vec2(.32, .163);
+  wind.y -= storm.y * 1.08 * exp(-dot(oval, oval) * .67);
+  // The wake is confined to a small patch and fades before the longitude seam.
+  if (abs(storm.y) < .39 && abs(storm.x - .58) < .81) {
+    float curl = .34 * sin(uWeatherTime * .39);
+    wind += jovianWake(storm - vec2(.366, .023), vec2(.127, .073), 4.4 + curl);
+    wind += jovianWake(storm - vec2(.54, -.035), vec2(.104, .067), -3.76 + curl);
+    wind += jovianWake(storm - vec2(.673, .042), vec2(.091, .064), 3.17 - curl);
+    wind += jovianWake(storm - vec2(.85, .006), vec2(.173, .061), -2.80 - curl);
+  }
+  return wind;
+}
+
+vec3 redSpot(vec3 deck, vec2 storm, float turbulence, float resolved) {
+  vec2 oval = storm / vec2(.25, .105);
+  float radius = length(oval);
+  if (radius > 1.74) return deck;
+  // Two rotating layers spiral around the same fixed center. Their phase
+  // difference is bounded even after long sessions with the camera locked.
+  float phase = uWeatherTime * .28;
+  vec2 spiral = spinCloud(oval, radius * 3.76 - phase);
+  float folds = fbm(vec3(spiral * 5.5, 3.4));
+  float curl = fbm(vec3(spiral * 13. + 2.5 * folds, .5));
+  float threads = .5 + .5 * sin(radius * 57. + folds * 10. + curl * 4.);
+  float pigment = smoothstep(.21, .78, .52 * folds + .48 * curl);
+  vec3 vortex = mix(vec3(.72, .315, .20), vec3(.97, .608, .414), pigment);
+  vortex += vec3(.08, .058, .042) * threads * resolved;
+  float wall = radius + .115 * (folds - .5);
+  float lip = smoothstep(.69, 1.07, wall);
+  vortex = mix(vortex, vec3(.99, .805, .605), lip * .66);
+  float collar = 1. - smoothstep(.045, .38, abs(wall - 1.18 + .21 * (turbulence - .5)));
+  vec3 foam = mix(vec3(.94, .84, .68), vec3(1., .98, .91), curl + .17 * threads);
+  deck = mix(deck, max(deck, foam), collar * (.46 + .39 * folds));
+  return mix(deck, vortex, 1. - smoothstep(.89, 1.13, wall));
+}
+
+vec3 jovianBelts(vec2 wind, float jet, float turbulence, float lace) {
+  float latitude = abs(jet);
+  float north = smoothstep(-.1, .1, jet);
+  // Broad warm belts, separated by high, pale cloud decks. Their edges
+  // split and rejoin where the jets lift the colder blue-white plumes.
+  float belts = exp(-pow(abs(latitude - .18 - .025 * north) / .078, 2.));
+  belts += exp(-pow(abs(latitude - .40) / .053, 2.)) * .82;
+  belts += exp(-pow(abs(latitude - .61) / .042, 2.)) * .62;
+  belts += exp(-pow(abs(latitude - .78) / .040, 2.)) * .42;
+  float belt = clamp(belts + (turbulence - .5) * .57, 0., 1.);
+  vec3 ochre = mix(vec3(.58, .378, .255), vec3(.79, .58, .435), turbulence);
+  vec3 cream = mix(vec3(.84, .79, .70), vec3(.96, .925, .85), turbulence);
+  vec3 color = mix(cream, ochre, belt);
+  float polar = smoothstep(.59, 1.38, latitude);
+  vec3 haze = vec3(.69, .707, .713) + vec3(.13, .115, .107) * (turbulence - .5);
+  color = mix(color, haze, polar * .75);
+  float boundary = exp(-pow(abs(belt - .46) / .19, 2.));
+  float crest = smoothstep(.39, .69, turbulence + .16 * lace);
+  color = mix(color, vec3(1., .947, .85), boundary * crest * .52);
+  float arch = sin(wind.x * 14. + wind.y * 18. + 3.2 * turbulence);
+  float festoon = exp(-pow(abs(latitude - .128 - .044 * arch) / .038, 2.));
+  color = mix(color, vec3(.75, .84, .92), festoon * (.38 + .30 * crest));
+  float ovals = pow(max(0., cos(wind.x * 11. + sin(wind.x * 3.) * .8 + wind.y * 5.)), 18.) *
+                exp(-pow(abs(wind.y - .32) / .045, 2.));
+  return mix(color, vec3(.99, .97, .90), ovals * .82);
+}
+
+vec3 saturnBelts(float jet, float turbulence, float lace) {
+  float latitude = abs(jet);
+  float bands = sin(jet * 42. + .78 * sin(jet * 14.));
+  vec3 color = mix(vec3(.70, .59, .41), vec3(.96, .88, .69), .55 + .23 * bands);
+  color += vec3(.072, .058, .046) * (turbulence - .5);
+  color += vec3(.034, .031, .027) * lace;
+  float equator = 1. - smoothstep(.08, .25, latitude);
+  color += vec3(.067, .077, .111) * equator;
+  float amber = smoothstep(.24, .39, latitude) * (1. - smoothstep(.45, .70, latitude));
+  color += vec3(.081, .032, .008) * amber;
+  float polar = smoothstep(.71, 1.40, latitude);
+  vec3 cap = vec3(.69, .755, .795) + .084 * bands + .06 * (turbulence - .5);
+  color = mix(color, cap, polar * .83);
+  float collar = 1. - smoothstep(.008, .044, abs(latitude - .785));
+  return color + vec3(.068, .092, .126) * collar;
+}
+
+vec3 giantWeather(vec3 body, float longitude, float latitude, float facing) {
+  float compression, clearing;
+  vec3 weather = weatherCoordinate(shockCloudCoordinate(body, compression, clearing));
+  vec2 wind = vec2(atan(weather.y, weather.x), asin(clamp(weather.z, -1., 1.)));
+  vec2 storm = vec2(atan(sin(longitude + 1.), cos(longitude + 1.)), latitude + .37);
+  if (uType == 3.) wind = jovianJets(storm, wind);
+  float shear = wind.x + sin(wind.y * 13.) * .23 + .035 * sin(uWeatherTime * .22 + wind.y * 24.);
+  vec3 flow = vec3(cos(shear) * cos(wind.y), sin(shear) * cos(wind.y), sin(wind.y));
+  vec3 curl = vec3(fbm(flow * 13.), fbm(flow * 13. + vec3(4., 2., 7.)),
+                   fbm(flow * 13. + vec3(7., 3., 1.))) - .5;
+  float turbulence = fbm(flow * 28. + curl * 3. + vec3(0., 0., uWeatherTime * .025));
+  float wobble = .011 * sin(wind.x * 9. + wind.y * 17.) + .065 * (fbm(flow * 12. + curl) - .5);
+  float jet = wind.y + wobble * cos(wind.y) * cos(wind.y);
+  // Filter the finest strands both at map scale and on the foreshortened limb.
+  float footprint = uPixelSize / max(.16, facing);
+  float resolved = 1. - smoothstep(.005, .022, footprint);
+  float filaments = sin(jet * 135. + turbulence * 8.) * .025 * resolved;
+  if (uType == 4.) {
+    float lace = sin(jet * 180. + turbulence * 9.) * resolved;
+    return saturnBelts(jet, turbulence, lace) + filaments * .5;
+  }
+  float lace = sin(jet * 220. + fbm(flow * 55. + curl * 5.) * 10. + uWeatherTime * .12) * resolved;
+  vec3 color = jovianBelts(wind, jet, turbulence, lace) + filaments * .65;
+  color += vec3(.035, .029, .022) * lace;
+  return redSpot(color, storm, turbulence, resolved);
+}
+`;
+
+  // Both the live view and the offline contact maps use these cloud materials.
   const terrainShader = `
+${giantWeatherShader}
 vec4 planet(vec2 q) {
   float edge;
   vec4 hit = relaxedSurface(q, edge);
   vec3 n = hit.xyz, world = uViewToWorld * n, b = bodyNormal(world);
+#ifndef ORBITA_OVERVIEW
   if (uTide.w > 0.) {
     // Sample the raised fluid layer separately so coastlines and dry terrain
     // retain the underlying solid figure. The displacement peaks at the near pole.
@@ -1127,6 +1352,7 @@ vec4 planet(vec2 q) {
     // Tangential movement in material coordinates keeps the center of mass fixed.
     b = normalize(b + .003 * uTideStress.x * sin(18. * b.yzx + uTideStress.y));
   }
+#endif
 #ifdef ORBITA_AUTHORING
   float bakeLat = vPosition.y * PI * .5, bakeLon = vPosition.x * PI;
   b = vec3(cos(bakeLon) * cos(bakeLat), sin(bakeLon) * cos(bakeLat), sin(bakeLat));
@@ -1137,6 +1363,7 @@ vec4 planet(vec2 q) {
   // Outside the disk, use the adjacent limb coordinate for the atmospheric halo.
   vec3 airPoint = hit.w < -90. ? bodyNormal(uViewToWorld * vec3(normalize(q), 0.)) : b;
   vec2 localAir = vec2(uDust, uLabSteam);
+#ifndef ORBITA_EXPLORATION
   for (int i = 0; i < 8; i++) {
     vec2 change = uAirChanges[i];
     if (change.x == 0. && change.y == 0.)
@@ -1146,6 +1373,7 @@ vec4 planet(vec2 q) {
     float arrived = smoothstep(0., 2.5, front.w - angle * 3.);
     localAir -= change * (1. - arrived);
   }
+#endif
   localAir = clamp(localAir, 0., 1.);
   vec3 stonePoint = rotateZ(rotateX(b, uSurfaceSeed * .17), uSurfaceSeed * .31);
   vec3 cachedAlbedo = uTint;
@@ -1162,9 +1390,10 @@ vec4 planet(vec2 q) {
     cachedAlbedo = texture2D(uSurface, mapUV, abs(mapUV.x - .5) > .49 ? -12. : 0.).rgb;
   }
   if (hit.w < -90.) {
+#ifndef ORBITA_OVERVIEW
     if (uType == 1. && uEarthCloudsReady > .5 && uVolumeQuality > .75 && uPixelSize < .0022) {
       float blend = smoothstep(900., 2400., 2. / max(.00001, uPixelSize)),
-            r = 1. + 11. / 6371. * blend;
+            r = 1. + 11. / ${EARTH_RADIUS_KM}. * blend;
       if (dot(q, q) < r * r) {
         float compression, clearing;
         vec3 point = shockCloudCoordinate(earthCloudShell(q, 11.), compression, clearing);
@@ -1174,6 +1403,7 @@ vec4 planet(vec2 q) {
         return vec4(earthCloudCompose(vec3(.90, .94, .97), density, response), alpha);
       }
     }
+#endif
     if (uAir > 0. || localAir.x > 0.) {
       float altitude = -edge;
       // Two optical scales, softly fading before the allocated sprite boundary.
@@ -1193,6 +1423,7 @@ vec4 planet(vec2 q) {
     color = cachedAlbedo;
     if (uSurfaceStyle < -.5)
       color = mix(color, uTint * (.55 + dot(color, vec3(.2126, .7152, .0722)) * .6), .28);
+#ifndef ORBITA_OVERVIEW
     if (uType != 3. && uType != 4. && uType != 6. && uType != 7. && uType != 8. && uType != 14.) {
       float resolved = 1. - smoothstep(.003, .012, uPixelSize);
       float minerals = fbm(stonePoint * 110.) - .5;
@@ -1204,6 +1435,7 @@ vec4 planet(vec2 q) {
             mix(color, vec3(.53, .69, .72), (1. - smoothstep(.015, .055, vein)) * resolved * .18);
       }
     }
+#endif
   } else if (uType == 1.0) {
     vec4 earth = texture2D(uEarth, uv);
     float land = step(earth.b, earth.g * 1.18);
@@ -1243,6 +1475,7 @@ vec4 planet(vec2 q) {
                           dot(uLight, uViewToWorld[2]));
     specular =
         pow(max(0.0, dot(reflect(-lightView, n), vec3(0., 0., 1.))), 52.0) * (1.0 - land) * .55;
+#ifndef ORBITA_OVERVIEW
   } else if (uType == 2.0 || uType == 16.0) {
     vec3 warp =
         vec3(noise(stonePoint * 5.), noise(stonePoint * 5. + 3.), noise(stonePoint * 5. + 7.)) - .5;
@@ -1269,87 +1502,12 @@ vec4 planet(vec2 q) {
     color += vec3(craters.x + stoneGrain(stonePoint) + (fbm(stonePoint * 95.) - .5) * .085) +
              vec3(1., .97, .90) * craters.y;
     color = mix(color, vec3(.57, .54, .49), smoothstep(.61, .77, fbm(stonePoint * 7.)) * .08);
+#endif
   } else if (uType == 3. && uSurfaceStyle < -1.5) {
     color = extrasolarWeather(b);
   } else if (uType == 3.0 || uType == 4.0) {
-    float compression, clearing;
-    vec3 weather = weatherCoordinate(shockCloudCoordinate(b, compression, clearing));
-    float weatherLat = asin(clamp(weather.z, -1., 1.)), weatherLon = atan(weather.y, weather.x);
-    float stormLon = atan(sin(longitude + 1.), cos(longitude + 1.));
-    float stormLat = latitude + .37;
-    if (uType == 3.) {
-      // Backtrace the jets around the fixed oval. A train of smaller eddies
-      // folds the same cloud texture into a wake on its downstream side.
-      vec2 oval = vec2(stormLon / .32, stormLat / .17);
-      weatherLat -= stormLat * 1.45 * exp(-dot(oval, oval) * .64);
-      for (int i = 0; i < 3; i++) {
-        float k = float(i), scale = 1. - .16 * k;
-        vec2 d = vec2(stormLon - .34 - k * .21, stormLat - .034 * cos(k * 3.1));
-        vec2 local = d / (vec2(.14, .093) * scale);
-        float twist =
-            (2.7 + .22 * sin(uWeatherTime * .4 + k)) * cos(k * 3.1) * exp(-dot(local, local) * .64);
-        vec2 rotated =
-            vec2(cos(twist) * d.x - sin(twist) * d.y, sin(twist) * d.x + cos(twist) * d.y);
-        weatherLon += rotated.x - d.x;
-        weatherLat += rotated.y - d.y;
-      }
-    }
-    float shear = weatherLon + sin(weatherLat * 13.) * .23 +
-                  .035 * sin(uWeatherTime * .22 + weatherLat * 24.);
-    vec3 flow = vec3(cos(shear) * cos(weatherLat), sin(shear) * cos(weatherLat), sin(weatherLat));
-    vec3 curl = vec3(fbm(flow * 13.), fbm(flow * 13. + vec3(4., 2., 7.)),
-                     fbm(flow * 13. + vec3(7., 3., 1.))) -
-                .5;
-    float turbulence = fbm(flow * 28. + curl * 3. + vec3(0., 0., uWeatherTime * .025));
-    float wobble =
-        (.012 * sin(weatherLon * 9.0 + weatherLat * 17.0) + .065 * (fbm(flow * 12. + curl) - .5)) *
-        pow(cos(weatherLat), 2.);
-    float jet = weatherLat + wobble;
-    float bands = sin(jet * (uType == 3.0 ? 26.0 : 42.0));
-    float filaments = sin(jet * 135. + turbulence * 8.) * .025;
-    if (uType == 3.0) {
-      float latitudeBands = abs(jet);
-      float belts = exp(-pow((latitudeBands - .18) / .075, 2.));
-      belts += exp(-pow((latitudeBands - .40) / .050, 2.)) * .82;
-      belts += exp(-pow((latitudeBands - .61) / .040, 2.)) * .62;
-      belts += exp(-pow((latitudeBands - .78) / .040, 2.)) * .42;
-      float belt = clamp(belts + (turbulence - .5) * .34, 0., 1.);
-      vec3 ochre = mix(vec3(.56, .37, .26), vec3(.76, .57, .42), turbulence);
-      vec3 cream = mix(vec3(.84, .79, .69), vec3(.96, .92, .82), turbulence);
-      color = mix(cream, ochre, belt) + filaments * .65;
-      float polar = smoothstep(.82, 1.48, abs(weatherLat));
-      color =
-          mix(color, vec3(.65, .61, .53) + vec3(.12, .10, .08) * (turbulence - .5), polar * .70);
-      float boundary = exp(-pow((belt - .46) / .18, 2.));
-      color = mix(color, vec3(.93, .88, .76), boundary * smoothstep(.45, .64, turbulence) * .30);
-      // The persistent vortex belongs to the globe, not to the differential jets.
-      // Advecting its outline at each latitude stretches it apart over time.
-      float dx = stormLon / .25, dy = stormLat / .105;
-      float spot = length(vec2(dx, dy)), swirl = atan(dy, dx) + spot * 3.4 - uWeatherTime * .28;
-      float storm = fbm(vec3(cos(swirl) * spot * 12., sin(swirl) * spot * 12., .5));
-      vec3 vortex = mix(vec3(.66, .32, .20), vec3(.89, .61, .43), smoothstep(.23, .75, storm));
-      vortex += vec3(.025, .018, .012) * sin(spot * 65. + storm * 8.);
-      vortex = mix(vortex, vec3(.91, .77, .59), smoothstep(.75, 1.08, spot) * .58);
-      float lace = sin(jet * 220. + fbm(flow * 55. + curl * 5.) * 10. + uWeatherTime * .12);
-      color += vec3(.035, .029, .022) * lace * (1. - smoothstep(.75, 1.15, spot) * .15);
-      float festoons =
-          pow(max(0., sin(weatherLon * 17. + weatherLat * 30. + turbulence * 5.)), 5.) *
-          exp(-pow((abs(weatherLat) - .22) / .065, 2.));
-      color = mix(color, vec3(.88, .87, .78), festoons * .32);
-      // Smaller oval storms sit along the shear between belts.
-      float ovals =
-          pow(max(0., cos(weatherLon * 11. + sin(weatherLon * 3.) * .8 + weatherLat * 5.)), 18.) *
-          exp(-pow((weatherLat - .32) / .045, 2.));
-      color = mix(color, vec3(.98, .93, .82), ovals * .7);
-      // Keep passing filaments outside the coherent oval; its interior still swirls.
-      color = mix(color, vortex, 1.0 - smoothstep(.88, 1.15, spot));
-    } else {
-      color = mix(vec3(.70, .59, .41), vec3(.96, .88, .69), .55 + .23 * bands) + filaments * .5;
-      color += vec3(.065, .048, .028) * (turbulence - .5);
-      color += vec3(.026, .021, .014) * sin(jet * 180. + turbulence * 9.);
-      float polar = smoothstep(1.10, 1.53, abs(weatherLat));
-      color = mix(color, vec3(.60, .66, .62), polar * .34);
-    }
+    color = giantWeather(b, longitude, latitude, n.z);
+#ifndef ORBITA_OVERVIEW
   } else if (uType == 5.0) {
     color = mix(vec3(.34, .18, .13), vec3(.76, .39, .22), macro) * (.78 + .38 * detail);
     float cap = smoothstep(1.25, 1.52, abs(latitude) + .08 * (detail - .5));
@@ -1375,6 +1533,7 @@ vec4 planet(vec2 q) {
     color = mix(color, floorRock * (.80 + .36 * detail), floorMask * .86);
     float ledges = exp(-pow((canyon - .81) / .13, 2.)) * smoothstep(.28, .66, detail);
     color = mix(color, ochre, ledges * .56);
+#endif
   } else if (uType == 6.0) {
     float compression, clearing;
     vec3 weather = weatherCoordinate(shockCloudCoordinate(b, compression, clearing));
@@ -1400,6 +1559,7 @@ vec4 planet(vec2 q) {
           exp(-pow((weatherLat + .48) / .018, 2.)) * smoothstep(.58, .72, fbm(weather * 19.));
       color = mix(color, vec3(.87, .92, .94), whiteCloud * .5);
     }
+#ifndef ORBITA_OVERVIEW
   } else if (uType == 11.0) {
     // Io: sulfurous plains, dark volcanic calderas and oxidized deposits.
     float sulfur = fbm(b * 8. + vec3(4., 1., 3.));
@@ -1461,6 +1621,7 @@ vec4 planet(vec2 q) {
       float frost = smoothstep(.65, 1.15, abs(latitude));
       color = mix(color, vec3(.85, .79, .75), frost * .75);
     }
+#endif
   } else if (uType == 14.0) {
     // Titan's optically thick orange haze hides its visible-light surface.
     vec3 movingHaze = weatherCoordinate(b);
@@ -1470,6 +1631,7 @@ vec4 planet(vec2 q) {
         .012 * sin(latitude * 15. + hazeDetail * 2.);
     vec3 terrain = mix(vec3(.19, .16, .11), vec3(.46, .37, .22), macro) * (.9 + .16 * detail);
     color = mix(terrain, haze, uAir);
+#ifndef ORBITA_OVERVIEW
   } else if (uType == 15.0) {
     float oldTerrain = smoothstep(.40, .61, macro);
     color = mix(uTint * .60, uTint, oldTerrain) * (.88 + .24 * detail);
@@ -1500,8 +1662,10 @@ vec4 planet(vec2 q) {
     color = uTint * (.80 + .38 * detail);
     vec3 craters = craterMaterial(stonePoint, uSurfaceSeed);
     color += vec3(craters.x * .7 + stoneGrain(stonePoint)) + craters.y;
+#endif
   }
   float thermalSpread = 1.;
+#ifndef ORBITA_EXPLORATION
   if (uGiantImpact > 1.5) {
     thermalSpread = 1. - uContactClimate.w;
   } else if ((uGiantImpact > .5 && uBlastPower > 0.) || uContactClimate.w > 0.) {
@@ -1509,6 +1673,7 @@ vec4 planet(vec2 q) {
     float arrivalDistance = distance * (1. - .65 * uObliquity * dot(b, uBlastTangent));
     thermalSpread = smoothstep(0., 1.8, uBlastAge - arrivalDistance * 2.2);
   }
+#endif
 `;
 
   const surfaceFinishShader = `
@@ -1626,6 +1791,7 @@ vec4 planet(vec2 q) {
   // toward the limb, where a single pixel spans a long arc of the globe.
   float footprint = uPixelSize / max(.16, n.z);
   float fine = 1. - smoothstep(.003, .012, footprint);
+#ifndef ORBITA_OVERVIEW
   if (fine > 0. && (uType == 1. || uType == 2. || uType == 5. || uType == 10. || uType == 11. ||
                     uType == 12. || uType == 13. || uType == 15. || uType == 16.)) {
     vec3 seam = stonePoint * 43. + 3. * (detail - .5);
@@ -1752,6 +1918,7 @@ vec4 planet(vec2 q) {
       }
     }
   }
+#endif
   vec3 currentClimate = vec3(uLabWater, uLabIce, uBiosphere);
   vec3 priorClimate = uContactClimate.w > 0.
                           ? uContactClimate.xyz
@@ -1769,6 +1936,7 @@ vec4 planet(vec2 q) {
   if (localAir.y > .001)
     color = mix(color, vec3(.83, .85, .88), smoothstep(.3, .7, fbm(b * 8.0)) * localAir.y * .8);
   float craterGlow = 0.0, citySurvival = 1.0, scarExposure = 0., cloudGap = 0.;
+#ifndef ORBITA_EXPLORATION
   for (int i = 0; i < 8; i++) {
     vec4 site = uCraterSites[i];
     if (site.w <= 0.)
@@ -1982,6 +2150,7 @@ vec4 planet(vec2 q) {
     }
     color += vec3(1.8, 1.25, .6) * flash * uBlastPower;
   }
+#endif
   // Illustrative coastal shallows, using the same geographic mask as the land.
   // Keep flood/ice/steam and impact materials authoritative over this finish.
   if (uType == 1. && uEarthReady > .5 && uLabWater < .0001 && uLabIce < .01 && localAir.y < .01 &&
@@ -2022,6 +2191,7 @@ vec4 planet(vec2 q) {
   // Keep suspended dust above water from replacing the ocean with rock color.
   vec3 dustySurface = mix(vec3(.24, .43, .57), vec3(.43, .35, .25), landMask);
   color = mix(color, dustySurface, haze * .72);
+#ifndef ORBITA_EXPLORATION
   for (int i = 0; i < 4; i++) {
     vec4 scar = uFractureSites[i];
     if (scar.w <= 0.)
@@ -2102,8 +2272,10 @@ vec4 planet(vec2 q) {
     }
     color = mix(color, surface, renewal);
   }
+#endif
   color += vec3(1.0, .22, .025) *
            (uLabHeat * .16 * thermalSpread * (1. - uResurfaced) + craterGlow * .8 * (1. - uMelt));
+#ifndef ORBITA_OVERVIEW
   if (uFragmentHeat > 0.) {
     vec3 flow = stonePoint * 21.;
     float crust = fbm(flow);
@@ -2138,9 +2310,11 @@ vec4 planet(vec2 q) {
       color += vec3(.22, .045, .008) * molten;
     }
   }
+#endif
   if (uType == 1.) {
     float response;
     vec3 density = earthCloudDensity(b, response);
+#ifndef ORBITA_OVERVIEW
     if (uVolumeQuality > .75 && uPixelSize < .0022 && uEarthCloudsReady > .5) {
       float compression, clearing;
       vec3 displacement = shockCloudCoordinate(b, compression, clearing) - b;
@@ -2159,6 +2333,7 @@ vec4 planet(vec2 q) {
       float tuft = fbm(weather * 256.) - .5;
       density *= 1. + fine * tuft * vec3(.54, .88, .31);
     }
+#endif
     // Thin out diffuse haze between banks, retaining translucent edges and
     // enough transmission to distinguish a global ocean under convection.
     float depth = dot(density, vec3(1.2, 3.5, .45));
@@ -2168,6 +2343,7 @@ vec4 planet(vec2 q) {
     response *= 1. - .97 * clamp(cloudGap, 0., 1.);
     color = earthCloudCompose(color, density, response);
   }
+#ifndef ORBITA_EXPLORATION
   // The pressure pulse runs along a great circle, ahead of the much
   // slower melt. A ragged band of condensed vapor follows the pulse.
   if (uGiantImpact > .5 && uGiantImpact < 1.5 && uBlastAge > 0. && uBlastAge < 5.8) {
@@ -2184,6 +2360,7 @@ vec4 planet(vec2 q) {
     color += amp * (vec3(1., .68, .37) * impulse * (.45 + .54 * grain) +
                     vec3(.40, .72, 1.) * uAir * wake * .70);
   }
+#endif
   // Additive limb scattering preserves every hemisphere's material brightness.
   vec3 airGlow = atmosphereColor() * uAir;
   color += airGlow * (.17 * pow(1. - n.z, 4.) + .12 * exp(-n.z * 12.));
@@ -2918,6 +3095,27 @@ float granulation(vec3 p) {
 // Cool dwarfs, extended envelopes and hot photospheres blend continuously.
 // These are visual weights, independent of the simulated spin and irradiance.
 uniform vec3 uStellar;
+// A bundle of rising magnetic loops opens into a departing front. Distances
+// are in stellar radii. Stagger the cycles so the regions peak in turn.
+float plasmaEjection(float lateral, float height, float cycle, float turbulence,
+                     float strands, float pixel) {
+  if (cycle > .48 || abs(lateral) > .44) return 0.;
+  float rise = smoothstep(0., .32, cycle);
+  float release = smoothstep(.19, .48, cycle);
+  float intensity = smoothstep(0., .085, cycle) * (1. - smoothstep(.26, .48, cycle));
+  float width = .075 + .082 * rise + .094 * release;
+  float x = (lateral - height * (.42 + .18 * turbulence)) / width;
+  float y = (height - .24 * release) / (.085 + .184 * rise);
+  float shell = length(vec2(x, y)) + .16 * turbulence;
+  float distanceToFront = abs(shell - 1.);
+  float braid = sin(45. * shell + strands * 3. - cycle * 26. + x * 2.);
+  float contrast = 1. - smoothstep(.002, .012, pixel);
+  float ropes = .48 + contrast * (.36 * braid + .16 * sin(79. * shell - cycle * 38.));
+  float front = exp(-distanceToFront * 12.) + ropes * exp(-distanceToFront * 3.8);
+  float wake = exp(-abs(x) * 2.4) * (1. - smoothstep(.55, 1.2, y)) * release;
+  return intensity * (front + wake) * (.46 + 1.24 * strands);
+}
+
 vec4 stellarSurface(vec2 q) {
   float dwarf = uStellar.x, giant = uStellar.y, blue = uStellar.z;
   float seed = mod(uSurfaceSeed, 73.);
@@ -2959,7 +3157,7 @@ vec4 stellarSurface(vec2 q) {
     corona += blue * (.3 + 1.5 * pow(rays, 3.)) * exp(-h * 7.);
     // Fold nested loops back into the limb. The field is sampled in
     // rotating body coordinates so the prominences follow camera motion.
-    float arc = 0.;
+    float arc = 0., ejecta = 0.;
     for (int i = 0; i < 3; i++) {
       float k = float(i);
       float angle = 2.1 * k + .2 + phase;
@@ -2967,7 +3165,13 @@ vec4 stellarSurface(vec2 q) {
       float along = dot(point, axis);
       float slope = length(cross(point, axis));
       float span = (.106 + .042 * k) * max(.4, slope) * (1. + .4 * giant - .22 * dwarf);
-      float dx = (along + .19 * sin(k * 2.4 + phase + time * .027) - .27 * h) / span;
+      float latitude = along + .19 * sin(k * 2.4 + phase + time * .027);
+      float dx = (latitude - .27 * h) / span;
+      float cycle = fract(time / 24. + k / 3. + .13 + seed * .127);
+      // Select one side of the magnetic belt instead of mirroring the eruption.
+      float side = dot(point, vec3(-sin(angle), cos(angle), .28));
+      ejecta += smoothstep(-.32, .38, side) * smoothstep(.26, .69, slope) *
+                plasmaEjection(latitude, h, cycle, field - .5, strands, pixel);
       float dy = h / ((.15 + .062 * sin(k * 4. + .8 + phase + time * .057)) *
                       (1. + .44 * dwarf - .37 * giant));
       float shell = length(vec2(dx, dy));
@@ -2982,8 +3186,11 @@ vec4 stellarSurface(vec2 q) {
     }
     arc *= (1. - smoothstep(.009, .057, pixel)) * activityScale *
            (1. + 1.7 * dwarf - .78 * blue - .55 * giant);
-    float alpha = (1. - exp(-corona - 1.35 * arc)) * (1. - smoothstep(.24, .38, h));
-    return vec4(mix(ember, hot, clamp(.37 * corona + .54 * arc, 0., 1.)), alpha);
+    ejecta *= (1. + .48 * dwarf - .42 * giant) * (1. - smoothstep(.013, .036, pixel));
+    float emission = 1.65 * arc + 2.6 * ejecta;
+    float alpha = (1. - exp(-corona - emission)) * (1. - smoothstep(.265, .38, h));
+    vec3 plasma = mix(ember, tint, smoothstep(0., 1.1, corona + emission));
+    return vec4(mix(plasma, hot, smoothstep(.7, 3.4, corona + emission)), alpha);
   }
   float footprint = pixel / max(.13, sqrt(1. - r * r));
   float resolved = 1. - smoothstep(.005, .026, footprint);
@@ -3019,6 +3226,13 @@ vec4 stellarSurface(vec2 q) {
     float stream = plasmaNoise(origin * vec3(7., 7., 40.) + 1.2 * large + time * .03);
     heat = mix(heat, .54 + .14 * (stream - .5) + .22 * (field - .5) + .12 * (grain - .5), blue);
   }
+  // Follow the contours of the magnetic regions across the photosphere.
+  float ribbon = abs(faculae - .63 + .09 * sin(large * 16. + time * .29 + field));
+  float ribbonFlux = exp(-ribbon * 42.) * smoothstep(.46, .81, large) * resolved;
+  heat += ribbonFlux * (.22 + .23 * field);
+  // Compress highlights as the disk fills the frame, retaining convective detail.
+  float exposure = smoothstep(1., 3.6, uZoom);
+  heat = heat * (1. - .14 * exposure) - .055 * warmth;
   vec3 color = mix(ember, tint, smoothstep(.03, .56, heat));
   color = mix(color, hot, smoothstep(.43, .92, heat));
   float spots = plasmaNoise(origin * (49. - 16. * activityScale) + field * .87 +
@@ -3064,8 +3278,11 @@ float nucleusDistance(vec3 p, vec3 traits) {
 }
 vec4 smallBody(vec2 q) {
   float pixel = uPixelSize;
+#ifndef ORBITA_OVERVIEW
   if (uDetail < .5)
+#endif
     return vec4(uTint, 1. - smoothstep(.90 - pixel, .90 + pixel, length(q)));
+#ifndef ORBITA_OVERVIEW
   if (dot(q, q) > 1.24)
     return vec4(0.);
   vec3 traits = fract(uSurfaceSeed * vec3(.7548777, .5698403, .438579));
@@ -3114,6 +3331,7 @@ vec4 smallBody(vec2 q) {
     color += vec3(.10, .15, .18) * vein * dust;
   }
   return vec4(color, 1. - smoothstep(.05 * pixel, pixel, best));
+#endif
 }
 
 uniform float uRingCount;
@@ -3121,6 +3339,7 @@ uniform float uGrazing;
 `;
 
   const compositeShader = `
+#ifndef ORBITA_EXPLORATION
 vec3 grazingEmission(vec3 point) {
   float along = atan(dot(point, uBlastTangent), dot(point, uBlastPoint));
   float across = asin(clamp(dot(point, cross(uBlastPoint, uBlastTangent)), -1., 1.));
@@ -3141,6 +3360,7 @@ vec3 grazingEmission(vec3 point) {
       mix(vec3(.76, .15, .025), vec3(1., .78, .40), clamp(.42 * hot * texture + core, 0., 1.));
   return melt * footprint * hot * uGrazing;
 }
+#endif
 float giantRingDensity(float r, float pixelWidth) {
   // Each annulus stays inside its own cell, including the two narrow
   // ringlets on either side of the wide gaps. Keep those ringlets visible
@@ -3178,10 +3398,12 @@ void main() {
     surface =
         vec4((surface.rgb * surface.a + layer * vec3(.39, .69, 1.)) / max(total, .0001), total);
   }
+#ifndef ORBITA_EXPLORATION
   if (uGrazing > 0. && dot(q, q) < 1.) {
     vec3 point = bodyNormal(uViewToWorld * vec3(q, sqrt(1. - dot(q, q))));
     surface.rgb += grazingEmission(point);
   }
+#endif
   if (uType == 4.0 || uType == 7.0 || uRingCount > 0.) {
     vec3 pole = rotateX(vec3(0., 0., 1.), uTilt),
          normal = vec3(dot(pole, uViewToWorld[0]), dot(pole, uViewToWorld[1]),
@@ -3193,18 +3415,21 @@ void main() {
       vec2 radialGradient =
           vec2(q.x - z * normal.x / normal.z, q.y - z * normal.y / normal.z) / max(.001, r);
       float pixelWidth = uPixelSize * max(1., length(radialGradient));
-      float density = uRingCount > 0. ? giantRingDensity(r, pixelWidth)
-                      : uType == 4.0  ? ringDensity(r, pixelWidth)
-                                      : exp(-pow((r - 1.75) / max(.016, pixelWidth * .5), 2.0)) *
-                                            .40 * min(1., .032 / max(.032, pixelWidth));
-      if (uRingCount == 0. && uType == 4.) {
-        // Radial density waves fall below the pixel footprint at steep angles.
-        float waves = sin(338. * r + 2.8 * sin(37. * r)) +
-                      .58 * sin(581. * r) * exp(-.1 * 581. * 581. * pixelWidth * pixelWidth);
-        float resolved = exp(-.10 * 338. * 338. * pixelWidth * pixelWidth);
-        float threads = smoothstep(1.52, 1.62, r) * (1. - smoothstep(2.18, 2.27, r));
-        density = min(1., density * (1. + threads * (.06 + .058 * waves * resolved)));
-      } else if (uRingCount == 0. && uType == 7.) {
+      vec3 ring;
+      float density;
+      if (uRingCount > 0.) {
+        density = giantRingDensity(r, pixelWidth);
+        float zone = floor((r - 1.4) * uRingCount / 4.4), t = hash(zone + 9.);
+        ring = mix(vec3(.52, .76, .88), vec3(.96, .79, .55), t);
+        ring = mix(ring, vec3(.95, .93, .87), .30 + .18 * sin(r * 6.));
+      } else if (uType == 4.) {
+        vec4 material = saturnRings(r, pixelWidth);
+        density = material.a;
+        ring = material.rgb;
+      } else {
+        ring = vec3(.81, .83, .84);
+        float outer = (r - 1.75) / max(.016, pixelWidth * .5);
+        density = exp(-outer * outer) * .40 * min(1., .032 / max(.032, pixelWidth));
         // Faint ringlets and the bright narrow rim of the outer band. Integrate
         // their opacity over the projected area even when seen nearly edge-on.
         vec3 width = vec3(.009, .007, .011);
@@ -3219,19 +3444,6 @@ void main() {
       if (density > .001) {
         float sphereZ = dot(q, q) < 1.0 ? sqrt(1.0 - dot(q, q)) : -999.0;
         if (z > sphereZ || dot(q, q) >= 1.0) {
-          float ice = smoothstep(1.48, 1.65, r) * (1. - .32 * smoothstep(2.04, 2.3, r));
-          vec3 ring = mix(vec3(.52, .45, .36), vec3(.91, .86, .74), ice);
-          ring += vec3(.07, .065, .055) * (density - .4);
-          if (uType == 7. && uRingCount == 0.)
-            ring = vec3(.81, .83, .84);
-          if (uType == 4. && uRingCount == 0.)
-            ring +=
-                mix(vec3(.035, .010, -.035), vec3(-.012, .006, .068), smoothstep(1.93, 2.06, r));
-          if (uRingCount > 0.) {
-            float zone = floor((r - 1.4) * uRingCount / 4.4), t = hash(zone + 9.);
-            ring = mix(vec3(.52, .76, .88), vec3(.96, .79, .55), t);
-            ring = mix(ring, vec3(.95, .93, .87), .30 + .18 * sin(r * 6.));
-          }
           float a = density * .90;
           float total = a + surface.a * (1.0 - a);
           surface =
@@ -3240,6 +3452,9 @@ void main() {
       }
     }
   }
+#ifdef ORBITA_EXPLORATION
+  gl_FragColor = surface;
+#else
   float surfaceEdge;
   float sphereZ = relaxedSurface(q, surfaceEdge).w;
   mergingWorld(q, surface, sphereZ);
@@ -3250,21 +3465,217 @@ void main() {
   float alpha = plume.a + surface.a * (1. - plume.a);
   vec3 color = (plume.rgb + surface.rgb * surface.a * (1. - plume.a)) / max(.0001, alpha);
   gl_FragColor = vec4(color, alpha);
+#endif
 }
 `;
 
-  const fragment = [
-    sharedShader,
-    aftermathShader,
-    terrainShader,
-    surfaceFinishShader,
-    impactPlumeShader,
-    mergingSurfacesShader,
-    contactPlumeShader,
-    stellarSurfaceShader,
-    smallBodiesShader,
-    compositeShader,
-  ].join('');
+  // Keep the same terrain, atmosphere, illumination and rings in both programs.
+  // Omit the whole volume integrator until a body actually needs impact effects.
+  const surfaces = [sharedShader, aftermathShader, terrainShader, surfaceFinishShader].join('');
+  const impacts = [impactPlumeShader, mergingSurfacesShader, contactPlumeShader].join('');
+  const scene = [stellarSurfaceShader, smallBodiesShader, compositeShader].join('');
+  const explorationFragment = '#define ORBITA_EXPLORATION\n' + surfaces + scene;
+  const overviewFragment = '#define ORBITA_OVERVIEW\n' + explorationFragment;
+  const fragment = surfaces + impacts + scene;
+
+  const uniformNames = [
+    'uDeposit[0]',
+    'uWeathering[0]',
+    'uWaterPhase',
+    'uReturnPlane',
+    'uActiveSite',
+    'uStellar',
+    'uProjectileMix',
+    'uCrustMap',
+    'uCrustCount',
+    'uCrustAxis[0]',
+    'uCrustCross[0]',
+    'uContactRim',
+    'uContactPulse',
+    'uContactClimate',
+    'uImpactorClimate',
+    'uSlabCount',
+    'uEjectaSlabs[0]',
+    'uImpactorShape',
+    'uImpactorMaterial',
+    'uImpactorTint',
+    'uImpactorMap',
+    'uEjectaGravity',
+    'uGrazing',
+    'uAirFronts[0]',
+    'uAirChanges[0]',
+    'uImpactShape',
+    'uTide',
+    'uTideStress',
+    'uFractureSites[0]',
+    'uFractureHeat[0]',
+    'uRingCount',
+    'uWeatherTime',
+    'uSurface',
+    'uSurfaceReady',
+    'uPixelSize',
+    'uSurfaceSeed',
+    'uSurfaceStyle',
+    'uBiosphere',
+    'uCities',
+    'uDust',
+    'uCivilDamage',
+    'uExtent',
+    'uAir',
+    'uVolumeQuality',
+    'uZoom',
+    'uViewOffset',
+    'uType',
+    'uRotation',
+    'uTilt',
+    'uHasSun',
+    'uDetail',
+    'uEarthReady',
+    'uLabWater',
+    'uLabIce',
+    'uLabSteam',
+    'uLabHeat',
+    'uMelt',
+    'uResurfaced',
+    'uLunarTemp',
+    'uFragmentHeat',
+    'uCraterSites[0]',
+    'uCraterHeat[0]',
+    'uGiantVapor',
+    'uObliquity',
+    'uCraterDrift[0]',
+    'uBlastTangent',
+    'uBlastPoint',
+    'uGiantImpact',
+    'uBlastAge',
+    'uBlastPower',
+    'uBlastScale',
+    'uBlastMaterial',
+    'uAtmosphericImpact',
+    'uLight',
+    'uTint',
+    'uViewToWorld',
+    'uEarth',
+    'uEarthClouds',
+    'uEarthCloudsReady',
+  ];
+
+  function createProgram(gl, source) {
+    const program = gl.createProgram();
+    const shaders = [];
+    try {
+      for (const [type, text] of [
+        [gl.VERTEX_SHADER, vertex],
+        [gl.FRAGMENT_SHADER, source],
+      ]) {
+        const shader = gl.createShader(type);
+        shaders.push(shader);
+        gl.shaderSource(shader, text);
+        gl.compileShader(shader);
+        gl.attachShader(program, shader);
+      }
+      // All programs reuse the same fullscreen quad. Fix its attribute index
+      // before linking and only inspect the individual shaders on failure.
+      gl.bindAttribLocation(program, 0, 'aPosition');
+      gl.linkProgram(program);
+      if (!gl.getProgramParameter(program, gl.LINK_STATUS))
+        throw new Error(
+          [gl.getProgramInfoLog(program), ...shaders.map((shader) => gl.getShaderInfoLog(shader))]
+            .filter(Boolean)
+            .join('\n') || 'Falha ao preparar o programa dos planetas.',
+        );
+      const uniforms = Object.fromEntries(
+        uniformNames.map((key) => [key, gl.getUniformLocation(program, key)]),
+      );
+      return { program, uniforms };
+    } catch (error) {
+      gl.deleteProgram(program);
+      throw error;
+    } finally {
+      for (const shader of shaders) gl.deleteShader(shader);
+    }
+  }
+
+  // O caminho de navegação continua disponível mesmo que o driver rejeite
+  // uma das variantes maiores. Só tentamos compilar cada uma uma vez por contexto.
+  function useGlobeProgram(renderer, withImpacts, overview = false) {
+    const gl = renderer.gl;
+    if (!overview && !withImpacts && !renderer.explorationProgram && !renderer.explorationError) {
+      try {
+        renderer.explorationProgram = createProgram(gl, explorationFragment);
+      } catch (error) {
+        renderer.explorationError = error.message;
+      }
+    }
+    if (
+      (withImpacts || (!overview && renderer.explorationError)) &&
+      !renderer.impactProgram &&
+      !renderer.impactError
+    ) {
+      try {
+        renderer.impactProgram = createProgram(gl, fragment);
+      } catch (error) {
+        renderer.impactError = error.message;
+      }
+    }
+    const selected = overview
+      ? renderer.overviewProgram
+      : (withImpacts && renderer.impactProgram) ||
+        renderer.explorationProgram ||
+        renderer.impactProgram ||
+        renderer.overviewProgram;
+    if (renderer.program !== selected.program) {
+      gl.useProgram(selected.program);
+      renderer.program = selected.program;
+      renderer.uniforms = selected.uniforms;
+    }
+    return selected.uniforms;
+  }
+
+  // O driver pode adiar a compilação nativa até o primeiro desenho. Aguarde
+  // a GPU sem bloquear a interface nem cobrar a espera na primeira cópia 2D.
+  async function waitForDraw(gl, isCurrent) {
+    const fence = gl.fenceSync?.(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (!fence) {
+      // WebGL 1 não tem fences. Sincronize um único pixel durante a carga.
+      if (isCurrent()) gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+      return;
+    }
+    gl.flush();
+    // Em renderizadores por software, só o programa de impacto pode levar
+    // vários segundos. Um driver que nunca sinaliza não deve prender a entrada.
+    const deadline = performance.now() + 20000;
+    try {
+      while (
+        isCurrent() &&
+        performance.now() < deadline &&
+        gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED
+      )
+        await new Promise((resolve) => setTimeout(resolve, 12));
+    } finally {
+      if (isCurrent()) gl.deleteSync(fence);
+    }
+  }
+
+  async function warmGlobePrograms(renderer, onStage = undefined) {
+    const { gl, overviewProgram } = renderer;
+    // Após uma restauração, o objeto gl pode ser o mesmo, mas os programas mudam.
+    const isCurrent = () =>
+      renderer.available && renderer.overviewProgram === overviewProgram && !gl.isContextLost?.();
+    const drawn = new Set();
+    for (const stage of ['overview', 'exploration', 'impact']) {
+      if (!isCurrent()) return;
+      onStage?.(stage);
+      useGlobeProgram(renderer, stage === 'impact', stage === 'overview');
+      // Programas de reserva podem atender a mais de uma das três etapas.
+      if (drawn.has(renderer.program)) continue;
+      drawn.add(renderer.program);
+      gl.viewport(0, 0, 1, 1);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+      await waitForDraw(gl, isCurrent);
+    }
+    if (isCurrent()) useGlobeProgram(renderer, false, true);
+  }
 
   function initializeGL(renderer) {
     renderer.graphicsDeferred = false;
@@ -3276,32 +3687,34 @@ void main() {
     renderer.materialRevision = (renderer.materialRevision || 0) + 1;
     try {
       if (typeof WebGLRenderingContext === 'undefined') return;
-      const gl = renderer.canvas.getContext('webgl', {
+      const attributes = {
         alpha: true,
         premultipliedAlpha: false,
         preserveDrawingBuffer: true,
         antialias: false,
-      });
+        depth: false,
+        stencil: false,
+      };
+      const gl =
+        renderer.canvas.getContext('webgl2', attributes) ||
+        renderer.canvas.getContext('webgl', attributes);
       if (!gl) return;
       renderer.gl = gl;
       renderer.crustTexture = null;
       renderer.uploadedCrust = null;
-      const shader = (type, source) => {
-        const compiledShader = gl.createShader(type);
-        gl.shaderSource(compiledShader, source);
-        gl.compileShader(compiledShader);
-        if (!gl.getShaderParameter(compiledShader, gl.COMPILE_STATUS))
-          throw new Error(gl.getShaderInfoLog(compiledShader));
-        return compiledShader;
-      };
-      const program = gl.createProgram();
-      gl.attachShader(program, shader(gl.VERTEX_SHADER, vertex));
-      gl.attachShader(program, shader(gl.FRAGMENT_SHADER, fragment));
-      gl.linkProgram(program);
-      if (!gl.getProgramParameter(program, gl.LINK_STATUS))
-        throw new Error(gl.getProgramInfoLog(program));
-      renderer.program = program;
-      gl.useProgram(program);
+      renderer.program = null;
+      renderer.explorationProgram = null;
+      renderer.impactProgram = null;
+      renderer.explorationError = null;
+      renderer.impactError = null;
+      try {
+        renderer.overviewProgram = createProgram(gl, overviewFragment);
+      } catch {
+        // Also supports drivers that fail to optimize the smaller variant.
+        renderer.impactProgram = createProgram(gl, fragment);
+        renderer.overviewProgram = renderer.explorationProgram = renderer.impactProgram;
+      }
+      useGlobeProgram(renderer, false, true);
       const buffer = gl.createBuffer();
       gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
       gl.bufferData(
@@ -3309,92 +3722,8 @@ void main() {
         new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]),
         gl.STATIC_DRAW,
       );
-      const attribute = gl.getAttribLocation(program, 'aPosition');
-      gl.enableVertexAttribArray(attribute);
-      gl.vertexAttribPointer(attribute, 2, gl.FLOAT, false, 0, 0);
-      renderer.uniforms = Object.fromEntries(
-        [
-          'uDeposit[0]',
-          'uWeathering[0]',
-          'uWaterPhase',
-          'uReturnPlane',
-          'uActiveSite',
-          'uStellar',
-          'uProjectileMix',
-          'uCrustMap',
-          'uCrustCount',
-          'uCrustAxis[0]',
-          'uCrustCross[0]',
-          'uContactRim',
-          'uContactPulse',
-          'uContactClimate',
-          'uImpactorClimate',
-          'uSlabCount',
-          'uEjectaSlabs[0]',
-          'uImpactorShape',
-          'uImpactorMaterial',
-          'uImpactorTint',
-          'uImpactorMap',
-          'uEjectaGravity',
-          'uGrazing',
-          'uAirFronts[0]',
-          'uAirChanges[0]',
-          'uImpactShape',
-          'uTide',
-          'uTideStress',
-          'uFractureSites[0]',
-          'uFractureHeat[0]',
-          'uRingCount',
-          'uWeatherTime',
-          'uSurface',
-          'uSurfaceReady',
-          'uPixelSize',
-          'uSurfaceSeed',
-          'uSurfaceStyle',
-          'uBiosphere',
-          'uCities',
-          'uDust',
-          'uCivilDamage',
-          'uExtent',
-          'uAir',
-          'uVolumeQuality',
-          'uZoom',
-          'uViewOffset',
-          'uType',
-          'uRotation',
-          'uTilt',
-          'uHasSun',
-          'uDetail',
-          'uEarthReady',
-          'uLabWater',
-          'uLabIce',
-          'uLabSteam',
-          'uLabHeat',
-          'uMelt',
-          'uResurfaced',
-          'uLunarTemp',
-          'uFragmentHeat',
-          'uCraterSites[0]',
-          'uCraterHeat[0]',
-          'uGiantVapor',
-          'uObliquity',
-          'uCraterDrift[0]',
-          'uBlastTangent',
-          'uBlastPoint',
-          'uGiantImpact',
-          'uBlastAge',
-          'uBlastPower',
-          'uBlastScale',
-          'uBlastMaterial',
-          'uAtmosphericImpact',
-          'uLight',
-          'uTint',
-          'uViewToWorld',
-          'uEarth',
-          'uEarthClouds',
-          'uEarthCloudsReady',
-        ].map((key) => [key, gl.getUniformLocation(program, key)]),
-      );
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
       gl.activeTexture(gl.TEXTURE0);
       renderer.texture = gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D, renderer.texture);
@@ -3429,7 +3758,7 @@ void main() {
             const map = document.createElement('canvas');
             map.width = width;
             map.height = height;
-            const context = map.getContext('2d');
+            const context = map.getContext('2d', { willReadFrequently: true });
             context.drawImage(image, 0, 0);
             renderer.earthPixels = {
               width,
@@ -3458,25 +3787,55 @@ void main() {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      const clouds = new Image();
-      clouds.onload = () => {
-        if (renderer.cloudTexture !== cloudTexture || gl.isContextLost?.()) return;
-        gl.activeTexture(gl.TEXTURE4);
-        gl.bindTexture(gl.TEXTURE_2D, cloudTexture);
-        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, clouds);
-        gl.generateMipmap(gl.TEXTURE_2D);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-        renderer.earthCloudsReady = true;
-      };
-      clouds.src = getPlanetAssets()?.earthClouds || '';
+      renderer.cloudMap = { key: 'earthClouds', texture: cloudTexture, ready: false };
+      loadMap(renderer, renderer.cloudMap, getPlanetAssets()?.earthClouds);
       renderer.available = true;
     } catch (error) {
       renderer.error = error.message;
       renderer.available = false;
+    } finally {
+      if (!renderer.available) renderer.loadEarthPixels();
     }
   }
-  function surfaceMap(renderer, body, forContact) {
+  // Só troque o nível pequeno quando o PNG completo tiver sido decodificado.
+  // A referência do mapa também identifica a geração do contexto WebGL.
+  function loadMap(renderer, map, url, detail = false) {
+    if (!url || typeof Image === 'undefined') return;
+    const image = new Image();
+    image.onload = () => {
+      const gl = renderer.gl;
+      const clouds = map === renderer.cloudMap;
+      if (
+        (!clouds && renderer.surfaceTextures.get(map.key) !== map) ||
+        gl.isContextLost?.() ||
+        map.detailed
+      )
+        return;
+      gl.activeTexture(clouds ? gl.TEXTURE4 : gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, map.texture);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.activeTexture(gl.TEXTURE0);
+      map.ready = true;
+      map.detailed = detail;
+      if (clouds) renderer.earthCloudsReady = true;
+      renderer.materialRevision++;
+    };
+    image.src = url;
+  }
+
+  function requestDetail(renderer, map) {
+    if (!map || map.requested || !getPlanetAssets()?.detailFiles) return;
+    map.requested = true;
+    loadTextureDetail(map.key).then((url) => loadMap(renderer, map, url, true));
+  }
+
+  function surfaceMap(renderer, body, forContact, detailed) {
     const surfaces = getPlanetAssets()?.surfaces || {};
     const name = surfaceAliases[body.name] || body.name;
     const variants = ['Lua', 'Mercúrio', 'Callisto', 'Ganymede'];
@@ -3495,30 +3854,12 @@ void main() {
     const url = name === 'Terra' ? getPlanetAssets()?.earth : surfaces[key];
     if (!url || typeof Image === 'undefined') return null;
     let map = renderer.surfaceTextures.get(key);
-    if (map) return map;
-    const gl = renderer.gl;
-    const texture = gl.createTexture();
-    map = { texture, ready: false };
-    renderer.surfaceTextures.set(key, map);
-    const image = new Image();
-    image.onload = () => {
-      if (renderer.surfaceTextures.get(key) !== map || gl?.isContextLost?.()) return;
-      if (gl) {
-        gl.activeTexture(gl.TEXTURE1);
-        gl.bindTexture(gl.TEXTURE_2D, texture);
-        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-        gl.generateMipmap(gl.TEXTURE_2D);
-        map.ready = true;
-        gl.activeTexture(gl.TEXTURE0);
-      }
-      renderer.materialRevision++;
-    };
-    image.src = url;
+    if (!map) {
+      map = { key, texture: renderer.gl.createTexture(), ready: false };
+      renderer.surfaceTextures.set(key, map);
+      loadMap(renderer, map, url);
+    }
+    if (forContact || detailed) requestDetail(renderer, map);
     return map;
   }
 
@@ -3548,6 +3889,18 @@ void main() {
 
   /** @import {Vector3} from '../../types/simulation' */
   /** @typedef {{position: Vector3, velocity: Vector3, solarDistance?: {a:number,e:number}}} OrbitStep */
+  /**
+   * @typedef {object} ConicOrbit
+   * @property {Vector3} position UA
+   * @property {number} gravitationalParameter UA³/dia²
+   * @property {number} inverseSemiMajorAxis 1/UA
+   * @property {number} eccentricity
+   * @property {Vector3} periapsisAxis
+   * @property {Vector3} transverseAxis
+   */
+
+  /** @param {ConicOrbit} orbit
+   * @param {number} days */
   function advanceEllipse(
     {
       position,
@@ -3591,6 +3944,8 @@ void main() {
     return { x, y, vx, vy };
   }
 
+  /** @param {ConicOrbit} orbit
+   * @param {number} days */
   function advanceHyperbola(
     { position, gravitationalParameter, inverseSemiMajorAxis, eccentricity, transverseAxis },
     days,
@@ -3622,32 +3977,23 @@ void main() {
     return { x, y, vx, vy };
   }
 
-  // Long jumps and debris trajectories use two-body motion. Regular steps use Verlet.
-  /** @param {Vector3} position Posição relativa em UA.
-   * @param {Vector3} velocity Velocidade relativa em UA por dia.
-   * @param {number} gravitationalParameter Parâmetro gravitacional em UA³ por dia².
-   * @param {number} days
-   * @returns {OrbitStep} */
-  function driftConic(position, velocity, gravitationalParameter, days) {
+  /** @param {Vector3} position
+   * @param {Vector3} velocity
+   * @param {number} gravitationalParameter */
+  function instantaneousOrbit(position, velocity, gravitationalParameter) {
     const distance = Math.hypot(...position);
     const speedSquared = dot(velocity, velocity);
     const angularMomentum = cross(position, velocity);
     const angularMomentumMagnitude = Math.hypot(...angularMomentum);
-    /** @returns {OrbitStep} */
-    const linearMotion = () => ({
-      position: mapVector(position, (component, axis) => component + velocity[axis] * days),
-      velocity: [...velocity],
-    });
     if (gravitationalParameter <= 0 || distance < 1e-12 || angularMomentumMagnitude < 1e-14)
-      return linearMotion();
+      return null;
     const eccentricityVector = mapVector(
       cross(velocity, angularMomentum),
       (component, axis) => component / gravitationalParameter - position[axis] / distance,
     );
     const eccentricity = Math.hypot(...eccentricityVector);
     const inverseSemiMajorAxis = 2 / distance - speedSquared / gravitationalParameter;
-    if (Math.abs(inverseSemiMajorAxis) < 1e-12 || Math.abs(eccentricity - 1) < 1e-9)
-      return linearMotion();
+    if (Math.abs(inverseSemiMajorAxis) < 1e-12 || Math.abs(eccentricity - 1) < 1e-9) return null;
     // The first axis points to periapsis. Circular orbits use the current radius.
     const periapsisAxis =
       eccentricity > 1e-9
@@ -3656,7 +4002,7 @@ void main() {
     const normal = mapVector(angularMomentum, (component) => component / angularMomentumMagnitude);
     const transverseAxis = cross(normal, periapsisAxis);
 
-    const orbit = {
+    return {
       position,
       gravitationalParameter,
       inverseSemiMajorAxis,
@@ -3664,6 +4010,23 @@ void main() {
       periapsisAxis,
       transverseAxis,
     };
+  }
+
+  // Long jumps and debris trajectories use two-body motion. Regular steps use Verlet.
+  /** @param {Vector3} position Posição relativa em UA.
+   * @param {Vector3} velocity Velocidade relativa em UA por dia.
+   * @param {number} gravitationalParameter Parâmetro gravitacional em UA³ por dia².
+   * @param {number} days
+   * @returns {OrbitStep} */
+  function driftConic(position, velocity, gravitationalParameter, days) {
+    /** @returns {OrbitStep} */
+    const linearMotion = () => ({
+      position: mapVector(position, (component, axis) => component + velocity[axis] * days),
+      velocity: [...velocity],
+    });
+    const orbit = instantaneousOrbit(position, velocity, gravitationalParameter);
+    if (!orbit) return linearMotion();
+    const { inverseSemiMajorAxis, eccentricity, periapsisAxis, transverseAxis } = orbit;
     let orbitalState;
     if (inverseSemiMajorAxis > 0 && eccentricity < 1) {
       orbitalState = advanceEllipse(orbit, days);
@@ -3673,6 +4036,7 @@ void main() {
 
     // Project the in-plane solution back into the original 3D frame.
     const { x, y, vx, vy } = orbitalState;
+    /** @type {OrbitStep} */
     const result = {
       position: mapVector(
         periapsisAxis,
@@ -3748,7 +4112,8 @@ void main() {
   function homeView(body, time = 0) {
     const p = profile(body);
     if (p.ringCount) return { yaw: 0.35, pitch: 1.1, zoom: 1 };
-    if (p.type === 4) return { yaw: 0.35, pitch: -0.38, zoom: 1 };
+    // Cross the near arc over the globe while keeping the northern jet in view.
+    if (p.type === 4) return { yaw: 0.62, pitch: 0.77, zoom: 1 };
     if (p.type === 7) return { yaw: 0.76, pitch: -0.22, zoom: 1 };
     let feature = null;
     if (p.type === 17 || p.type === 18) feature = [Math.PI / 2, 0.16];
@@ -4183,17 +4548,19 @@ void main() {
       (event.ejected_mass_solar || 0) > 0 ||
       (event.impactor_radius_km || 0) / Math.max(1, body.radius) >= 0.08;
     const energy = Math.max(0, event.energy_j || 0);
-    const relativeSize = 6371 / Math.max(1, body.radius);
+    const relativeSize = EARTH_RADIUS_KM / Math.max(1, body.radius);
     const power = Math.max(0.15, Math.min(1.5, Math.pow(Math.max(1, energy) / 1e25, 0.12)));
     const crater = (event.crater_km || 0) / (2 * Math.max(1, body.radius));
     const flash = 0.015 * Math.pow(Math.max(1, energy) / 1e25, 0.18) * Math.pow(relativeSize, 0.65);
     const scale = Math.max(0.004, Math.min(0.24, Math.max(crater * 0.85, flash)));
     const duration = Math.min(IMPACT_DURATION, 10000 + 4000 * Math.log10(1 + energy / 1e22));
-    const gravity = (6.6743e-11 * body.mass * 1.98847e30) / (body.radius * 1000) ** 2;
+    const gravity =
+      (GRAVITATIONAL_CONSTANT_SI * body.mass * SOLAR_MASS_KG) / (body.radius * 1000) ** 2;
     // sqrt(R/g) sets a gravity response scale, compressed for presentation.
     // Binding energy limits the response to glancing/low-energy encounters.
     const binding =
-      (0.6 * 6.6743e-11 * (body.mass * 1.98847e30) ** 2) / Math.max(1, body.radius * 1000);
+      (0.6 * GRAVITATIONAL_CONSTANT_SI * (body.mass * SOLAR_MASS_KG) ** 2) /
+      Math.max(1, body.radius * 1000);
     const energyRatio = energy / Math.max(1, binding);
     const relaxation = Math.max(
       0.7,
@@ -4218,6 +4585,7 @@ void main() {
    * @typedef {object} ImpactFrame
    * @property {import('../../types/simulation').CollisionEvent} event
    * @property {number} born
+   * @property {number} [presentedMs] Tempo visual já exibido, sem as pausas entre quadros.
    * @property {number[]} point
    * @property {number[]} tangent
    * @property {number} [obliquity]
@@ -4303,11 +4671,11 @@ void main() {
     const disk = (body.impact_disk || []).filter((p) => p.born === event.time && p.launch);
     const streams = (body.impact_streams || []).filter((p) => p.born === event.time);
     const paths = [];
-    const radius = body.radius / 149597870.7;
+    const radius = body.radius / KM_PER_AU;
     const bound = disk.find((p) => p.group && p.a > 1) || disk[0];
     const daysPerSecond = bound
       ? bound.period * 0.05
-      : 0.42 * Math.sqrt(radius ** 3 / (0.0002959122082855911 * body.mass));
+      : 0.42 * Math.sqrt(radius ** 3 / (G * body.mass));
     function trace(kind, packet, position, duration = Infinity) {
       const points = [];
       for (let i = 0; i <= 56; i++) {
@@ -4491,6 +4859,22 @@ void main() {
     return atlas;
   }
 
+  // A física pode publicar o encontro entre dois quadros. O instante do RAF
+  // também pode anteceder a publicação. Apresente o contato no quadro zero e
+  // preserve a compressão mesmo se o driver demorar a devolver um quadro.
+  function beginImpactFrame(renderer, now) {
+    if (renderer.reducedMotion) return;
+    for (const effect of renderer.impactVisuals.values()) {
+      if (!effect.giant || impactElapsed(effect, now) >= impactTiming(effect)) continue;
+      const previous = effect.presentedMs;
+      const stepMs = previous < contactClipSeconds * 1000 ? maxContactStepSeconds * 1000 : 500;
+      const maximum = previous == null ? 0 : previous + stepMs;
+      const instant = effect.pausedAt ?? now;
+      effect.presentedMs = Math.max(previous ?? 0, Math.min(instant - effect.born, maximum));
+      effect.born = instant - effect.presentedMs;
+    }
+  }
+
   function observeImpacts(renderer, state, silent, silentContacts, previousBodies, replayFrom) {
     if (silent) {
       renderer.impactVisuals.clear();
@@ -4562,9 +4946,7 @@ void main() {
             id: moon.id,
             period: moon.kepler.period,
             radius: moon.radius / host.radius,
-            position: moon.position.map(
-              (v, k) => ((v - host.position[k]) * 149597870.7) / host.radius,
-            ),
+            position: moon.position.map((v, k) => ((v - host.position[k]) * KM_PER_AU) / host.radius),
           };
       }
       let nextStart = now;
@@ -4769,7 +5151,7 @@ void main() {
         body.tidal_heating && body.tidal_heating.source === other.id ? body.tidal_heating.heat : 0,
     };
   }
-  function approachTide(body, bodies) {
+  function approachTide(body, bodies, settings) {
     if (!bodies || body.catalog || !['planet', 'moon'].includes(body.kind)) return null;
     let strongest = null;
     for (const other of bodies) {
@@ -4791,7 +5173,8 @@ void main() {
       const tide = tidalResponse(
         body,
         other,
-        delta.map((v) => v * 149597870.7),
+        delta.map((v) => v * KM_PER_AU),
+        settings,
       );
       if (tide && tide.stress > (strongest?.stress || 0)) strongest = tide;
     }
@@ -4846,7 +5229,7 @@ void main() {
     ];
   }
 
-  function mergingFrame(effect, body, now) {
+  function mergingFrame(effect, body, now, tide = getCollisions()?.tideSettings) {
     const source = effect?.projectile;
     if (!source) return null;
     const record = effect.event.pre_contact?.target;
@@ -4873,10 +5256,9 @@ void main() {
     const offset = (hostRadius + source.radius) * fraction * settling;
     const drift = effect.obliquity || 0;
     const compression = ease01(t / 0.64);
-    const tide = getCollisions().tideSettings;
     const host = { mass: hostMass, radius: hostRadius };
     const distance = (source.radius + hostRadius) * (1 + 1e-6);
-    const stress = getCollisions().tideStress(source, host, distance);
+    const stress = getCollisions().tideStress(source, host, distance, tide);
     const axial = (1 + tide.maxStretch * stress) * (1 - compression) + 0.48 * compression;
     const remaining = 1 - 0.88 * ease01((t - 0.3) / 0.7);
     const shape = [
@@ -4886,7 +5268,7 @@ void main() {
       (ratio * remaining) / Math.sqrt(axial),
     ];
     // Carry the target's tidal bulge across the handoff from live orbits.
-    const stretch = tide.maxStretch * getCollisions().tideStress(host, source, distance);
+    const stretch = tide.maxStretch * getCollisions().tideStress(host, source, distance, tide);
     const strain = impactStrain(effect, impactAge(effect, now)) - stretch * (1 - ease01(t / 0.21));
     const phase = seconds * (0.6 + 1.1 / duration);
     const rim = phase < 2 && t < 0.56 ? contactRim(shape, 1 - strain) : null;
@@ -4957,6 +5339,28 @@ void main() {
       exoplanet_class: source.composition,
     });
   }
+
+  // As mesmas posições delimitam o recorte visível e alimentam o shader.
+  function ejectaSlabs(effect, age, material, plates = []) {
+    const count = 12;
+    const slabs = new Float32Array(count * 4);
+    for (const { slot, position, axis } of plates)
+      slabs.set([...position, Math.hypot(...axis)], 4 * slot);
+    const mineral = material === 'gas' ? 0.55 : material === 'water' ? 0.85 : 1;
+    const scale = effect.contactScale * (0.85 + 0.35 * effect.strength) * mineral;
+    // Os blocos maiores acompanham o material mais lento perto da origem.
+    const blast = { ...effect, scale: scale * 0.24 };
+    const first = effect.armPaths?.some((path) => path.plate) ? 2 : 0;
+    for (let i = first; i < count; i++) {
+      const piece = ejectaPosition(blast, age * 0.72, i);
+      if (!piece) continue;
+      const size =
+        scale * (0.065 + 0.065 * piece.seed) * ease01(age / 0.48) * (1 - ease01((age - 6) / 4));
+      slabs.set([...piece.position, size], 4 * i);
+    }
+    return slabs;
+  }
+
   function ejectaLanding(effect, index) {
     const scale = effect.scale || 0.035;
     const seed = randomImpact(index);
@@ -5103,6 +5507,45 @@ void main() {
     return { axis, tangent, across, center, host, source, visible };
   }
 
+  // Limites em raios do alvo, com Y positivo para cima. Só o que passa pelo
+  // shader precisa caber aqui. Os detritos orbitais usam o Canvas separadamente.
+  function contactBounds(frame, view, effect, age, globeExtent, slabs, project) {
+    const axial = 1 - frame.strain;
+    const halo = 1.12 * Math.max(axial, 1 / Math.sqrt(axial));
+    const radius = Math.max(globeExtent, halo);
+    let left = -radius;
+    let right = radius;
+    let top = radius;
+    let bottom = -radius;
+    function include([x, y], size) {
+      left = Math.min(left, x - size);
+      right = Math.max(right, x + size);
+      top = Math.max(top, y + size);
+      bottom = Math.min(bottom, y - size);
+    }
+    include(view.center, Math.max(frame.shape[2], frame.shape[3]));
+
+    // Limites superiores das duas esferas de giantEjectaVolume. Desconsidere
+    // a atenuação para cobrir também choques oblíquos e jatos vistos de lado.
+    const scale = Math.max(0.06, Math.min(0.8, effect.contactScale));
+    const root = Math.sqrt(age + 0.02);
+    const opening = ease01(age / 1.8);
+    const reach = scale * (0.22 + 2.38 * root * (0.48 + 0.52 * opening));
+    const width = scale * (0.16 + 1.19 * root * (0.62 + 0.38 * opening));
+    // O centro se desloca até hypot(0.38, 0.35) vezes o alcance a partir do contato.
+    include(view.axis, 1.37 * reach + 1.2 * width);
+    if (frame.rim) {
+      const [height, offset, rimRadius] = frame.rim;
+      const center = view.axis.map((v, i) => v * height + view.tangent[i] * offset);
+      const spread = 0.01 + 1.12 * (1 - Math.exp(-3.2 * frame.phase)) + 0.26 * frame.phase;
+      include(center, rimRadius + scale * (0.12 + 1.68 * spread));
+    }
+    // giantSlabs limita o quadrado da distância a 2,9 raios ao quadrado.
+    for (let i = 0; i < (slabs?.length ?? 0); i += 4)
+      if (slabs[i + 3] > 0) include(project(slabs.subarray(i, i + 3)), 1.71 * slabs[i + 3]);
+    return { left, right, top, bottom };
+  }
+
   // The cores are in the WebGL volume. Add a soft bloom at exposed parts
   // of the seam, then resolve the fastest droplets below the volume's pixel
   // scale. The azimuth stays fixed in the rotating collision frame.
@@ -5189,7 +5632,8 @@ void main() {
     if (!effects.length) return;
     const rows = [0, 3, 6].map((i) => worldToSurface(body, cameraMatrix.slice(i, i + 3), spinTime));
     const project = (point) => rows.map((row) => dot3(row, point));
-    const merging = !renderer.reducedMotion && mergingFrame(effects.at(-1), body, now);
+    const merging =
+      !renderer.reducedMotion && mergingFrame(effects.at(-1), body, now, renderer.tideSettings);
     if (merging) radius *= merging.radius / body.radius;
     const screen = (q) => [
       x + (q[0] - offset[0]) * radius * zoom,
@@ -6102,6 +6546,7 @@ void main() {
     return renderer.projectileSprite;
   }
   function drawGenesis(renderer, context, body, bodies, x, y, radius, options) {
+    options = { ...options, encounter: true };
     const cameraMatrix = viewMatrix(options.yaw || 0, options.pitch || 0, options.roll || 0);
     const project = (p) => [0, 1, 2].map((k) => dot3(p, cameraMatrix.slice(k * 3, k * 3 + 3)));
     const disk = options.disk || body.impact_disk || [];
@@ -6178,7 +6623,7 @@ void main() {
       // displayed nucleus. Its physical longitude belongs to a different clock.
       if (options.lunarSequence?.disk.some((p) => p.batch === source.impact_origin?.batch)) continue;
       const q = project(
-        source.position.map((v, k) => ((v - body.position[k]) * 149597870.7) / body.radius),
+        source.position.map((v, k) => ((v - body.position[k]) * KM_PER_AU) / body.radius),
       );
       companions.push({ body: source, q, size: (radius * source.radius) / body.radius });
     }
@@ -6330,7 +6775,7 @@ void main() {
       (b) => b.parent === body.id && (b.kind === 'asteroid' || b.kind === 'comet'),
     )) {
       const q = project(
-        meteor.position.map((v, k) => ((v - body.position[k]) * 149597870.7) / body.radius),
+        meteor.position.map((v, k) => ((v - body.position[k]) * KM_PER_AU) / body.radius),
       );
       if (Math.hypot(...q) > 80 || !isVisiblePoint(q)) continue;
       const velocity = project(unit3(meteor.velocity.map((v, k) => v - body.velocity[k])));
@@ -7215,7 +7660,7 @@ void main() {
         crossing * 1.6,
         f.duration == null ? Infinity : (f.duration - age) * 3,
       );
-      const units = 149597870.7 / body.radius;
+      const units = KM_PER_AU / body.radius;
       const sample = (t) => driftConic(f.start, f.launch, f.mu, t).position.map((v) => v * units);
       const head = sample(age);
       if (Math.hypot(...head) > 44) continue;
@@ -7434,7 +7879,7 @@ void main() {
                 ? 'Lua de impacto ' + packet.group
                 : 'Aglomerado ' + packet.batch + ' ' + packet.mean,
             kind: 'moon',
-            radius: Math.max(1, (body.radius || 6371) * aggregation.radius),
+            radius: Math.max(1, (body.radius || EARTH_RADIUS_KM) * aggregation.radius),
             mass: 1e-12,
             color: '#d7c5b1',
             rotation_period_days: period,
@@ -7660,15 +8105,33 @@ void main() {
     target.restore();
   }
 
-  /** @param {import('../../types/simulation').RendererOptions} options */
-  function renderGlobe(renderer, target, body, x, y, radius, options) {
+  function globeExtent(surfaceProfile) {
+    return (
+      surfaceProfile.extent ||
+      (surfaceProfile.type === 4 || surfaceProfile.type === 7
+        ? 2.55
+        : surfaceProfile.type === 9
+          ? 1.4
+          : 1.12)
+    );
+  }
+
+  function globeResolution(side, options) {
+    const pixelRatio = Math.min(options.pixelRatio ?? window.devicePixelRatio ?? 1, 2);
+    return Math.max(32, 2 ** Math.ceil(Math.log2(side * pixelRatio)));
+  }
+
+  /** @param {import('../../types/rendering').RendererOptions} options */
+  function renderGlobe(renderer, target, body, x, y, radius, options, tile = null) {
     if (radius <= 0 || (radius < 2 && renderer.available)) return false;
     const started = visualNow();
     const effects = renderer.sceneImpacts(body, options);
     const activeEffects = effects.length > 0;
     const now = options.now ?? started;
     const active = effects.at(-1);
-    const frame = renderer.reducedMotion ? null : mergingFrame(active, body, now);
+    const frame = renderer.reducedMotion
+      ? null
+      : mergingFrame(active, body, now, renderer.tideSettings);
     const clip = renderer.diskClips?.get(body.id);
     if (clip && !options.comparison && !options.lunarSequence) {
       const scene = diskPlayback(body, clip, options.time, now);
@@ -7682,12 +8145,13 @@ void main() {
     const spinTime = options.rotationTime ?? renderer.rotationTime(body, options.time || 0);
     const frameScale = frame ? frame.radius / body.radius : 1;
     let contact;
+    let project;
     if (frame) {
       const matrix = viewMatrix(options.yaw || 0, options.pitch || 0, options.roll || 0);
-      const project = (point) => {
-        const world = surfaceToWorld(body, point, spinTime);
-        return [0, 3, 6].map((i) => dot3(world, matrix.slice(i, i + 3)));
-      };
+      // Leve os três eixos à superfície uma vez para projetar também os
+      // fragmentos sem repetir a rotação completa para cada um.
+      const axes = [0, 3, 6].map((i) => worldToSurface(body, matrix.slice(i, i + 3), spinTime));
+      project = (point) => axes.map((axis) => dot3(axis, point));
       contact = contactView(frame, project(active.point), project(active.tangent));
       // Disk packets use the final host radius. Convert their projections
       // back to the instantaneous frame used by the two colliding bodies.
@@ -7768,19 +8232,24 @@ void main() {
     if (frame) radius *= frame.radius / body.radius;
     const gl = renderer.gl;
     const surfaceProfile = profile(body);
-    const tide = frame ? null : (options.tide ?? approachTide(body, options.approachBodies));
+    const age = active ? impactAge(active, now) : -IMPACT_LEAD;
+    const showVapor =
+      active?.giant && !active.grazing && !renderer.reducedMotion && options.giantVapor !== false;
+    const material = active ? renderer.impactMaterial(body, active.point, active.event) : 'rock';
+    const slabs =
+      showVapor && age > 0 && age < 10 && giantSolidEjecta(active, material)
+        ? ejectaSlabs(active, age, material, cloud?.plates)
+        : null;
+    const tide = frame
+      ? null
+      : (options.tide ?? approachTide(body, options.approachBodies, renderer.tideSettings));
     const blastExtent = effects.reduce(
       (extent, effect) => (effect.grazing ? extent : Math.max(extent, 1.65, 1 + effect.scale * 14)),
       1.12,
     );
     let extent = Math.max(
       options.viewportExtent || 0,
-      surfaceProfile.extent ||
-        (surfaceProfile.type === 4 || surfaceProfile.type === 7
-          ? 2.55
-          : surfaceProfile.type === 9
-            ? 1.4
-            : 1.12),
+      globeExtent(surfaceProfile),
       blastExtent,
       merging ? Math.hypot(merging[0], merging[1]) + Math.max(merging[2], merging[3]) : 0,
       tide ? 1.12 + tide.stretch + 0.1 * tide.stress : 0,
@@ -7793,31 +8262,36 @@ void main() {
     let crop = null;
     if (active?.giant && options.viewport) {
       const [w, h] = options.viewport;
-      const reach = radius * extent * Math.max(1, options.zoom || 1);
-      const left = Math.max(0, x - reach);
-      const right = Math.min(w, x + reach);
-      const top = Math.max(0, y - reach);
-      const bottom = Math.min(h, y + reach);
+      const unit = radius * Math.max(1, options.zoom || 1);
+      // No primeiro contato a pluma ainda é pequena. Concentre a resolução
+      // nos dois corpos, inclusive quando a GPU já reduziu o tamanho do quadro.
+      const bounds =
+        frame && !options.center
+          ? contactBounds(frame, contact, active, age, globeExtent(surfaceProfile), slabs, project)
+          : null;
+      const left = Math.max(0, x + unit * (bounds?.left ?? -extent));
+      const right = Math.min(w, x + unit * (bounds?.right ?? extent));
+      const top = Math.max(0, y - unit * (bounds?.top ?? extent));
+      const bottom = Math.min(h, y - unit * (bounds?.bottom ?? -extent));
       if (right <= left || bottom <= top) {
         renderer.drawDebris(target, body, x, y, hostRadius, options, true, cloud);
         return true;
       }
       drawX = (left + right) * 0.5;
       drawY = (top + bottom) * 0.5;
-      const unit = radius * (options.zoom || 1);
       viewOffset = [viewOffset[0] + (drawX - x) / unit, viewOffset[1] + (y - drawY) / unit];
       crop = [right - left, bottom - top];
       extent = Math.max(...crop) / (2 * radius);
     }
-    const closeGiant = radius >= 140 && activeEffects && effects.some((e) => e.giant);
     const side = radius * 2 * extent;
     const pixelRatio = Math.min(options.pixelRatio ?? window.devicePixelRatio ?? 1, 2);
     const requested = crop
       ? Math.ceil((side * pixelRatio) / 32) * 32
-      : 2 ** Math.ceil(Math.log2(side * pixelRatio));
+      : globeResolution(side, options);
     const resolution = Math.min(
+      activeEffects || tide || options.encounter ? renderer.encounterResolution : Infinity,
       renderer.playbackRotation ? [640, 384, 256][renderer.qualityLevel] : Infinity,
-      (options.cinematic || activeEffects ? [1536, 1024, closeGiant ? 1024 : 768] : [1024, 640, 384])[
+      (options.cinematic || activeEffects ? [1536, 1024, 768] : [1024, 640, 384])[
         renderer.qualityLevel
       ],
       Math.max(32, requested),
@@ -7827,16 +8301,40 @@ void main() {
     if (renderer.canvas.width < resolution) {
       renderer.canvas.width = renderer.canvas.height = resolution;
     }
-    gl.viewport(0, 0, resolution, resolution);
-    gl.useProgram(renderer.program);
-    gl.clearColor(0, 0, 0, 0);
-    gl.clear(gl.COLOR_BUFFER_BIT);
-    gl.uniform1f(renderer.uniforms.uWeatherTime, renderer.weatherTime(body, options));
-    const uniforms = renderer.uniforms;
+    gl.viewport(tile?.left || 0, tile?.bottom || 0, resolution, resolution);
+    // The fullscreen quad replaces every pixel in the viewport. Only a
+    // scissored impact leaves parts of the source rectangle untouched.
+    if (crop) {
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+    }
+    const lab = getLab();
+    const history = lab?.impactSites?.(body) || body.environment?.craters || [];
+    const needsImpacts =
+      activeEffects ||
+      history.length > 0 ||
+      body.environment?.craters?.length > 0 ||
+      body.environment?.impact_thermal?.resurfaced > 0;
+    const pixelSize = (2 * extent) / (resolution * Math.max(1, options.zoom || 1));
+    // The overview keeps all stellar scales, including a high-DPI Sun.
+    // Comets and planets switch at their own detail thresholds.
+    const overview =
+      !needsImpacts &&
+      !tide &&
+      !options.bake &&
+      !options.fragmentHeat &&
+      !options.fragmentStrain &&
+      (surfaceProfile.type === 9 || (surfaceProfile.type >= 17 ? radius < 16 : pixelSize >= 0.035));
+    const uniforms = useGlobeProgram(renderer, needsImpacts, overview);
+    gl.uniform1f(uniforms.uWeatherTime, renderer.weatherTime(body, options));
+    // O mapa de 128 × 64 cobre 2π de longitude. Antes de resolver um
+    // texel inteiro, a filtragem já usa as escalas menores desse mapa.
+    const detailed = pixelSize < (2 * Math.PI) / 128 || activeEffects;
+    if (detailed && body.name === 'Terra') requestDetail(renderer, renderer.cloudMap);
     const map =
       options.bake || body.name === 'Terra' || body.exoplanet_class === 'gas'
         ? null
-        : renderer.surfaceMap(body);
+        : renderer.surfaceMap(body, false, detailed);
     gl.uniform1f(uniforms.uSurfaceReady, map?.ready ? 1 : 0);
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, map?.ready ? map.texture : renderer.texture);
@@ -7845,7 +8343,7 @@ void main() {
       gl.uniform3fv(uniforms.uStellar, new Float32Array(surfaceProfile.stellar));
     gl.uniform1f(uniforms.uVolumeQuality, [1, 0.5, 0][renderer.qualityLevel]);
     gl.uniform1f(uniforms.uRingCount, surfaceProfile.ringCount || 0);
-    gl.uniform1f(uniforms.uPixelSize, (2 * extent) / (resolution * Math.max(1, options.zoom || 1)));
+    gl.uniform1f(uniforms.uPixelSize, pixelSize);
     const pressure =
       body.environment?.dry_pressure_bar ??
       surfaceProfile.pressure ??
@@ -7862,7 +8360,7 @@ void main() {
     gl.uniform2fv(uniforms.uViewOffset, new Float32Array(viewOffset));
     gl.uniform1f(uniforms.uExtent, extent);
     gl.uniform1f(uniforms.uType, surfaceProfile.type);
-    gl.uniform1f(uniforms.uTilt, (surfaceProfile.tilt * Math.PI) / 180);
+    gl.uniform1f(uniforms.uTilt, degreesToRadians(surfaceProfile.tilt));
     gl.uniform1f(
       uniforms.uRotation,
       ((spinTime / surfaceProfile.period) * 2 * Math.PI) % (2 * Math.PI),
@@ -7935,8 +8433,6 @@ void main() {
     const heats = new Float32Array(8);
     const deposits = new Float32Array(32);
     const weathering = new Float32Array(32);
-    const lab = getLab();
-    const history = lab?.impactSites?.(body) || body.environment?.craters || [];
     let activeSite = -1;
     let rain = [0, 0, 0, 0];
     for (const [i, crater] of history
@@ -8013,7 +8509,6 @@ void main() {
     gl.uniform3fv(uniforms['uCraterDrift[0]'], drifts);
     gl.uniform4fv(uniforms['uCraterSites[0]'], sites);
     gl.uniform1fv(uniforms['uCraterHeat[0]'], heats);
-    const age = active ? impactAge(active, now) : -IMPACT_LEAD;
     gl.uniform4fv(uniforms.uImpactorShape, merging || [0, 0, 0, 0]);
     const priorWeight = renderer.reducedMotion ? 1 - ease01(age / 3) : 1;
     gl.uniform4fv(
@@ -8037,7 +8532,7 @@ void main() {
       gl.uniform1i(uniforms.uImpactorMap, 2);
       const turn = (renderer.rotationTime(source, active.event.time) / material.period) * 2 * Math.PI;
       gl.uniform3fv(uniforms.uImpactorMaterial, [
-        (material.tilt * Math.PI) / 180,
+        degreesToRadians(material.tilt),
         turn % (2 * Math.PI),
         ready ? 1 : 0,
       ]);
@@ -8077,9 +8572,6 @@ void main() {
       uniforms.uGiantImpact,
       active?.giant && !active.grazing ? (renderer.reducedMotion ? 2 : 1) : 0,
     );
-    const showVapor =
-      active?.giant && !active.grazing && !renderer.reducedMotion && options.giantVapor !== false;
-    const material = active ? renderer.impactMaterial(body, active.point, active.event) : 'rock';
     gl.uniform4fv(uniforms.uContactRim, frame?.rim || [0, 0, 0, 0]);
     gl.uniform2fv(
       uniforms.uContactPulse,
@@ -8107,30 +8599,14 @@ void main() {
       projectileMix(active?.sourceMaterial || active?.event.pre_contact?.projectile),
     );
     gl.uniform1f(uniforms.uBlastPower, active?.grazing ? 0 : power);
-    let slabCount = 0;
     let crustSlots = 0;
-    if (
-      active?.giant &&
-      !active.grazing &&
-      !renderer.reducedMotion &&
-      options.giantVapor !== false &&
-      age > 0 &&
-      age < 10 &&
-      giantSolidEjecta(active, material)
-    ) {
-      slabCount = 12;
-      const slabs = new Float32Array(slabCount * 4);
-      const mineral = material === 'gas' ? 0.55 : material === 'water' ? 0.85 : 1;
-      const scale = active.contactScale * (0.85 + 0.35 * active.strength) * mineral;
-      // The larger blocks stay close to the source while the fine spray races ahead.
-      const blast = { ...active, scale: scale * 0.24 };
+    if (slabs) {
       if (cloud?.plates.length) {
         const axes = new Float32Array(8);
         const crosses = new Float32Array(6);
         const atlas = cloud.plates[0].atlas;
         for (const piece of cloud.plates) {
-          const { slot, position, axis, cross } = piece;
-          slabs.set([...position, Math.hypot(...axis)], 4 * slot);
+          const { slot, axis, cross } = piece;
           axes.set([...axis, piece.handoff], 4 * slot);
           crosses.set(cross, 3 * slot);
           crustSlots = Math.max(crustSlots, slot + 1);
@@ -8162,18 +8638,10 @@ void main() {
         }
         gl.uniform1i(uniforms.uCrustMap, 3);
       }
-      for (let i = active.armPaths?.some((path) => path.plate) ? 2 : 0; i < slabCount; i++) {
-        const piece = ejectaPosition(blast, age * 0.72, i);
-        if (piece) {
-          const size =
-            scale * (0.065 + 0.065 * piece.seed) * ease01(age / 0.48) * (1 - ease01((age - 6) / 4));
-          slabs.set([...piece.position, size], 4 * i);
-        }
-      }
       gl.uniform4fv(uniforms['uEjectaSlabs[0]'], slabs);
     }
     gl.uniform1f(uniforms.uCrustCount, crustSlots);
-    gl.uniform1f(uniforms.uSlabCount, slabCount);
+    gl.uniform1f(uniforms.uSlabCount, slabs ? slabs.length / 4 : 0);
     gl.uniform1f(uniforms.uEjectaGravity, ejectaGravity(active));
     gl.uniform1f(uniforms.uBlastScale, active?.giant ? active.contactScale : active?.scale || 0.03);
     gl.uniform1f(
@@ -8215,6 +8683,10 @@ void main() {
     }
     gl.drawArrays(gl.TRIANGLES, 0, 6);
     if (crop) gl.disable(gl.SCISSOR_TEST);
+    if (tile) {
+      tile.span = side;
+      return true;
+    }
     // WebGL's viewport starts at the bottom left; Canvas source rectangles at the top.
     target.drawImage(
       renderer.canvas,
@@ -8260,19 +8732,125 @@ void main() {
     renderer.drawOrbitalSunshade(target, body, x, y, radius, options);
     renderer.drawInfrastructure(target, body, x, y, radius, options);
     if (radius >= 64 || activeEffects || body.impact_disk?.length)
-      renderer.recordDrawCost(visualNow() - started);
+      renderer.recordDrawCost(visualNow() - started, resolution);
     return true;
+  }
+
+  // Pack small, independent globes in one WebGL drawing buffer. A single copy
+  // into a 2D atlas avoids waiting for the driver once per moon. The caller
+  // still composites each tile in depth order, between tails, flares and labels.
+  function prepareOverview(renderer, items) {
+    if (!renderer.available || items.length < 2) return;
+    const slots = [];
+    for (const { body, radius, options } of items) {
+      if (
+        !options ||
+        radius < 2 ||
+        radius >= 64 ||
+        body.impact_disk?.length ||
+        body.impact_streams?.length ||
+        body.lunar_contacts?.length ||
+        renderer.hasActiveEffects(body.id) ||
+        renderer.sceneImpacts(body, options).length
+      )
+        continue;
+      const extent = globeExtent(profile(body));
+      const size = globeResolution(radius * 2 * extent, options);
+      if (size > 128 || approachTide(body, options.approachBodies, renderer.tideSettings)) continue;
+      slots.push({ body, radius, options, size });
+    }
+    if (slots.length < 2) return;
+    // Powers of two fit on aligned rows. Bound both the allocation and the
+    // copy even for a crowded catalogue. Excess bodies use the normal path.
+    slots.sort((a, b) => b.size - a.size);
+    const area = slots.reduce((sum, slot) => sum + slot.size ** 2, 0);
+    const side = Math.min(512, 2 ** Math.ceil(Math.log2(Math.sqrt(area))));
+    const canvas = (renderer.overviewCanvas ??= document.createElement('canvas'));
+    if (canvas.width !== side || canvas.height !== side) canvas.width = canvas.height = side;
+    const context = canvas.getContext('2d');
+    if (!context) return;
+    if (renderer.canvas.width < side) renderer.canvas.width = renderer.canvas.height = side;
+
+    const tiles = new Map();
+    let left = 0;
+    let bottom = 0;
+    let rowHeight = 0;
+    for (const { body, radius, options, size } of slots) {
+      if (left + size > side) {
+        bottom += rowHeight;
+        left = rowHeight = 0;
+      }
+      if (bottom + size > side) break;
+      const tile = { left, bottom, size, span: 0 };
+      renderGlobe(
+        renderer,
+        context,
+        body,
+        0,
+        0,
+        radius,
+        { ...options, approachBodies: undefined, viewport: undefined },
+        tile,
+      );
+      tiles.set(body, tile);
+      rowHeight = Math.max(rowHeight, size);
+      left += size;
+    }
+    context.globalCompositeOperation = 'copy';
+    context.drawImage(
+      renderer.canvas,
+      0,
+      renderer.canvas.height - side,
+      side,
+      side,
+      0,
+      0,
+      side,
+      side,
+    );
+    return tiles;
+  }
+
+  // Artistic thresholds in parsecs refer to the explorable sample, not the
+  // boundaries of the Milky Way. Use the catalog epoch, independent of playback.
+  const localSky = { region: 'local', seed: 0 };
+  function skyProfile(host) {
+    if (!host?.position || !host.id || host.id === 'sun') return localSky;
+    let seed = 2166136261;
+    for (const character of host.id) seed = Math.imul(seed ^ character.charCodeAt(0), 16777619) >>> 0;
+    const [x, y, z] = host.position;
+    const radiusPc = Math.hypot(x, y);
+    let region = 'disk';
+    if (radiusPc < 4000) region = 'center';
+    else if (radiusPc >= 8900 || Math.abs(z) >= 700) region = 'outer';
+    else if (host.id === 'aavso-v1400-centauri') region = 'young';
+    // No nebula or age survey is bundled. Vary the scenery deterministically
+    // near the plane without assigning physical properties to any star.
+    else if (Math.abs(z) < 200 && seed % 5 === 0) region = 'nebula';
+    else if (Math.abs(z) < 200 && seed % 7 === 0) region = 'young';
+    return { region, seed };
   }
 
   // Bake a small, seamless-in-time layer once. The grain and dust stay fixed
   // to the sky rather than following a planet's spin or the simulation clock.
-  let dustSky;
+  const textures = new Map();
 
-  function skyTexture() {
-    if (dustSky !== undefined) return dustSky;
-    dustSky = null;
-    const w = 1024;
-    const h = 640;
+  function skyTexture(profile) {
+    // Keep the current system and one other view (e.g. comparison or genesis).
+    const key = profile.region + profile.seed;
+    if (!textures.has(key)) {
+      if (textures.size >= 2) textures.delete(textures.keys().next().value);
+      textures.set(key, bakeSky(profile));
+    }
+    return textures.get(key);
+  }
+
+  function prepareSky(host) {
+    const profile = skyProfile(host);
+    if (profile.region !== 'outer') skyTexture(profile);
+  }
+
+  function skyCanvas(w, h) {
     const canvas =
       typeof OffscreenCanvas === 'function'
         ? new OffscreenCanvas(w, h)
@@ -8280,11 +8858,25 @@ void main() {
     if (!canvas) return null;
     canvas.width = w;
     canvas.height = h;
+    return canvas;
+  }
+
+  function bakeSky({ region, seed }) {
+    const w = 800;
+    const h = 500;
+    const center = region === 'center';
+    const young = region === 'young';
+    const nebula = region === 'nebula';
+    const offset = seed % 65536;
+    const slope = seed ? 0.49 + randomImpact(offset) * 0.45 : 0.71;
+    const intercept = 0.43 + slope / 2;
+    const canvas = skyCanvas(w, h);
+    if (!canvas) return null;
     const context = canvas.getContext('2d');
     const image = context?.createImageData?.(w, h);
     if (!image?.data) return null;
     const grid = new Float32Array(256 * 256);
-    for (let i = 0; i < grid.length; i++) grid[i] = randomImpact(i + 29) - 0.5;
+    for (let i = 0; i < grid.length; i++) grid[i] = randomImpact(i + 29 + offset) - 0.5;
     function sample(x, y) {
       const i = Math.floor(x);
       const j = Math.floor(y);
@@ -8305,7 +8897,7 @@ void main() {
       for (let i = 0; i < w; i++) {
         const x = i / w;
         const y = j / h;
-        const t = y + 0.71 * x - 0.78;
+        const t = y + slope * x - intercept;
         let u = x * 7;
         let v = t * 8;
         let gas = 0;
@@ -8320,27 +8912,92 @@ void main() {
         const lane = t + 0.09 * warp + 0.08 * gas;
         const cloud = Math.exp(-lane * lane * 19);
         const dust = 0.86 * Math.exp(-Math.pow((lane + 0.038 * gas) / 0.04, 2));
-        const warm = Math.exp(-Math.pow((x - 0.18) * 3, 2));
-        const light =
-          cloud * (1 - dust) * Math.max(0, 0.56 + gas * 2.6 + grid[(i + j * w) & 65535] * 0.23);
+        const grain = grid[(i + j * w) & 65535];
+        const light = cloud * (1 - dust) * Math.max(0, 0.56 + gas * 2.6 + grain * 0.23);
         const p = (j * w + i) * 4;
-        image.data[p] = light * (15 + warm * 18);
-        image.data[p + 1] = light * (23 + warm * 4);
-        image.data[p + 2] = light * (39 - warm * 16);
+        if (nebula || young) {
+          // Turbulence bends the narrow emission fronts along the cloud edges.
+          const ridge = lane + 0.14 * gas + 0.045 * warp;
+          const wisps = Math.exp(-ridge * ridge * 175) * (0.7 + 0.6 * warp + grain * 0.14);
+          const knot = Math.exp(-((x - 0.72) ** 2) * 18);
+          const emission = light * (0.56 + knot * 0.56);
+          image.data[p] = emission * (young ? 24 : 65) + wisps * (young ? 76 : 18);
+          image.data[p + 1] = emission * (young ? 48 : 16) + wisps * 47;
+          image.data[p + 2] = emission * (young ? 69 : 43) + wisps * (young ? 26 : 96);
+        } else if (center) {
+          const bulge = Math.exp(-((x - 0.64) ** 2) * 8);
+          const gold = light * (0.6 + bulge * 0.5) + cloud * bulge * 0.25;
+          image.data[p] = gold * 84;
+          image.data[p + 1] = gold * 56;
+          image.data[p + 2] = gold * 30 + light * 6;
+        } else {
+          const warm = Math.exp(-((x - 0.18) ** 2) * 9);
+          image.data[p] = light * (15 + warm * 18);
+          image.data[p + 1] = light * (23 + warm * 4);
+          image.data[p + 2] = light * (39 - warm * 16);
+        }
         image.data[p + 3] = 255;
       }
     context.putImageData(image, 0, 0);
     // Unresolved stars concentrate along the band. These are decorative only.
-    for (let i = 0; i < 5200; i++) {
+    for (let i = offset; i < offset + (center ? 13500 : 4400); i++) {
       const x = randomImpact(i + 96);
       const spread = randomImpact(i + 8300) + randomImpact(i + 16200) - 1;
-      const y = 0.78 - 0.71 * x + spread * 0.31;
-      context.fillStyle = i % 4 ? '#bfdcff' : '#ffdfc4';
+      const y = intercept - slope * x + spread * 0.31;
+      context.fillStyle = i % 4 && !center ? '#bfdcff' : '#ffdfc4';
       context.globalAlpha = (0.04 + 0.38 * randomImpact(i + 5290) ** 4) * (1 - Math.abs(spread));
-      context.fillRect(x * w, y * h, 0.78, 0.78);
+      context.fillRect(x * w, y * h, center ? 0.87 : 0.68, center ? 0.87 : 0.68);
     }
-    dustSky = canvas;
+
     return canvas;
+  }
+
+  // A single transparent sprite serves all inclinations and distances.
+  let spiral;
+  function bakeSpiral() {
+    const size = 128;
+    const canvas = skyCanvas(size, size);
+    const context = canvas?.getContext('2d');
+    const image = context?.createImageData?.(size, size);
+    if (!image?.data) return null;
+    for (let j = 0; j < size; j++) {
+      for (let i = 0; i < size; i++) {
+        const x = (2 * i + 1) / size - 1;
+        const y = (2 * j + 1) / size - 1;
+        const r = Math.hypot(x, y);
+        const core = Math.exp(-r * r * 52);
+        const grain = randomImpact(i + j * size);
+        const phase = Math.atan2(y, x) - Math.log(0.14 + r) * 2.5 + grain * 0.3;
+        const arms = Math.cos(phase) ** 6 * (0.65 + grain * 0.7);
+        const p = (j * size + i) * 4;
+        image.data[p] = 152 + 120 * core;
+        image.data[p + 1] = 176 + 62 * core;
+        image.data[p + 2] = 245 - 44 * core;
+        image.data[p + 3] = 160 * core + (38 + 96 * arms) * Math.max(0, 1 - r) ** 1.6;
+      }
+    }
+    context.putImageData(image, 0, 0);
+    return canvas;
+  }
+
+  // Very distant objects barely shift. Draw in screen space so the projected
+  // disks retain their aspect ratio when a phone is rotated.
+  function drawDistantGalaxies(context, width, height, seed, dx, dy) {
+    if (spiral === undefined) spiral = bakeSpiral();
+    if (!spiral) return;
+    const scale = Math.min(width, height);
+    for (let i = 0; i < 12; i++) {
+      const key = (seed % 65536) + i;
+      const x = (i === 0 ? 0.73 : randomImpact(key)) + dx * 0.06;
+      const y = (i === 0 ? 0.26 : randomImpact(key + 20)) + dy * 0.06;
+      const radius = scale * (i === 0 ? 0.055 : 0.012 + 0.023 * randomImpact(key + 40));
+      context.save();
+      context.translate(x * width, y * height);
+      context.rotate(randomImpact(key + 60) * Math.PI);
+      context.scale(radius, radius * (0.19 + randomImpact(key + 80) * 0.42));
+      context.drawImage(spiral, -1, -1, 2, 2);
+      context.restore();
+    }
   }
 
   // The background has no random work, texture uploads or allocations per star per frame.
@@ -8353,16 +9010,33 @@ void main() {
       radius: [0.37, 0.61, 1.02][tier] * (0.72 + 0.55 * randomImpact(i + group * 311 + 9800)),
     }));
   });
-  function drawStarfield(context, width, height, yaw = 0, pitch = 0, density = 1, deepSky = true) {
+  function drawStarfield(
+    context,
+    width,
+    height,
+    yaw = 0,
+    pitch = 0,
+    density = 1,
+    deepSky = true,
+    host = undefined,
+  ) {
+    const profile = skyProfile(host);
     const colors = ['167,202,255', '222,236,255', '255,229,198', '187,211,255'];
     const amount = Math.min(1, Math.sqrt((width * height) / 950000));
     const dx = 0.023 * Math.sin(yaw);
     const dy = 0.026 * Math.sin(pitch);
     context.save();
-    const dust = deepSky && skyTexture();
+    const outer = profile.region === 'outer';
+    if (outer) {
+      context.fillStyle = '#02040b';
+      context.fillRect(0, 0, width, height);
+      drawDistantGalaxies(context, width, height, profile.seed, dx, dy);
+      density *= 0.64;
+    }
+    const dust = deepSky && !outer && skyTexture(profile);
     if (dust) {
       context.globalCompositeOperation = 'lighter';
-      context.globalAlpha = 0.72 * density;
+      context.globalAlpha = density * (profile.region === 'local' ? 0.52 : 0.84);
       context.drawImage(
         dust,
         (dx - 0.035) * width,
@@ -8375,6 +9049,10 @@ void main() {
     }
     for (let group = 0; group < starGroups.length; group++) {
       const tier = Math.floor(group / 4);
+      // Keep the galactic map on its original single plane.
+      const depth = deepSky ? [0.18, 0.46, 0.75][tier] : 1;
+      const shiftX = dx * depth + (profile.seed % 997) / 997;
+      const shiftY = dy * depth + (profile.seed % 991) / 991;
       const rgb = colors[group % 4];
       const points = starGroups[group];
       const count = Math.min(points.length, Math.ceil(points.length * amount * density));
@@ -8382,8 +9060,8 @@ void main() {
       context.beginPath();
       for (let i = 0; i < count; i++) {
         const s = points[i];
-        const x = ((s.x + 1 + dx) % 1) * width;
-        const y = ((s.y + 1 + dy) % 1) * height;
+        const x = ((s.x + 1 + shiftX) % 1) * width;
+        const y = ((s.y + 1 + shiftY) % 1) * height;
         context.moveTo(x + s.radius, y);
         context.arc(x, y, s.radius, 0, Math.PI * 2);
       }
@@ -8391,8 +9069,8 @@ void main() {
       if (tier !== 2) continue;
       for (let i = 0; i < count; i++) {
         const s = points[i];
-        const x = ((s.x + 1 + dx) % 1) * width;
-        const y = ((s.y + 1 + dy) % 1) * height;
+        const x = ((s.x + 1 + shiftX) % 1) * width;
+        const y = ((s.y + 1 + shiftY) % 1) * height;
         const r = s.radius * 9;
         const glow = context.createRadialGradient(x, y, 0, x, y, r);
         glow.addColorStop(0, `rgba(${rgb},.54)`);
@@ -8409,7 +9087,7 @@ void main() {
     context.restore();
   }
 
-  function drawBackdrop(g, width, height) {
+  function drawBackdrop(g, width, height, host = undefined, yaw = 0, pitch = 0) {
     const glow = g.createRadialGradient(
       width * 0.48,
       height * 0.52,
@@ -8424,7 +9102,7 @@ void main() {
     g.fillStyle = glow;
     g.fillRect(0, 0, width, height);
     g.save();
-    drawStarfield(g, width, height, 0, 0, 0.82);
+    drawStarfield(g, width, height, yaw, pitch, 0.82, true, host);
     const inset = width * 0.035;
     const length = width * 0.028;
     g.strokeStyle = '#86b6c327';
@@ -8608,7 +9286,7 @@ void main() {
       if (!this.moving) this.stop();
     }
     key(e) {
-      const step = ((e.shiftKey ? 3 : 12) * Math.PI) / 180;
+      const step = degreesToRadians(e.shiftKey ? 3 : 12);
       const moves = {
         ArrowLeft: [step, 0],
         ArrowRight: [-step, 0],
@@ -8637,11 +9315,14 @@ void main() {
 
   class PlanetRenderer {
     constructor({ deferGraphics = false } = {}) {
+      this.tideSettings = { ...PlanetRenderer.tideSettings };
       /** @type {Map<string, number>} */
       this.playbackRotation;
       this.qualityLevel = 0;
       this.effectCost = 8;
       this.fastFrames = 0;
+      this.encounterResolution = Infinity;
+      this.fastEncounterFrames = 0;
       this.impactVisuals = new Map();
       this.knownImpacts = new Set();
       this.diskClips = new Map();
@@ -8650,16 +9331,25 @@ void main() {
       this.rotationLocks = new Map();
       this.reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches || false;
       this.available = false;
+      /** @type {{key: string, texture: WebGLTexture, ready: boolean, requested?: boolean, detailed?: boolean}} */
+      this.cloudMap;
       this.canvas = document.createElement('canvas');
+      /** @type {HTMLCanvasElement} */
+      this.overviewCanvas;
       this.canvas.width = this.canvas.height = 64;
       this.canvas.addEventListener?.('webglcontextlost', (event) => {
         event.preventDefault();
         this.available = false;
         this.earthReady = false;
+        this.earthCloudsReady = false;
+        this.loadEarthPixels();
       });
-      this.canvas.addEventListener?.('webglcontextrestored', () => this.initializeGL());
+      this.canvas.addEventListener?.('webglcontextrestored', () => {
+        this.initializeGL();
+        if (this.available && deferGraphics) void warmGlobePrograms(this);
+      });
       this.graphicsDeferred = deferGraphics;
-      this.loadEarthPixels();
+      if (deferGraphics) this.loadEarthPixels();
       if (!deferGraphics) this.initializeGL();
     }
     loadEarthPixels() {
@@ -8674,12 +9364,53 @@ void main() {
       return initializeGL(this);
     }
 
-    surfaceMap(body, forContact = false) {
-      return surfaceMap(this, body, forContact);
+    async prepareSystem(host, onStage = undefined) {
+      if (!this.graphicsDeferred) return;
+      this.initializeGL();
+      if (!this.available) return;
+      const ready = warmGlobePrograms(this, onStage);
+      prepareSky(host);
+      this.debrisDustSprite(false);
+      this.debrisDustSprite(true);
+      await ready;
     }
 
-    recordDrawCost(milliseconds) {
+    surfaceMap(body, forContact = false, detailed = true) {
+      return surfaceMap(this, body, forContact, detailed);
+    }
+
+    prepareCollision(target, source) {
+      if (!this.available || !target || !source) return;
+      // Durante a aproximação há tempo para decodificar os dois mapas. Alguns
+      // mundos (como Vênus) só usam o albedo de contato ao começar a fusão.
+      if (target.name === 'Terra') requestDetail(this, this.cloudMap);
+      else this.surfaceMap(target);
+      if (source.name === 'Terra') requestDetail(this, this.cloudMap);
+      else if (source.kind === 'planet' || source.kind === 'moon') this.surfaceMap(source, true);
+    }
+
+    recordDrawCost(milliseconds, resolution = 0) {
       if (!Number.isFinite(milliseconds) || milliseconds < 0) return;
+      if (resolution >= 128) {
+        // O custo de um globo cresce aproximadamente com a área. Use o custo
+        // da aproximação para dimensionar já o primeiro quadro do contato.
+        if (milliseconds > 45) {
+          const side = resolution * Math.sqrt(32 / milliseconds);
+          this.encounterResolution = Math.min(
+            this.encounterResolution,
+            Math.max(128, Math.ceil(side / 16) * 16),
+          );
+          this.fastEncounterFrames = 0;
+        } else if (resolution >= this.encounterResolution) {
+          // Evite oscilações e não estime a capacidade da GPU a partir de luas pequenas.
+          if (milliseconds >= 19) this.fastEncounterFrames = 0;
+          else if (++this.fastEncounterFrames >= 8) {
+            const next = Math.ceil((this.encounterResolution * 1.25) / 16) * 16;
+            this.encounterResolution = next >= 1536 ? Infinity : next;
+            this.fastEncounterFrames = 0;
+          }
+        }
+      }
       this.effectCost = this.effectCost * 0.85 + milliseconds * 0.15;
       if (this.effectCost > 35) {
         this.qualityLevel = 2;
@@ -8718,6 +9449,10 @@ void main() {
     }
     observeImpacts(state, silent = false, silentContacts = silent, previousBodies, replayFrom) {
       return observeImpacts(this, state, silent, silentContacts, previousBodies, replayFrom);
+    }
+
+    beginImpactFrame(now) {
+      beginImpactFrame(this, now);
     }
 
     activeImpacts(id, now = visualNow()) {
@@ -8832,9 +9567,34 @@ void main() {
      * @param {number} x
      * @param {number} y
      * @param {number} radius
-     * @param {import('../../types/simulation').RendererOptions} [options] */
+     * @param {import('../../types/rendering').RendererOptions} [options] */
     draw(target, body, x, y, radius, options = {}) {
       return renderGlobe(this, target, body, x, y, radius, options);
+    }
+
+    prepareOverview(items) {
+      return prepareOverview(this, items);
+    }
+
+    drawOverview(target, body, x, y, radius, options, tile) {
+      if (!tile) return this.draw(target, body, x, y, radius, options);
+      const { left, bottom, size, span } = tile;
+      const atlas = this.overviewCanvas;
+      target.drawImage(
+        atlas,
+        left,
+        atlas.height - bottom - size,
+        size,
+        size,
+        x - span / 2,
+        y - span / 2,
+        span,
+        span,
+      );
+      this.drawOrbitalMirrors(target, body, x, y, radius, options);
+      this.drawOrbitalSunshade(target, body, x, y, radius, options);
+      this.drawInfrastructure(target, body, x, y, radius, options);
+      return true;
     }
   }
   PlanetRenderer.tideSettings = getCollisions()?.tideSettings;

@@ -1,3 +1,4 @@
+import { SOLAR_LUMINOSITY_W } from '../../core/physics/units.js';
 import { baseFor, claim as outpostClaim } from './outposts.js';
 import { flux } from './climate.js';
 import { gameEnsure } from './population.js';
@@ -51,7 +52,7 @@ function spacePower(body, state) {
   const star = state.bodies.find((b) => b.id === 'sun' && b.kind === 'star');
   if (!star || civilization.population < 1) return 0;
   const health = civilization.space.health;
-  const luminosity = (star.luminosity_solar ?? 1) * 3.828e26;
+  const luminosity = (star.luminosity_solar ?? 1) * SOLAR_LUMINOSITY_W;
   const claim = (x) =>
     SPACE_PROJECTS.reduce((sum, p) => sum + (p.fraction || 0) * (x?.projects?.[p.id] || 0), 0);
   const total =

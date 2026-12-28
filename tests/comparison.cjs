@@ -66,6 +66,36 @@ module.exports = (async () => {
   );
   comparison.stop();
   assert(comparison.stopped);
+
+  // The browser may already have queued a message before termination.
+  env.window.ORBITA_COMPARISON_WORKER = sourceEnv.window.ORBITA_COMPARISON_WORKER;
+  env.Blob = Blob;
+  env.URL = URL;
+  let pendingWorker;
+  let terminations = 0;
+  env.Worker = class {
+    constructor() {
+      pendingWorker = this;
+    }
+    postMessage(message) {
+      this.sent = message;
+    }
+    terminate() {
+      terminations++;
+    }
+  };
+  vm.runInContext(fs.readFileSync('static/comparison.js', 'utf8'), env);
+  const pending = new env.window.OrbitaComparison(before, () => assert.fail('Late result'), {
+    rigidity: 2,
+  });
+  pending.update(before);
+  pending.update(actual.request('state'));
+  assert.equal(pendingWorker.sent.tideSettings.rigidity, 2);
+  pending.stop();
+  pendingWorker.onmessage({ data: workerResult });
+  pendingWorker.onerror();
+  assert.equal(pending.pending, null);
+  assert.equal(terminations, 1);
   console.log(
     `Comparison OK: unchanged instantaneous positions, correct acceleration change, matched times, Saturn Δ=${saturn.km.toFixed(1)} km after 30 days, standalone worker parity.`,
   );

@@ -1,6 +1,18 @@
 /** @import {Vector3} from '../../types/simulation' */
 /** @typedef {{position: Vector3, velocity: Vector3, solarDistance?: {a:number,e:number}}} OrbitStep */
 import { dot, cross, mapVector } from '../math/vectors.js';
+/**
+ * @typedef {object} ConicOrbit
+ * @property {Vector3} position UA
+ * @property {number} gravitationalParameter UA³/dia²
+ * @property {number} inverseSemiMajorAxis 1/UA
+ * @property {number} eccentricity
+ * @property {Vector3} periapsisAxis
+ * @property {Vector3} transverseAxis
+ */
+
+/** @param {ConicOrbit} orbit
+ * @param {number} days */
 function advanceEllipse(
   {
     position,
@@ -44,6 +56,8 @@ function advanceEllipse(
   return { x, y, vx, vy };
 }
 
+/** @param {ConicOrbit} orbit
+ * @param {number} days */
 function advanceHyperbola(
   { position, gravitationalParameter, inverseSemiMajorAxis, eccentricity, transverseAxis },
   days,
@@ -75,32 +89,23 @@ function advanceHyperbola(
   return { x, y, vx, vy };
 }
 
-// Long jumps and debris trajectories use two-body motion. Regular steps use Verlet.
-/** @param {Vector3} position Posição relativa em UA.
- * @param {Vector3} velocity Velocidade relativa em UA por dia.
- * @param {number} gravitationalParameter Parâmetro gravitacional em UA³ por dia².
- * @param {number} days
- * @returns {OrbitStep} */
-function driftConic(position, velocity, gravitationalParameter, days) {
+/** @param {Vector3} position
+ * @param {Vector3} velocity
+ * @param {number} gravitationalParameter */
+function instantaneousOrbit(position, velocity, gravitationalParameter) {
   const distance = Math.hypot(...position);
   const speedSquared = dot(velocity, velocity);
   const angularMomentum = cross(position, velocity);
   const angularMomentumMagnitude = Math.hypot(...angularMomentum);
-  /** @returns {OrbitStep} */
-  const linearMotion = () => ({
-    position: mapVector(position, (component, axis) => component + velocity[axis] * days),
-    velocity: [...velocity],
-  });
   if (gravitationalParameter <= 0 || distance < 1e-12 || angularMomentumMagnitude < 1e-14)
-    return linearMotion();
+    return null;
   const eccentricityVector = mapVector(
     cross(velocity, angularMomentum),
     (component, axis) => component / gravitationalParameter - position[axis] / distance,
   );
   const eccentricity = Math.hypot(...eccentricityVector);
   const inverseSemiMajorAxis = 2 / distance - speedSquared / gravitationalParameter;
-  if (Math.abs(inverseSemiMajorAxis) < 1e-12 || Math.abs(eccentricity - 1) < 1e-9)
-    return linearMotion();
+  if (Math.abs(inverseSemiMajorAxis) < 1e-12 || Math.abs(eccentricity - 1) < 1e-9) return null;
   // The first axis points to periapsis. Circular orbits use the current radius.
   const periapsisAxis =
     eccentricity > 1e-9
@@ -109,7 +114,7 @@ function driftConic(position, velocity, gravitationalParameter, days) {
   const normal = mapVector(angularMomentum, (component) => component / angularMomentumMagnitude);
   const transverseAxis = cross(normal, periapsisAxis);
 
-  const orbit = {
+  return {
     position,
     gravitationalParameter,
     inverseSemiMajorAxis,
@@ -117,6 +122,44 @@ function driftConic(position, velocity, gravitationalParameter, days) {
     periapsisAxis,
     transverseAxis,
   };
+}
+
+/** Convert a bound trajectory to the catalogue's mean anomaly at day zero.
+ * @param {Vector3} position
+ * @param {Vector3} velocity
+ * @param {number} gravitationalParameter
+ * @param {number} time */
+export function catalogOrbit(position, velocity, gravitationalParameter, time) {
+  const orbit = instantaneousOrbit(position, velocity, gravitationalParameter);
+  if (!orbit || orbit.inverseSemiMajorAxis <= 0 || orbit.eccentricity >= 0.999) return null;
+  const { eccentricity: e, periapsisAxis: u, transverseAxis: v } = orbit;
+  const a = 1 / orbit.inverseSemiMajorAxis;
+  const period = 2 * Math.PI * Math.sqrt(a ** 3 / gravitationalParameter);
+  // Keep the elements within the bounds accepted by scenario files.
+  if (a < 1e-10 || a > 100 || period < 0.001 || period > 1e8) return null;
+  const anomaly = Math.atan2(
+    dot(position, v) / (a * Math.sqrt(1 - e * e)),
+    dot(position, u) / a + e,
+  );
+  const mean = anomaly - e * Math.sin(anomaly) - 2 * Math.PI * ((time % period) / period);
+  return { a, e, period, mean, u, v };
+}
+
+// Long jumps and debris trajectories use two-body motion. Regular steps use Verlet.
+/** @param {Vector3} position Posição relativa em UA.
+ * @param {Vector3} velocity Velocidade relativa em UA por dia.
+ * @param {number} gravitationalParameter Parâmetro gravitacional em UA³ por dia².
+ * @param {number} days
+ * @returns {OrbitStep} */
+function driftConic(position, velocity, gravitationalParameter, days) {
+  /** @returns {OrbitStep} */
+  const linearMotion = () => ({
+    position: mapVector(position, (component, axis) => component + velocity[axis] * days),
+    velocity: [...velocity],
+  });
+  const orbit = instantaneousOrbit(position, velocity, gravitationalParameter);
+  if (!orbit) return linearMotion();
+  const { inverseSemiMajorAxis, eccentricity, periapsisAxis, transverseAxis } = orbit;
   let orbitalState;
   if (inverseSemiMajorAxis > 0 && eccentricity < 1) {
     orbitalState = advanceEllipse(orbit, days);
@@ -126,6 +169,7 @@ function driftConic(position, velocity, gravitationalParameter, days) {
 
   // Project the in-plane solution back into the original 3D frame.
   const { x, y, vx, vy } = orbitalState;
+  /** @type {OrbitStep} */
   const result = {
     position: mapVector(
       periapsisAxis,

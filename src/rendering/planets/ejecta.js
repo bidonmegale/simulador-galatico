@@ -59,6 +59,28 @@ function giantSolidEjecta(effect, material) {
     exoplanet_class: source.composition,
   });
 }
+
+// As mesmas posições delimitam o recorte visível e alimentam o shader.
+export function ejectaSlabs(effect, age, material, plates = []) {
+  const count = 12;
+  const slabs = new Float32Array(count * 4);
+  for (const { slot, position, axis } of plates)
+    slabs.set([...position, Math.hypot(...axis)], 4 * slot);
+  const mineral = material === 'gas' ? 0.55 : material === 'water' ? 0.85 : 1;
+  const scale = effect.contactScale * (0.85 + 0.35 * effect.strength) * mineral;
+  // Os blocos maiores acompanham o material mais lento perto da origem.
+  const blast = { ...effect, scale: scale * 0.24 };
+  const first = effect.armPaths?.some((path) => path.plate) ? 2 : 0;
+  for (let i = first; i < count; i++) {
+    const piece = ejectaPosition(blast, age * 0.72, i);
+    if (!piece) continue;
+    const size =
+      scale * (0.065 + 0.065 * piece.seed) * ease01(age / 0.48) * (1 - ease01((age - 6) / 4));
+    slabs.set([...piece.position, size], 4 * i);
+  }
+  return slabs;
+}
+
 function ejectaLanding(effect, index) {
   const scale = effect.scale || 0.035;
   const seed = randomImpact(index);

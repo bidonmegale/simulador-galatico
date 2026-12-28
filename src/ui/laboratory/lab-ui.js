@@ -10,6 +10,7 @@ import { createGlobeController } from './globe.js';
 
 /* Planetary laboratory UI; state-changing experiments use the existing API. */
 export function createLabUI({
+  stellarLab,
   getState,
   api,
   renderer,
@@ -40,10 +41,22 @@ export function createLabUI({
   let returnFocus = null;
   scene.showScene = () => {
     returnFocus = document.activeElement;
+    const stellar = labSession.target === 'sun';
+    scene.classList.toggle('stellar-active', stellar);
+    $('stellar-info').hidden = !stellar;
+    $('stellar-controls').hidden = !stellar;
     scene.hidden = false;
+    if (stellar) {
+      // Limpar a telemetria e as ações do último planeta antes de trocar a bancada.
+      updatePlanet();
+      $('lab-name').textContent = 'Laboratório Estelar';
+      stellarLab.open();
+    }
     document.body.classList.toggle('lab-active', true);
   };
   scene.close = () => {
+    stellarLab?.close();
+    scene.classList.toggle('stellar-active', false);
     sphereFlights.length = 0;
     const hadFocus = scene.contains?.(document.activeElement);
     scene.hidden = true;
@@ -118,6 +131,7 @@ export function createLabUI({
   panels.experiments.append($('lab-experiments'));
 
   const { updateCollision } = createCollisionControlsController({
+    renderer,
     labSession,
     getState,
     api,
@@ -194,7 +208,7 @@ export function createLabUI({
     update: () => update(),
   });
 
-  const { update } = createDashboardController({
+  const { update: updatePlanet } = createDashboardController({
     labSession,
     getState,
     renderer,
@@ -219,6 +233,13 @@ export function createLabUI({
     shadePreview: () => shadePreview(),
     mirrorPreview: () => mirrorPreview(),
   });
+
+  overview.append($('stellar-info'));
+  sidebar.append($('stellar-controls'));
+  function update() {
+    if (scene.open && labSession.target === 'sun') stellarLab.update();
+    else updatePlanet();
+  }
 
   const { homeView, globeControls, shadePreview, mirrorPreview, render, navigation, pickSpace } =
     createGlobeController({
@@ -262,6 +283,7 @@ export function createLabUI({
       $('lab-error').textContent = '';
     },
     resetUndo() {
+      sphereFlights.length = 0;
       labSession.undo = [];
       labSession.lastFormTarget = null;
       previewState.previewKey = '';

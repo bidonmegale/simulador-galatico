@@ -229,6 +229,20 @@ export interface GalaxyState {
   sectors: { id: string; origin: string; progress: number; started: number }[];
 }
 export interface Scenario {
+  stellar_experiment?: {
+    before: Scenario;
+    mode: 'free' | 'physical';
+    activity: string | null;
+    captured: string[];
+    encounter?: {
+      name: string;
+      fragmented: boolean;
+      distanceKm: number;
+      incorporated: number;
+      ejected: number;
+      energy: number;
+    };
+  } | null;
   version: 1;
   epoch: string;
   /** Dias desde a época do cenário. */
@@ -255,33 +269,4 @@ export interface InitialState extends Scenario {
 export interface SimulationState extends InitialState {
   interstellar: GalaxyState;
   clock_version: number;
-}
-export interface RendererOptions {
-  /** Relógio da animação em milissegundos. */
-  now?: number;
-  /** Dias simulados. */
-  time?: number;
-  rotationTime?: number;
-  yaw?: number;
-  pitch?: number;
-  roll?: number;
-  zoom?: number;
-  pixelRatio?: number;
-  viewport?: [number, number];
-  viewportExtent?: number;
-  center?: [number, number];
-  light?: Vector3;
-  cinematic?: boolean;
-  comparison?: boolean;
-  bake?: boolean;
-  debrisTime?: number;
-  contactVisible?: (point: number[]) => boolean;
-  lunarSequence?: ReturnType<typeof import('../rendering/planets/disk-playback.js').diskPlayback>;
-  approachBodies?: CelestialBody[];
-  fragmentAxis?: Vector3;
-  fragmentHeat?: number;
-  fragmentStrain?: number;
-  giantVapor?: boolean;
-  replayImpact?: ReturnType<typeof import('../rendering/planets/impacts.js').impactEffect>;
-  tide?: ReturnType<typeof import('../rendering/planets/tides.js').approachTide>;
 }

@@ -8,6 +8,37 @@
     catalog: () => undefined,
   };
 
+  // Orbital state uses AU, days and solar masses. Body radii stay in km.
+  // See docs/tecnica/unidades.md for reference values and compatibility rounding.
+  const KM_PER_AU = 149597870.7;
+  const METERS_PER_AU = KM_PER_AU * 1000;
+  const SECONDS_PER_DAY = 86400;
+  const DAYS_PER_JULIAN_YEAR = 365.25;
+  const LIGHT_YEARS_PER_PARSEC = 3.26156;
+
+  const EARTH_RADIUS_KM = 6371;
+  const SOLAR_MASS_KG = 1.98847e30;
+  const SOLAR_LUMINOSITY_W = 3.828e26;
+  const GRAVITATIONAL_CONSTANT_SI = 6.6743e-11; // m³ / (kg × s²)
+  const STEFAN_BOLTZMANN_SI = 5.670374419e-8; // W / (m² × K⁴)
+
+  // Keep multiplication before division to preserve existing trajectories.
+  /** @param {number} kmPerSecond */
+  function kmPerSecondToAuPerDay(kmPerSecond) {
+    return (kmPerSecond * SECONDS_PER_DAY) / KM_PER_AU;
+  }
+
+  /** @param {number} degrees */
+  function degreesToRadians(degrees) {
+    return (degrees * Math.PI) / 180;
+  }
+
+  // Kinetic energy in joules requires m/s, including returning ejecta.
+  /** @param {number} auPerDay */
+  function auPerDayToMetersPerSecond(auPerDay) {
+    return (auPerDay * METERS_PER_AU) / SECONDS_PER_DAY;
+  }
+
   // Unit incoming velocity projected into the contact plane. Its magnitude is sin(incidence).
   function downrange(normal, velocity) {
     const speed = Math.hypot(...velocity);
@@ -16,11 +47,10 @@
     return velocity.map((v, k) => (v - radial * normal[k]) / speed);
   }
 
-  const YEAR_DAYS = 365.25;
-  const MSUN = 1.98847e30;
-  const AU = 149597870700;
-  const SIGMA = 5.670374419e-8;
-  const G = 6.6743e-11;
+  // Legacy names used by the SI calculations in the planetary models.
+  const MIN_COOLING_DAYS = DAYS_PER_JULIAN_YEAR;
+  const MAX_COOLING_DAYS = DAYS_PER_JULIAN_YEAR * 1e7;
+
   const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
   const clone = (x) => JSON.parse(JSON.stringify(x));
   function finite(v, label, min, max) {
@@ -28,6 +58,19 @@
     if (v === null || v === '' || typeof v === 'boolean' || !Number.isFinite(n) || n < min || n > max)
       throw new Error(`${label}: informe um valor entre ${min} e ${max}.`);
     return n;
+  }
+
+  /** @import {CelestialBody} from '../../types/simulation' */
+
+  /** @param {CelestialBody} star
+   * @param {CelestialBody} planet */
+  function irradiance(star, planet) {
+    const distanceMeters =
+      Math.hypot(...planet.position.map((x, i) => x - star.position[i])) * METERS_PER_AU;
+    return distanceMeters > 0
+      ? ((star.luminosity_solar ?? 1) * SOLAR_LUMINOSITY_W) /
+          (4 * Math.PI * distanceMeters * distanceMeters)
+      : 0;
   }
 
   /** @param {Pick<import('../../types/simulation').CelestialBody, 'name'|'environment'>} body
@@ -66,6 +109,8 @@
     return environment.civilization;
   }
 
+  // Preserve the rounded mass at the historical density classification boundaries.
+  const classificationEarthMassKg = 5.972e24;
   function giant(b) {
     if (!b || b.kind !== 'planet' || b.mass <= 0 || b.radius <= 0) return false;
     if (
@@ -74,23 +119,27 @@
       inputs.profiles()?.[b.name]?.model === 'giant'
     )
       return true;
-    const density = (b.mass * MSUN) / ((4 / 3) * Math.PI * (b.radius * 1000) ** 3);
-    return b.radius >= 15000 && b.mass * MSUN >= 10 * 5.972e24 && density >= 100 && density <= 3000;
+    const density = (b.mass * SOLAR_MASS_KG) / ((4 / 3) * Math.PI * (b.radius * 1000) ** 3);
+    return (
+      b.radius >= 15000 &&
+      b.mass * SOLAR_MASS_KG >= 10 * classificationEarthMassKg &&
+      density >= 100 &&
+      density <= 3000
+    );
   }
   function supported(b) {
     if (!b || !['planet', 'moon'].includes(b.kind) || b.mass <= 0 || b.radius_unknown) return false;
     if (giant(b)) return true;
     if (b.kind === 'moon' || ['Terra', 'Marte', 'Mercúrio', 'Vênus'].includes(b.name)) return true;
-    const density = (b.mass * MSUN) / ((4 / 3) * Math.PI * (b.radius * 1000) ** 3);
-    return b.mass * MSUN < 20 * 5.972e24 && density >= 1200 && density <= 20000;
+    const density = (b.mass * SOLAR_MASS_KG) / ((4 / 3) * Math.PI * (b.radius * 1000) ** 3);
+    return b.mass * SOLAR_MASS_KG < 20 * classificationEarthMassKg && density >= 1200 && density <= 20000;
   }
   function flux(body, state) {
     if (state.flux_overrides && Number.isFinite(state.flux_overrides[body.id]))
       return state.flux_overrides[body.id];
     const sun = state.bodies.find((b) => b.id === 'sun');
     if (!sun || sun.id === body.id) return 0;
-    const r = Math.hypot(...body.position.map((v, k) => v - sun.position[k])) * AU;
-    return r > 0 ? ((sun.luminosity_solar ?? 1) * 3.828e26) / (4 * Math.PI * r * r) : 0;
+    return irradiance(sun, body);
   }
   /** @param {import('../../types/simulation').CelestialBody} body
    * @param {Pick<import('../../types/simulation').SimulationState,'bodies'|'time'>} state
@@ -100,11 +149,11 @@
     if (body.environment) {
       const fresh = !body.environment.civilization;
       const civilization = gameEnsure(body);
-      if (fresh) civilization.years = state.time / YEAR_DAYS;
+      if (fresh) civilization.years = state.time / DAYS_PER_JULIAN_YEAR;
       return body.environment;
     }
     let profile = inputs.profiles()?.[body.name] || {
-      temperature_k: Math.max(3, ((flux(body, state) * 0.7) / (4 * SIGMA)) ** 0.25),
+      temperature_k: Math.max(3, ((flux(body, state) * 0.7) / (4 * STEFAN_BOLTZMANN_SI)) ** 0.25),
       dry_pressure_bar: 0,
       greenhouse_k: 0,
       albedo: 0.3,
@@ -117,7 +166,7 @@
         (2.725 ** 4 +
           ((0.5 + 0.75 * profile.optical_depth) *
             ((flux(body, state) * (1 - profile.albedo)) / 4 + profile.internal_flux_w_m2)) /
-            SIGMA) **
+            STEFAN_BOLTZMANN_SI) **
         0.25;
     }
     body.environment = {
@@ -125,12 +174,12 @@
       ...clone(profile),
       added_water_liters: 0,
       base_water_liters: profile.water_liters,
-      base_mass_kg: body.mass * MSUN,
+      base_mass_kg: body.mass * SOLAR_MASS_KG,
       history: [],
       experiments: [],
       craters: [],
     };
-    gameEnsure(body).years = state.time / YEAR_DAYS;
+    gameEnsure(body).years = state.time / DAYS_PER_JULIAN_YEAR;
     record(body, state, true);
     return body.environment;
   }
@@ -138,13 +187,13 @@
     const environment = body.environment;
     const temperatureKelvin = environment.temperature_k;
     const area = 4 * Math.PI * (body.radius * 1000) ** 2;
-    const surfaceGravity = (G * body.mass * MSUN) / (body.radius * 1000) ** 2;
+    const surfaceGravity = (GRAVITATIONAL_CONSTANT_SI * body.mass * SOLAR_MASS_KG) / (body.radius * 1000) ** 2;
     const irradiance = flux(body, state);
     const factor = 0.5 + 0.75 * environment.optical_depth;
     const target =
       (2.725 ** 4 +
         (factor * ((irradiance * (1 - environment.albedo)) / 4 + environment.internal_flux_w_m2)) /
-          SIGMA) **
+          STEFAN_BOLTZMANN_SI) **
       0.25;
     const gasConstant = 8314.462618 / environment.molecular_mass;
     const specificHeat = gasConstant * 3.5;
@@ -153,10 +202,10 @@
     const capacityArea = (1e5 / surfaceGravity) * specificHeat;
     const relaxationDays = clamp(
       (capacityArea * factor) /
-        (SIGMA *
+        (STEFAN_BOLTZMANN_SI *
           (temperatureKelvin + target) *
           (temperatureKelvin * temperatureKelvin + target * target)) /
-        86400,
+        SECONDS_PER_DAY,
       0.1,
       1e6,
     );
@@ -240,14 +289,14 @@
     if (!environment) return { supported: true, pending: true };
     if (environment.model === 'giant') return analyseGiant(body, state);
     const area = 4 * Math.PI * (body.radius * 1000) ** 2;
-    const surfaceGravity = (G * body.mass * MSUN) / (body.radius * 1000) ** 2;
+    const surfaceGravity = (GRAVITATIONAL_CONSTANT_SI * body.mass * SOLAR_MASS_KG) / (body.radius * 1000) ** 2;
     const temperatureKelvin = environment.temperature_k;
     const irradiance =
       flux(body, state) *
       (1 + (environment.mirror_gain_percent ?? 0) / 100) *
       (1 - (environment.sunshade_percent || 0) / 100);
     const equilibriumKelvin =
-      (2.725 ** 4 + (irradiance * (1 - environment.albedo)) / (4 * SIGMA)) ** 0.25;
+      (2.725 ** 4 + (irradiance * (1 - environment.albedo)) / (4 * STEFAN_BOLTZMANN_SI)) ** 0.25;
     // Water vapor amplifies an already hot atmosphere; cold, dry worlds gain little.
     const gasFraction = environment.condensed_co2_bar
       ? clamp(1 - environment.condensed_co2_bar / co2Inventory(body), 0, 1)
@@ -306,10 +355,10 @@
         (temperatureKelvin < 273.16 ? 2100 : 4184);
     const relaxationDays = clamp(
       capacityArea /
-        (SIGMA *
+        (STEFAN_BOLTZMANN_SI *
           (Math.max(temperatureKelvin, 30) + Math.max(target, 3)) *
           (Math.max(temperatureKelvin, 30) ** 2 + Math.max(target, 3) ** 2)) /
-        86400,
+        SECONDS_PER_DAY,
       0.1,
       1e6,
     );
@@ -379,7 +428,7 @@
       temperature_k: environment.temperature_k,
       water_liters: environment.water_liters,
       pressure_bar: climate.pressure_bar,
-      game_years: environment.civilization?.years ?? state.time / YEAR_DAYS,
+      game_years: environment.civilization?.years ?? state.time / DAYS_PER_JULIAN_YEAR,
     };
     if (last && Object.keys(sample).every((key) => last[key] === sample[key])) return;
     environment.history.push(sample);
@@ -390,13 +439,17 @@
     delete body.environment;
     const birth = { ...state, time: body.impact_origin.formed };
     const e = ensure(body, birth);
-    const capacity = body.mass * MSUN * 0.5 * 1200;
+    const capacity = body.mass * SOLAR_MASS_KG * 0.5 * 1200;
     const area = 4 * Math.PI * (body.radius * 1000) ** 2;
     e.temperature_k = 2200;
     if (body.impact_origin?.birth_a) body.color = '#fff1ae';
     e.impact_thermal = {
       capacity_j_k: capacity,
-      cooling_days: clamp((capacity * 2500) / (area * 30000) / 86400, YEAR_DAYS, YEAR_DAYS * 1e7),
+      cooling_days: clamp(
+        (capacity * 2500) / (area * 30000) / SECONDS_PER_DAY,
+        MIN_COOLING_DAYS,
+        MAX_COOLING_DAYS,
+      ),
       resurfaced: 1,
     };
     e.history = [];
@@ -406,7 +459,7 @@
   function relaxTemperature(body, state, days) {
     const environment = body.environment;
     const dust = environment.impact_dust || 0;
-    const dustDays = YEAR_DAYS * (1 + 19 * (environment.civilization?.ecological_stress || 0));
+    const dustDays = DAYS_PER_JULIAN_YEAR * (1 + 19 * (environment.civilization?.ecological_stress || 0));
     const settle = Math.exp(-days / dustDays);
     const climate = analyse(body, state);
     const fraction = Math.exp(-days / climate.tau_days);
@@ -529,7 +582,7 @@
     const star = state.bodies.find((b) => b.id === 'sun' && b.kind === 'star');
     if (!star || civilization.population < 1) return 0;
     const health = civilization.space.health;
-    const luminosity = (star.luminosity_solar ?? 1) * 3.828e26;
+    const luminosity = (star.luminosity_solar ?? 1) * SOLAR_LUMINOSITY_W;
     const claim$1 = (x) =>
       SPACE_PROJECTS.reduce((sum, p) => sum + (p.fraction || 0) * (x?.projects?.[p.id] || 0), 0);
     const total =
@@ -620,7 +673,7 @@
       landResources;
     const capacity = Math.min(
       1e15,
-      (body.radius / 6371) ** 2 *
+      (body.radius / EARTH_RADIUS_KM) ** 2 *
         (1.6e10 * habitability ** 2 * ecology + 5e8 * civilization.habitats) *
         (1 - 0.75 * civilization.infrastructure_damage),
     );
@@ -831,7 +884,7 @@
     }
     while (remaining > 1e-9) {
       const stepYears = Math.min(10, remaining);
-      if (evolveClimate) relaxTemperature(body, state, stepYears * YEAR_DAYS);
+      if (evolveClimate) relaxTemperature(body, state, stepYears * DAYS_PER_JULIAN_YEAR);
       const gameMetricsSnapshot = gameMetrics(body, state);
       const survivalChance = gameMetricsSnapshot.chance / 100;
       const s = gameMetricsSnapshot.support;
@@ -1158,7 +1211,7 @@
     const age = Math.max(
       0,
       time - site.time,
-      site.game_years != null && years != null ? (years - site.game_years) * YEAR_DAYS : 0,
+      site.game_years != null && years != null ? (years - site.game_years) * DAYS_PER_JULIAN_YEAR : 0,
     );
     const ice = (site.composition?.water || 0) / 100;
     const metal = (site.composition?.metal || 0) / 100;
@@ -1166,7 +1219,7 @@
     const coolingDays = clamp(
       0.08 + 12 * (site.diameter_km / 100) ** 1.55 * (1 + 0.9 * metal - 0.45 * ice),
       0.08,
-      36525,
+      100 * DAYS_PER_JULIAN_YEAR,
     );
     const heat = site.material
       ? power * Math.exp(-age / coolingDays)
@@ -1180,9 +1233,9 @@
     let distance = 0;
     if (site.material === 'water' && !site.planetary) {
       const r = body.radius * 1000;
-      const g = (G * body.mass * MSUN) / (r * r);
+      const g = (GRAVITATIONAL_CONSTANT_SI * body.mass * SOLAR_MASS_KG) / (r * r);
       const depth = Math.min(3800, environment.water_liters / (4000 * Math.PI * r * r));
-      distance = (age * 86400 * Math.sqrt(g * depth)) / r;
+      distance = (age * SECONDS_PER_DAY * Math.sqrt(g * depth)) / r;
       wave = power * Math.exp(-distance * 0.65) * clamp((Math.PI - distance) / 0.32, 0, 1);
     }
     return { age, ice, metal, power, coolingDays, heat, mist, stormDays, storm, wave, distance };
@@ -1192,7 +1245,7 @@
     if (environment.model !== 'giant') {
       // At high specific energy entrain progressively deeper rock. Match the
       // deep-shell model at 3% of the remnant and cap it at 70% by mass.
-      const mass = body.mass * MSUN;
+      const mass = body.mass * SOLAR_MASS_KG;
       const fullMelt = 1200 * 2500 + 400000;
       const depth = Math.min(1, Math.sqrt(q / (mass * 0.03 * fullMelt)));
       const rise = 850 + (fullMelt / 1200 - 850) * depth;
@@ -1205,7 +1258,11 @@
         const loss = 30000 * (1 - blanket) + 280 * blanket;
         environment.impact_thermal = {
           capacity_j_k: capacity,
-          cooling_days: clamp((capacity * 2500) / (area * loss) / 86400, YEAR_DAYS, YEAR_DAYS * 1e7),
+          cooling_days: clamp(
+            (capacity * 2500) / (area * loss) / SECONDS_PER_DAY,
+            MIN_COOLING_DAYS,
+            MAX_COOLING_DAYS,
+          ),
           resurfaced: environment.impact_thermal?.resurfaced || 0,
         };
       }
@@ -1231,13 +1288,13 @@
     const site = impactSites(body).find((s) => s.ejecta?.batch === batch);
     if (!site) return;
     const budget = site.ejecta;
-    const kg = packet.mass * MSUN;
+    const kg = packet.mass * SOLAR_MASS_KG;
     // Ballistic fallback returns at its launch speed. For the inner disk use
     // a near-surface circular speed. Mass and momentum are handled by the orbit
     // engine already. No extra explosion, water delivery or biological hit.
     const speed2 = f
-      ? ((Math.hypot(...f.launch) * AU) / 86400) ** 2
-      : (G * body.mass * MSUN) / (body.radius * 1000);
+      ? auPerDayToMetersPerSecond(Math.hypot(...f.launch)) ** 2
+      : (GRAVITATIONAL_CONSTANT_SI * body.mass * SOLAR_MASS_KG) / (body.radius * 1000);
     const share = kg / Math.max(kg, budget.fallback_kg + budget.orbit_kg);
     const q = Math.min(0.03 * 0.5 * kg * speed2, 0.02 * site.energy_j * share);
     budget[f ? 'returned_kg' : 'rain_kg'] += kg;
@@ -1344,9 +1401,9 @@
       const { fallback, orbit, escape } = event.ejecta_budget;
       site.ejecta = {
         batch: event.ejecta_batch,
-        fallback_kg: fallback.mass * MSUN,
-        orbit_kg: orbit.mass * MSUN,
-        escape_kg: escape.mass * MSUN,
+        fallback_kg: fallback.mass * SOLAR_MASS_KG,
+        orbit_kg: orbit.mass * SOLAR_MASS_KG,
+        escape_kg: escape.mass * SOLAR_MASS_KG,
         returned_kg: 0,
         rain_kg: 0,
         heat_j: 0,
@@ -1420,7 +1477,7 @@
     );
   }
   function originalDensity(record) {
-    return (record.mass_solar * MSUN) / ((4 / 3) * Math.PI * (record.radius_km * 1000) ** 3);
+    return (record.mass_solar * SOLAR_MASS_KG) / ((4 / 3) * Math.PI * (record.radius_km * 1000) ** 3);
   }
 
   function projectileComposition(raw, type) {
@@ -1461,7 +1518,7 @@
   };
   function rotationProfile(body) {
     if (body.name === 'J1407b' && body.exoplanet_class === 'gas') return { period: 0.6, tilt: 25 };
-    if (body.kind === 'star') return { period: 25.05, tilt: 7.25 };
+    if (body.kind === 'star') return { period: body.rotation_period_days ?? 25.05, tilt: 7.25 };
     const known = rotations[body.name];
     if (known) return { period: known[0], tilt: known[1] };
     return body.kind === 'moon'
@@ -1472,23 +1529,23 @@
     const rotation = rotationProfile(body);
     const period = rotation.period;
     const tiltDegrees = rotation.tilt;
-    const lat = (latitude * Math.PI) / 180;
-    const lon = (longitude * Math.PI) / 180 + (time / period) * 2 * Math.PI;
-    const tilt = (tiltDegrees * Math.PI) / 180;
+    const lat = degreesToRadians(latitude);
+    const lon = degreesToRadians(longitude) + (time / period) * 2 * Math.PI;
+    const tilt = degreesToRadians(tiltDegrees);
     const x = Math.cos(lat) * Math.cos(lon);
     const y = Math.cos(lat) * Math.sin(lon);
     const z = Math.sin(lat);
     return [x, Math.cos(tilt) * y - Math.sin(tilt) * z, Math.sin(tilt) * y + Math.cos(tilt) * z];
   }
   function radialFlightDays(body, distance, contact, speed) {
-    const mu = (G * body.mass * MSUN) / 1e9;
+    const mu = (GRAVITATIONAL_CONSTANT_SI * body.mass * SOLAR_MASS_KG) / 1e9;
     const dr = (distance - contact) / 256;
     let seconds = 0;
     for (let i = 0; i < 256; i++) {
       const r = contact + (i + 0.5) * dr;
       seconds += dr / Math.sqrt(speed * speed + 2 * mu * (1 / r - 1 / distance));
     }
-    return seconds / 86400;
+    return seconds / SECONDS_PER_DAY;
   }
   function meteorLaunchDistance(body, state, radius) {
     let distance = Math.max(body.radius * 6, 200000, body.radius + radius + 10000);
@@ -1498,7 +1555,7 @@
       // A 200,000 km launch can lie far outside a moon's gravitational neighborhood.
       // Keep the local experiment nearby so the parent does not steal the projectile.
       const separation =
-        Math.hypot(...body.position.map((v, k) => v - parent.position[k])) * (AU / 1000);
+        Math.hypot(...body.position.map((v, k) => v - parent.position[k])) * KM_PER_AU;
       const hill = separation * Math.cbrt(body.mass / (3 * parent.mass));
       distance = Math.max((body.radius + radius) * 1.5, Math.min(distance, hill * 0.2));
     }
@@ -1506,7 +1563,7 @@
   }
   function gasBarPerKg(body) {
     const radius = body.radius * 1000;
-    return (G * body.environment.base_mass_kg) / radius ** 2 / (4 * Math.PI * radius ** 2 * 1e5);
+    return (GRAVITATIONAL_CONSTANT_SI * body.environment.base_mass_kg) / radius ** 2 / (4 * Math.PI * radius ** 2 * 1e5);
   }
   /** @param {import('../../types/commands').CommandData['lab-action']} data */
   function apply(state, data, advanceYears) {
@@ -1643,7 +1700,7 @@
           (data.material === 'oxygen' ? 100 * delta : 0)) /
         pressure;
       promote(body, state);
-      body.mass += mass / MSUN;
+      body.mass += mass / SOLAR_MASS_KG;
       e.dry_pressure_bar = pressure;
       civilization.oxygen_percent = clamp(oxygen, 0, 100);
       if (data.material === 'co2') e.added_co2_bar = (e.added_co2_bar ?? 0) + delta;
@@ -1674,7 +1731,7 @@
       e.temperature_k += ((temperature - e.temperature_k) * heat) / (metrics.capacity_j_k + heat);
       e.water_liters += amount;
       e.added_water_liters += amount;
-      body.mass += amount / MSUN;
+      body.mass += amount / SOLAR_MASS_KG;
       body.radius = Math.cbrt(body.radius ** 3 + (3 * amount) / (4 * Math.PI * 1e12));
       settleCO2(body);
       log(
@@ -1712,7 +1769,7 @@
       const speed = finite(data.speed_kms, 'Velocidade de lançamento em km/s', 0.1, 200);
       const radius = diameter / 2;
       const mass = (4 / 3) * Math.PI * (radius * 1000) ** 3 * density;
-      if (mass > body.mass * MSUN * 0.01 || radius > body.radius * 0.2)
+      if (mass > body.mass * SOLAR_MASS_KG * 0.01 || radius > body.radius * 0.2)
         throw new Error(
           'Este projétil é grande demais para o modelo local. Reduza seu diâmetro ou densidade.',
         );
@@ -1725,9 +1782,9 @@
       const latitude = targeted ? finite(data.latitude_deg, 'Latitude', -90, 90) : 0;
       const longitude = targeted ? finite(data.longitude_deg, 'Longitude', -180, 180) : 0;
       promote(body, state);
-      const distance = meteorLaunchDistance(body, state, radius) / (AU / 1000);
+      const distance = meteorLaunchDistance(body, state, radius) / KM_PER_AU;
       const id = `meteor-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-      const flight = radialFlightDays(body, distance * (AU / 1000), body.radius + radius, speed);
+      const flight = radialFlightDays(body, distance * KM_PER_AU, body.radius + radius, speed);
       const normal = targeted
         ? surfaceNormal(body, latitude, longitude, state.time + flight)
         : [1, 0, 0];
@@ -1737,11 +1794,11 @@
         name: comet ? 'Cometa experimental' : 'Meteoro experimental',
         kind: comet ? 'comet' : 'asteroid',
         parent: body.id,
-        mass: mass / MSUN,
+        mass: mass / SOLAR_MASS_KG,
         radius,
         color: comet ? '#a6eaff' : '#ff9858',
         position: body.position.map((v, k) => v + normal[k] * distance),
-        velocity: body.velocity.map((v, k) => v - (normal[k] * speed * 86400) / (AU / 1000)),
+        velocity: body.velocity.map((v, k) => v - kmPerSecondToAuPerDay(normal[k] * speed)),
       });
       state.collisions = true;
       state.paused = false;
@@ -1766,7 +1823,7 @@
       if (!supported(body)) continue;
       const start = Math.max(0, state.time - days);
       ensure(body, { ...state, time: start });
-      gameEnsure(body).years = start / YEAR_DAYS;
+      gameEnsure(body).years = start / DAYS_PER_JULIAN_YEAR;
       let elapsed = 0;
       for (const landing of landings) {
         if (landing.host !== body) continue;
@@ -1784,7 +1841,7 @@
         state,
         body.impact_origin?.formed != null ? coolingDays : days - elapsed,
       );
-      gameAdvance(body, state, days / YEAR_DAYS);
+      gameAdvance(body, state, days / DAYS_PER_JULIAN_YEAR);
       record(body, state);
     }
   }
@@ -1863,7 +1920,12 @@
         throw new Error('Reservatório de magma inválido.');
       e.impact_thermal = {
         capacity_j_k: finite(t.capacity_j_k, 'Capacidade da rocha', 1, 1e40),
-        cooling_days: finite(t.cooling_days, 'Resfriamento da rocha', 365.25, 365.25 * 1e7),
+        cooling_days: finite(
+          t.cooling_days,
+          'Resfriamento da rocha',
+          MIN_COOLING_DAYS,
+          MAX_COOLING_DAYS,
+        ),
         resurfaced: finite(t.resurfaced, 'Crosta refundida', 0, 1),
       };
     }
@@ -2024,9 +2086,6 @@
 
   const COST = 250000;
   const SPEED = 0.1;
-  const YEAR = 365.25;
-  const PC_LY = 3.26156;
-  const LSUN = 3.828e26;
   const PROJECTS = [
     { id: 'industry', name: 'Indústria orbital', cost: 10000, years: 100, requires: null },
     {
@@ -2123,7 +2182,7 @@
         m.arrival <= m.departure ||
         !validNumber(m.distance_ly, 1e8) ||
         m.distance_ly <= 0 ||
-        Math.abs(m.arrival - m.departure - (m.distance_ly / SPEED) * YEAR) >
+        Math.abs(m.arrival - m.departure - (m.distance_ly / SPEED) * DAYS_PER_JULIAN_YEAR) >
           Math.max(1e-5, Number.EPSILON * m.arrival * 4) ||
         !['flight', 'outpost'].includes(m.status) ||
         (m.status === 'outpost') !== m.arrival <= raw.days
@@ -2235,7 +2294,10 @@
       if (m.target === id) m.luminosity_solar = star ? (star.luminosity_solar ?? 1) : 0;
       if (network.days >= m.arrival) {
         m.status = 'outpost';
-        advanceBase(m, Math.max(0, network.days - Math.max(previousDays, m.arrival)) / YEAR);
+        advanceBase(
+          m,
+          Math.max(0, network.days - Math.max(previousDays, m.arrival)) / DAYS_PER_JULIAN_YEAR,
+        );
       }
     }
     network.sectors ??= [];
@@ -2246,7 +2308,7 @@
           1,
           sector.progress +
             Math.max(0, network.days - Math.max(previousDays, sector.started)) /
-              YEAR /
+              DAYS_PER_JULIAN_YEAR /
               SECTORS.find((d) => d.id === sector.id).years,
         );
       if (sector.progress > 1 - 1e-12) sector.progress = 1;
@@ -2266,7 +2328,7 @@
       healthy += fraction * civilization.space.health;
       power_w += gameMetrics(b, state).power_w;
     }
-    const light = (star ? (star.luminosity_solar ?? 1) : 0) * LSUN;
+    const light = (star ? (star.luminosity_solar ?? 1) : 0) * SOLAR_LUMINOSITY_W;
     const scale = Math.min(1, 0.6 / Math.max(1e-12, localClaim + claim(baseFor(state, id))));
     const values = {
       power_w,
@@ -2287,7 +2349,7 @@
     const fraction = claim(m);
     return (
       (m.luminosity_solar ?? luminosity(m.target)) *
-      LSUN *
+      SOLAR_LUMINOSITY_W *
       fraction *
       Math.min(1, 0.6 / Math.max(1e-12, fraction + (record?.claim || 0)))
     );
@@ -2308,7 +2370,7 @@
       (sum, s) => sum + s.progress * SECTORS.find((d) => d.id === s.id).stars,
       0,
     );
-    power_w += sectorStars * 0.501 * LSUN;
+    power_w += sectorStars * 0.501 * SOLAR_LUMINOSITY_W;
     return {
       sectorStars,
       sectors: (net.sectors || []).filter((s) => s.progress === 1).length,
@@ -2410,7 +2472,7 @@
       reason = 'Este sistema já é habitado.';
     const launch = launchOrigin(state, source);
     if (!reason) reason = launch.reason;
-    const distance_ly = a && b ? Math.hypot(...a.map((v, i) => v - b[i])) * PC_LY : 0;
+    const distance_ly = a && b ? Math.hypot(...a.map((v, i) => v - b[i])) * LIGHT_YEARS_PER_PARSEC : 0;
     if (!reason && distance_ly <= 0) reason = 'Distância de catálogo insuficiente para esta rota.';
     return { reason, source: launch.source, distance_ly, years: distance_ly / SPEED, cost: COST };
   }
@@ -2425,7 +2487,7 @@
       origin: state.system_id || 'sun',
       target: data.target,
       departure: net.days,
-      arrival: net.days + q.years * YEAR,
+      arrival: net.days + q.years * DAYS_PER_JULIAN_YEAR,
       distance_ly: q.distance_ly,
       status: 'flight',
       luminosity_solar: luminosity(data.target),
@@ -2556,7 +2618,7 @@
     spaceStatus,
     spacePower,
     projectileComposition,
-    YEAR_DAYS,
+    YEAR_DAYS: DAYS_PER_JULIAN_YEAR,
     GAME_FACTOR_TARGETS,
     oxygenPressure,
     liquidWaterTarget,

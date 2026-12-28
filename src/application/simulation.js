@@ -1,11 +1,12 @@
 /** @import {SimulationState, SavedScenario, InitialState} from '../types/simulation' */
 /** @import {SimulationCommand, CommandData} from '../types/commands' */
 /** @typedef {{percent:number,time:number}} TimeProgress */
+import { applyStellarExperiment, launchAtStar } from './commands/stellar.js';
 import { driftConic } from '../core/physics/conics.js';
 import { integrate } from './integration.js';
 import { jumpOrbits, advanceYearSteps } from './time-jump.js';
 import { updateCatalog } from './catalog.js';
-import { cloneJson, validateNumber } from '../core/validation.js';
+import { cloneJson, validateSimulationSpeed, validateNumber } from '../core/validation.js';
 import { parseScenario } from '../infrastructure/persistence/scenario.js';
 import { totalEnergy, accelerationsFor } from '../core/physics/gravity.js';
 import { placeSatellite } from '../core/physics/satellites.js';
@@ -36,6 +37,9 @@ export function createSimulation({
       this.playbackSpeed;
       /** @type {(progress: TimeProgress) => void} */
       this.onTimeProgress;
+      /** @type {((metric:string, milliseconds:number) => void) | undefined} */
+      this.recordTiming = undefined;
+      this.tideSettings = { ...collisions?.tideSettings };
       this.reset();
     }
 
@@ -65,7 +69,11 @@ export function createSimulation({
 
     /** @param {number} days */
     advance(days) {
-      return integrate(this, days, lab, collisions);
+      if (!this.recordTiming) return integrate(this, days, lab, collisions);
+      const start = nowMilliseconds();
+      const result = integrate(this, days, lab, collisions);
+      this.recordTiming('physics', nowMilliseconds() - start);
+      return result;
     }
     jumpOrbits(days, landings) {
       return jumpOrbits(this, days, landings);
@@ -170,9 +178,7 @@ export function createSimulation({
         case 'control': {
           const controls = data ?? {};
           const speed =
-            'speed' in controls
-              ? validateNumber(controls.speed, 'Velocidade', 0.1, 365)
-              : this.state.speed;
+            'speed' in controls ? validateSimulationSpeed(controls.speed) : this.state.speed;
           if ('paused' in controls && typeof controls.paused !== 'boolean')
             throw new Error('Estado de pausa inválido.');
           this.state.speed = speed;
@@ -195,6 +201,24 @@ export function createSimulation({
           expeditions.launch(this.state, data);
           this.edit();
           break;
+        case 'stellar-launch':
+          launchAtStar(this.state, data);
+          this.edit();
+          break;
+        case 'stellar':
+          applyStellarExperiment(this.state, data);
+          this.edit();
+          break;
+        case 'stellar-undo': {
+          const before = this.state.stellar_experiment?.before;
+          if (!before) throw new Error('Não há experimento estelar para desfazer.');
+          Object.assign(this.state, before, {
+            revision: this.state.revision,
+            stellar_experiment: null,
+          });
+          this.edit();
+          break;
+        }
         case 'lab-open': {
           const body = this.state.bodies.find((b) => b.id === data.target);
           if (!body) throw new Error('Corpo não encontrado.');
@@ -246,6 +270,21 @@ export function createSimulation({
           this.edit();
           break;
         }
+        case 'tides': {
+          const settings = { ...this.tideSettings, ...data };
+          this.tideSettings = {
+            rigidity: validateNumber(settings.rigidity, 'Rigidez', 0.1, 10),
+            maxStretch: validateNumber(settings.maxStretch, 'Alongamento', 0.01, 0.6),
+            startRadii: validateNumber(settings.startRadii, 'Início da maré', 2.1, 10),
+          };
+          break;
+        }
+        case 'resume':
+          // Internal handoff between engines. Legacy imports open paused.
+          this.load(data);
+          this.state.paused = data.paused;
+          this.state.engine = data.engine;
+          break;
         case 'reset':
           this.reset();
           break;
@@ -257,12 +296,18 @@ export function createSimulation({
       }
       expeditions.update(
         this.state,
-        ['load', 'reset'].includes(path) ? 0 : this.state.time - previousTime,
+        ['load', 'resume', 'reset', 'stellar-undo'].includes(path)
+          ? 0
+          : this.state.time - previousTime,
       );
       this.state.energy_error = this.referenceEnergy
         ? Math.abs((this.energy() - this.referenceEnergy) / this.referenceEnergy)
         : 0;
-      return cloneJson(this.state);
+      if (!this.recordTiming) return cloneJson(this.state);
+      const start = nowMilliseconds();
+      const snapshot = cloneJson(this.state);
+      this.recordTiming('copy', nowMilliseconds() - start);
+      return snapshot;
     }
   }
   LocalSimulation.driftConic = driftConic;

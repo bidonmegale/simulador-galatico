@@ -1,4 +1,4 @@
-export const clipDuration = 3;
+export { contactClipSeconds as clipDuration } from '../../rendering/planets/timing.js';
 export const slowMotion = 0.25;
 export const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 export const ease = (x) => {

@@ -2,12 +2,27 @@
 (function () {
   'use strict';
 
+  // Orbital state uses AU, days and solar masses. Body radii stay in km.
+  // See docs/tecnica/unidades.md for reference values and compatibility rounding.
+  const KM_PER_AU = 149597870.7;
+  const SECONDS_PER_DAY = 86400;
+  const DAYS_PER_JULIAN_YEAR = 365.25;
+
+  /** @param {number} auPerDay */
+  function auPerDayToKmPerSecond(auPerDay) {
+    return (auPerDay * KM_PER_AU) / SECONDS_PER_DAY;
+  }
+
   // These scripts are loaded in stages. Resolve them on demand so late assets
   // and optional services work in the offline launcher and isolated render tests.
   const getCollisions = () => window.OrbitaCollisions;
   const getPlanetRenderer = () => window.OrbitaPlanetRenderer;
 
-  const clipDuration = 3;
+  // A visão normal e o cinema protegem a mesma janela de compressão que
+  // pode ser revista em câmera lenta, com ao menos dez amostras por segundo.
+  const contactClipSeconds = 3;
+  const maxContactStepSeconds = 0.1;
+
   const slowMotion = 0.25;
   const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
   const ease = (x) => {
@@ -152,16 +167,16 @@
     scene.last = now;
     if (replay) {
       if (scene.playing)
-        scene.contactSeconds = Math.min(clipDuration, scene.contactSeconds + dt * slowMotion);
-      if (scene.contactSeconds >= clipDuration) scene.playing = false;
+        scene.contactSeconds = Math.min(contactClipSeconds, scene.contactSeconds + dt * slowMotion);
+      if (scene.contactSeconds >= contactClipSeconds) scene.playing = false;
       scene.seconds = scene.clip.start + scene.contactSeconds;
       scene.orbitTime = clipTime(scene.clip, scene.contactSeconds);
       state = { ...state, paused: !scene.playing, time: scene.orbitTime, bodies: [body] };
     } else if (!state.paused) {
       // Preserve the first compression even when a slow GPU misses frames.
       const step =
-        scene.effect?.projectile && scene.contactSeconds < 1.5 && !renderer.reducedMotion
-          ? Math.min(dt, 0.1)
+        scene.effect?.giant && scene.contactSeconds < contactClipSeconds && !renderer.reducedMotion
+          ? Math.min(dt, maxContactStepSeconds)
           : dt;
       scene.seconds += step;
       if (scene.event) scene.contactSeconds += step;
@@ -193,8 +208,8 @@
     if (!replay && scene.clip) {
       const last = scene.clip.frames.at(-1);
       if (
-        last.seconds < clipDuration &&
-        (scene.contactSeconds - last.seconds >= 1 / 120 || scene.contactSeconds >= clipDuration)
+        last.seconds < contactClipSeconds &&
+        (scene.contactSeconds - last.seconds >= 1 / 120 || scene.contactSeconds >= contactClipSeconds)
       ) {
         scene.clip.frames.push({ seconds: scene.contactSeconds, time: state.time });
       }
@@ -258,7 +273,7 @@
           const jump =
             step <= 365
               ? api('lab-step', { days: clamp(step, 0.01, 365) })
-              : api('time-jump', { years: clamp(step / 365.25, 1, 100) });
+              : api('time-jump', { years: clamp(step / DAYS_PER_JULIAN_YEAR, 1, 100) });
           jump
             .then(() => {
               scene.toTime = getState().time;
@@ -378,6 +393,7 @@
         { ...scene.effect, pausedAt: null },
         body,
         scene.effect.born + scene.contactSeconds * 1000,
+        renderer.tideSettings,
       );
       const anchor = ((frame?.radius ?? body.radius) / body.radius) * (1 + 0.35 * span);
       const coordinate = (i) =>
@@ -445,7 +461,7 @@
     let newborn;
     if (scene.finished && moon && sequence) {
       const position = moon.position.map(
-        (v, k) => ((v - body.position[k]) * 149597870.7) / body.radius,
+        (v, k) => ((v - body.position[k]) * KM_PER_AU) / body.radius,
       );
       const [dx, dy, dz] = position;
       const plane = Math.hypot(dx, dy);
@@ -515,7 +531,7 @@
         (b) =>
           b.id === scene.source &&
           Math.hypot(...b.position.map((v, k) => v - body.position[k])) >
-            (body.radius / 149597870.7) * 8,
+            (body.radius / KM_PER_AU) * 8,
       );
     const dispersed =
       scene.event && !scene.event.second_survivor && !scene.disk.length && scene.contactSeconds >= 9;
@@ -544,8 +560,9 @@
     const speed =
       scene.event?.speed_kms ??
       (projectile
-        ? (Math.hypot(...projectile.velocity.map((v, k) => v - body.velocity[k])) * 149597870.7) /
-          86400
+        ? auPerDayToKmPerSecond(
+            Math.hypot(...projectile.velocity.map((v, k) => v - body.velocity[k])),
+          )
         : 0);
     const share = (band) => fmt((100 * budget[band].mass) / scene.event.ejected_mass_solar, 1) + '%';
     const count = currentDisk.filter((p) => p.group).length;
@@ -616,12 +633,12 @@
             ? 'O calor se concentra na junção das rochas. O núcleo maior incorpora o material da menor.'
             : count +
               ' aglomerados externos · limite de Roche a ' +
-              fmt(getCollisions().rocheDistance(body) * 149597870.7, 0) +
+              fmt(getCollisions().rocheDistance(body) * KM_PER_AU, 0) +
               ' km do centro.',
       '05': moon
         ? fmt(moon.radius, 0) +
           ' km de raio · órbita a ' +
-          fmt(moon.kepler.a * 149597870.7, 0) +
+          fmt(moon.kepler.a * KM_PER_AU, 0) +
           ' km do centro · ' +
           fmt(moon.environment?.temperature_k || 0, 0) +
           ' K.'
@@ -630,7 +647,7 @@
     $('genesis').setAttribute('data-phase', stage);
     $('genesis').setAttribute('data-replay', String(!!replay));
     $('genesis-replay').hidden =
-      !scene.clip || shot.contactSeconds < clipDuration || scene.evolving || scene.finished;
+      !scene.clip || shot.contactSeconds < contactClipSeconds || scene.evolving || scene.finished;
     $('genesis-replay').textContent = replay ? 'Voltar à cena' : '↺ Rever impacto';
     $('genesis-replay').setAttribute('aria-pressed', String(!!replay));
     scrubber.hidden = !replay;
@@ -655,9 +672,9 @@
             ? fmt(age * 1440, 1) + ' min'
             : age < 1
               ? fmt(age * 24, 2) + ' h'
-              : age < 365.25
+              : age < DAYS_PER_JULIAN_YEAR
                 ? fmt(age, 1) + ' dias'
-                : fmt(age / 365.25, 1) + ' anos');
+                : fmt(age / DAYS_PER_JULIAN_YEAR, 1) + ' anos');
     $('genesis-speed').textContent = fmt(speed, 1) + ' km/s';
     $('genesis-moons').textContent = scene.finished && moon ? '1 / 1' : String(formed);
     const pre = scene.event?.pre_contact;
@@ -710,7 +727,7 @@
         'Arraste a barra para escolher o instante ou a cena para girar a câmera.';
       $('genesis-timescale').textContent = 'Câmera lenta · 0,25× · relógio do sistema parado';
       $('genesis-pause').textContent =
-        scene.contactSeconds >= clipDuration
+        scene.contactSeconds >= contactClipSeconds
           ? '↺ Repetir'
           : scene.playing
             ? 'Ⅱ Pausar'
@@ -729,6 +746,7 @@
     const planetGraphics = getPlanetRenderer();
     let shot = null;
     let replay = null;
+    let pausedFrame = null;
     function start(target, source) {
       const state = getState();
       const host = state.bodies.find((b) => b.id === target);
@@ -738,7 +756,7 @@
       const gap = Math.max(
         0,
         Math.hypot(...projectile.position.map((v, k) => v - host.position[k])) -
-          (host.radius + projectile.radius) / 149597870.7,
+          (host.radius + projectile.radius) / KM_PER_AU,
       );
       const speed = Math.hypot(...projectile.velocity.map((v, k) => v - host.velocity[k]));
       shot = {
@@ -766,6 +784,25 @@
         evolving: false,
       };
 
+      openCinema();
+    }
+    function startStellar(stellar) {
+      shot = {
+        stellar,
+        title: stellar.title,
+        returnFocus: document.activeElement,
+        manual: false,
+        zoom: 1,
+        yaw: stellar.yaw,
+        pitch: 0.88,
+        seconds: 0,
+      };
+      replay = null;
+      openCinema();
+    }
+    function openCinema() {
+      $('genesis').setAttribute('data-stellar', String(!!shot.stellar));
+      $('genesis-result-label').textContent = shot.stellar ? 'Incorporado' : 'Luas';
       $('genesis-replay').hidden = true;
       scrubber.hidden = true;
       $('genesis').hidden = false;
@@ -775,7 +812,10 @@
     }
     function close() {
       if (!shot) return;
+      pausedFrame = null;
       const focus = shot.returnFocus;
+      if (shot.stellar) $('genesis-pause').removeAttribute('disabled');
+      shot.stellar?.leaveCinema();
       renderer.projectileSprite = null;
       pointer = null;
       shot = null;
@@ -792,11 +832,12 @@
       $('genesis-replay').focus?.({ preventScroll: true });
     }
     $('genesis-replay').onclick = () => {
+      if (shot?.stellar) return shot.stellar.replay();
       if (replay) {
         leaveReplay();
         return;
       }
-      if (!shot?.clip || shot.evolving || shot.finished || shot.contactSeconds < clipDuration) return;
+      if (!shot?.clip || shot.evolving || shot.finished || shot.contactSeconds < contactClipSeconds) return;
       pointer = null;
       const n = shot.event.normal;
       replay = {
@@ -817,14 +858,18 @@
     scrubber.oninput = () => {
       if (!replay) return;
       replay.playing = false;
-      replay.contactSeconds = clamp(Number(scrubber.value), 0, clipDuration);
+      replay.contactSeconds = clamp(Number(scrubber.value), 0, contactClipSeconds);
     };
     function cameraMode(manual) {
       if (!shot) return;
       const scene = replay || shot;
       scene.yaw = scene.lastCamera?.yaw ?? scene.yaw;
       scene.pitch = scene.lastCamera?.pitch ?? scene.pitch;
-      if (!manual) {
+      if (!manual && shot.stellar) {
+        scene.yaw = shot.stellar.yaw;
+        scene.pitch = 0.88;
+        scene.zoom = 1;
+      } else if (!manual) {
         const auto = genesisCamera({
           width: 1,
           height: 1,
@@ -848,9 +893,10 @@
       if (shot) cameraMode(!(replay || shot).manual);
     };
     $('genesis-pause').onclick = () => {
+      if (shot?.stellar) return shot.stellar.pause();
       if (!shot) return;
       if (replay) {
-        if (replay.contactSeconds >= clipDuration) replay.contactSeconds = 0;
+        if (replay.contactSeconds >= contactClipSeconds) replay.contactSeconds = 0;
         replay.playing = !replay.playing;
         replay.last = 0;
         return;
@@ -860,6 +906,7 @@
       api('control', { paused: !resume }).catch(fail);
     };
     evolveButton.onclick = async () => {
+      if (shot?.stellar) return shot.stellar.changeSpeed();
       if (replay || !shot?.disk.some((p) => p.group) || shot.evolving || shot.finished) return;
       const current = shot;
       current.error = null;
@@ -916,10 +963,31 @@
       }
     });
     function rate(snapshot) {
-      return playbackRate(shot, replay, snapshot);
+      return shot?.stellar ? 0 : playbackRate(shot, replay, snapshot);
     }
     function render(context, width, height, now) {
       if (!shot) return false;
+      if (shot.stellar) {
+        const scene = shot;
+        const time = scene.stellar.advance(now);
+        const camera = genesisCamera({
+          width,
+          height,
+          ...time,
+          manual: scene.manual,
+          yaw: scene.yaw,
+          pitch: scene.pitch,
+          reduced: renderer.reducedMotion,
+        });
+        camera.radius *= scene.zoom;
+        scene.lastCamera = camera;
+        context.fillStyle = '#040915';
+        context.fillRect(0, 0, width, height);
+        planetGraphics.drawStarfield(context, width, height, camera.yaw, camera.pitch, 0.73);
+        scene.stellar.render(context, width, height, now, camera);
+        scene.stellar.panel(scene.manual);
+        return true;
+      }
       const scene = replay || shot;
       const state = getState();
       const body = replay ? scene.clip.body : state.bodies.find((b) => b.id === scene.target);
@@ -927,6 +995,37 @@
         close();
         return false;
       }
+
+      // O cinema ocupa o Canvas inteiro. Em pausa, conserve o quadro nele
+      // até mudar a câmera, o instante, o cenário ou uma textura assíncrona.
+      const paused = replay ? !replay.playing : state.paused;
+      if (paused && scene.event && !scene.evolving && !scene.pending) {
+        const inputs = [
+          context,
+          width,
+          height,
+          window.devicePixelRatio,
+          scene,
+          scene.contactSeconds,
+          scene.yaw,
+          scene.pitch,
+          scene.zoom,
+          scene.manual,
+          scene.error,
+          state.time,
+          state.revision,
+          renderer.available,
+          renderer.earthReady,
+          renderer.materialRevision,
+          renderer.reducedMotion,
+          renderer.tideSettings,
+        ];
+        if (pausedFrame && inputs.every((value, index) => value === pausedFrame[index])) {
+          scene.last = now;
+          return true;
+        }
+        pausedFrame = inputs;
+      } else pausedFrame = null;
 
       const frame = advanceTimeline({
         scene,
@@ -949,6 +1048,7 @@
     }
     return {
       start,
+      startStellar,
       close,
       rate,
       render,

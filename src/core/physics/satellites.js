@@ -1,5 +1,5 @@
 import { mapVector } from '../math/vectors.js';
-import { G } from './units.js';
+import { G, DAYS_PER_JULIAN_YEAR } from './units.js';
 // Playback uses the same instantaneous orbit on its own display copy.
 // For impact moons the accumulated angle includes tidal recession.
 /** @param {import('../../types/simulation').CelestialBody} body
@@ -7,12 +7,13 @@ import { G } from './units.js';
  * @param {number} time */
 export function placeSatellite(body, parent, time) {
   const orbit = body.kepler;
+  if (!orbit) throw new Error('Satélite sem elementos orbitais.');
   let phase = orbit.mean + (2 * Math.PI * time) / orbit.period;
-  if (body.impact_origin?.birth_a) {
-    const origin = body.impact_origin;
+  const origin = body.impact_origin;
+  if (origin?.birth_a) {
     const age = Math.max(0, time - origin.formed);
     // Constant-Q tidal approximation: a^(13/2) grows linearly with time.
-    const tau = 365.25 * 5000;
+    const tau = DAYS_PER_JULIAN_YEAR * 5000;
     const log = Math.log1p(age / tau);
     const birthPeriod = 2 * Math.PI * Math.sqrt(origin.birth_a ** 3 / (G * parent.mass));
     phase =

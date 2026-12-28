@@ -1,3 +1,4 @@
+import { degreesToRadians } from '../../core/physics/units.js';
 import { rotateView } from './coordinates.js';
 import { visualNow } from './meteors.js';
 
@@ -165,7 +166,7 @@ class GlobeControls {
     if (!this.moving) this.stop();
   }
   key(e) {
-    const step = ((e.shiftKey ? 3 : 12) * Math.PI) / 180;
+    const step = degreesToRadians(e.shiftKey ? 3 : 12);
     const moves = {
       ArrowLeft: [step, 0],
       ArrowRight: [-step, 0],

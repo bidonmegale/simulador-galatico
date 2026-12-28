@@ -29,6 +29,7 @@
         Se a conexão com a placa de vídeo foi interrompida, aguarde a recuperação automática. Seu
         cenário continua preservado.
       </p>
+      <button class="secondary" id="stellar-simple">Laboratório Estelar · prévia 2D</button>
     </div>
     <canvas
       id="universe"
@@ -65,7 +66,7 @@
           <div class="genesis-data">
             <span id="genesis-speed"></span
             ><span>Material ejetado <b id="genesis-material"></b></span
-            ><span>Luas <b id="genesis-moons"></b></span>
+            ><span><span id="genesis-result-label">Luas</span> <b id="genesis-moons"></b></span>
           </div>
           <progress
             id="genesis-progress"
@@ -346,6 +347,131 @@
       ><button id="follow" class="secondary wide">◎ Acompanhar corpo</button
       ><button id="remove" class="danger wide">Remover corpo</button>
     </aside>
+    <div id="stellar-info" hidden>
+      <span class="eyebrow">LABORATÓRIO ESTELAR</span>
+      <h3 id="stellar-host"></h3>
+      <p id="stellar-report" role="status"></p>
+      <table>
+        <thead>
+          <tr>
+            <th>Grandeza</th>
+            <th>Antes</th>
+            <th id="stellar-column">Previsão</th>
+          </tr>
+        </thead>
+        <tbody id="stellar-values"></tbody>
+      </table>
+      <details>
+        <summary>Energia recebida · W/m²</summary>
+        <table>
+          <tbody id="stellar-flux"></tbody>
+        </table>
+      </details>
+    </div>
+    <div id="stellar-controls" hidden>
+      <nav class="lab-tabs" aria-label="Laboratório Estelar">
+        <button id="stellar-tab" aria-controls="stellar-workspace" aria-expanded="false">
+          🧪 Experimentos
+        </button>
+        <div class="lab-workspace" id="stellar-workspace" hidden>
+          <details class="lab-action" id="shot-action">
+            <summary id="stellar-launch">✦ Gênese · colisão estelar</summary>
+            <p class="field-hint" id="shot-mode"></p>
+            <div id="shot-fields">
+              <label>Corpo lançado<select id="shot-source"></select></label>
+              <label
+                >Velocidade · km/s<input id="shot-speed" type="number" value="400" step="any"
+              /></label>
+              <label
+                >Ângulo de impacto · °<input
+                  id="shot-angle"
+                  type="number"
+                  value="25"
+                  min="0"
+                  max="90"
+              /></label>
+              <label
+                >Folga · R★<input
+                  id="shot-clearance"
+                  type="number"
+                  value="0"
+                  min="0"
+                  max="4"
+                  step="0.1"
+              /></label>
+              <details id="shot-more">
+                <summary>Material, massa, raio e direção</summary>
+                <label
+                  >Material<select id="shot-material">
+                    <option value="gas">Gasoso</option>
+                    <option value="air">Rocha com atmosfera</option>
+                    <option value="rock">Rocha sem atmosfera</option>
+                  </select></label
+                >
+                <label>Massa · M⊕<input id="shot-mass" type="number" step="any" /></label>
+                <label>Raio · km<input id="shot-radius" type="number" step="any" /></label>
+                <label
+                  >Direção · °<input id="shot-direction" type="number" value="160" step="any"
+                /></label>
+              </details>
+              <p class="field-hint">Folga 0 para atingir a estrela ou 2 para passar ao lado.</p>
+            </div>
+            <button type="button" class="primary wide" id="shot-fire">
+              ▶ Lançar em modo cinema
+            </button>
+            <button type="button" class="secondary wide" id="shot-normal">
+              Lançar na vista normal
+            </button>
+            <button type="button" class="secondary wide" id="shot-cancel">Cancelar mira</button>
+            <p id="shot-status" role="status"></p>
+            <p class="field-hint">
+              A bancada posiciona o corpo a seis vezes a soma dos raios. Encontro de dois corpos com
+              fragmentos e ejeção ilustrativos.
+            </p>
+          </details>
+          <div id="stellar-fields">
+            <label
+              >Modo<select id="stellar-mode">
+                <option value="physical">Físico</option>
+                <option value="free">Livre</option>
+              </select></label
+            >
+            <label
+              >Corpo central<select id="stellar-kind">
+                <option value="star">Estrela</option>
+                <option value="black_hole">Buraco negro</option>
+                <option value="neutron_star">Estrela de nêutrons</option>
+                <option value="pulsar">Pulsar</option>
+                <option value="magnetar">Magnetar</option>
+              </select></label
+            >
+            <label>Massa · M☉<input id="stellar-mass" type="number" step="any" /></label>
+            <label><input type="checkbox" id="stellar-keep" checked /> Manter massa atual</label>
+            <div id="stellar-photosphere">
+              <label>Raio · R☉<input id="stellar-radius" type="number" step="any" /></label>
+              <label
+                >Temperatura · K<input id="stellar-temperature" type="number" step="any"
+              /></label>
+              <label>Rotação · dias<input id="stellar-period" type="number" step="any" /></label>
+              <label
+                >Atividade<select id="stellar-activity">
+                  <option value="">Sem evento</option>
+                  <option value="flare">Erupção solar</option>
+                  <option value="arc">Arco de plasma</option>
+                  <option value="cme">Ejeção de massa coronal</option>
+                </select></label
+              >
+            </div>
+          </div>
+          <p id="stellar-warning" role="alert"></p>
+          <button class="primary wide" id="stellar-apply">Aplicar experimento</button>
+
+          <button class="secondary wide" id="stellar-undo">↶ Desfazer experimento</button>
+          <p id="stellar-guide" class="field-hint"></p>
+        </div>
+      </nav>
+      <button class="secondary wide" id="stellar-orbit">← Ver órbitas</button>
+    </div>
     <div class="view-tools panel">
       <button id="home" title="Visão geral" aria-label="Visão geral">⌂</button
       ><button id="top" title="Vista de cima" aria-label="Vista de cima">⊙</button
@@ -1615,6 +1741,7 @@
       <script src="time-playback.js"></script
     ></template>
     <template data-loading-stage="Montando a Via Láctea…"><script src="app.js"></script></template>
+    <template id="planet-textures"><script src="planet-assets.js"></script></template>
     <script type="text/javascript">
       async function runGameScripts(template) {
         for (const source of template.content.querySelectorAll('script')) {
@@ -1637,17 +1764,16 @@
         if (window.ORBITA_PLANET_ASSETS) return;
         const label = document.getElementById('loading-label');
         label.textContent = 'Preparando os mundos do sistema…';
-        document.getElementById('loading-progress').hidden = true;
+        const progress = document.getElementById('loading-progress');
+        progress.max = 4;
+        progress.value = 0;
         loadingDialog.showModal();
-        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        if (document.readyState === 'loading')
-          await new Promise((resolve) =>
-            document.addEventListener('DOMContentLoaded', resolve, { once: true }),
-          );
         const textures = document.getElementById('planet-textures');
         await runGameScripts(textures);
         if (!window.ORBITA_PLANET_ASSETS)
           throw new Error('Não foi possível carregar as superfícies.');
+        const source = textures.content.querySelector('script').getAttribute('src');
+        if (source) window.ORBITA_PLANET_ASSETS.base = new URL(source, document.baseURI).href;
         textures.remove();
       };
       async function startGame() {
@@ -1681,6 +1807,5 @@
       }
       startGame();
     </script>
-    <template id="planet-textures"><script src="planet-assets.js"></script></template>
   </body>
 </html>

@@ -1,5 +1,7 @@
 import { getPlanetRenderer } from '../../infrastructure/browser/services.js';
 export function createProjectionController({
+  skyHost,
+  planetRenderer,
   sceneState,
   navigationState,
   simulationSession,
@@ -14,8 +16,11 @@ export function createProjectionController({
     sceneState.width = window.innerWidth;
     sceneState.height = window.innerHeight;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.width = sceneState.width * dpr;
-    canvas.height = sceneState.height * dpr;
+    // Reatribuir a mesma dimensão também apaga o quadro pausado do cinema.
+    const width = Math.floor(sceneState.width * dpr);
+    const height = Math.floor(sceneState.height * dpr);
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
   window.addEventListener('resize', resize);
@@ -165,8 +170,11 @@ export function createProjectionController({
       ctx,
       sceneState.width,
       sceneState.height,
-      navigationState.yaw,
-      navigationState.pitch,
+      planetRenderer.reducedMotion ? 0 : navigationState.yaw,
+      planetRenderer.reducedMotion ? 0 : navigationState.pitch,
+      1,
+      true,
+      skyHost(),
     );
   }
   function rgba(hex, alpha) {

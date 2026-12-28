@@ -56,7 +56,7 @@ export function integrate(simulation, days, lab, collisions) {
           (secondBody.kind === 'planet' || secondBody.kind === 'moon')
         ) {
           const onset =
-            (tides.tideSettings.startRadii * Math.max(firstBody.radius, secondBody.radius)) /
+            (simulation.tideSettings.startRadii * Math.max(firstBody.radius, secondBody.radius)) /
             KM_PER_AU;
           if (
             separation < onset * 1.1 ||
@@ -80,7 +80,10 @@ export function integrate(simulation, days, lab, collisions) {
     const strongest = new Map();
     for (const [a, b, start] of encounters) {
       const end = KM_PER_AU * Math.hypot(...a.position.map((x, k) => x - b.position[k]));
-      const outer = Math.min(start, tides.tideSettings.startRadii * Math.max(a.radius, b.radius));
+      const outer = Math.min(
+        start,
+        simulation.tideSettings.startRadii * Math.max(a.radius, b.radius),
+      );
       const inner = Math.max(end, a.radius + b.radius);
       if (outer <= inner) continue;
       const seconds = (stepDays * SECONDS_PER_DAY * (outer - inner)) / (start - end);
@@ -88,7 +91,7 @@ export function integrate(simulation, days, lab, collisions) {
         [a, b],
         [b, a],
       ]) {
-        const stress = tides.tideStress(body, other, (outer + inner) / 2);
+        const stress = tides.tideStress(body, other, (outer + inner) / 2, simulation.tideSettings);
         if (stress > (strongest.get(body)?.stress || 0))
           strongest.set(body, { source: other.id, stress, seconds });
       }

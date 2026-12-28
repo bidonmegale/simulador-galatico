@@ -299,10 +299,10 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.retry_candidate and not args.output:
         parser.error("--retry-candidate exige --output")
-    count = json.loads((ROOT / "config.json").read_text())["iterations"]
+    count = json.loads((ROOT / "tools" / "planet-evolution.config.json").read_text())["iterations"]
     if type(count) is not int or count < 1:
         parser.error("iterations precisa ser inteiro positivo")
-    out = args.output or ROOT / "previews/evolucao" / datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    out = args.output or ROOT / "artifacts/evolucao" / datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     with RENDERER.open("rb") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

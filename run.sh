@@ -1,4 +1,4 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
-exec xdg-open "$PWD/Abrir Galaxy Simulator.html"
+exec xdg-open "$PWD/index.html"

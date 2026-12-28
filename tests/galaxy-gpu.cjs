@@ -45,6 +45,45 @@ if (mode === 'check') {
         for (let i = 3; i < data.length; i += 4) if (data[i]) count++;
         return count;
       };
+      function checkAccretion(w, h, dpr) {
+        r.focus(r.blackHole.id);
+        r.camera.distance = r.camera.targetDistance;
+        r.reducedMotion = false;
+        const center = r.draw(g, w, h, { days: 0, now: 113 }).blackHole;
+        const first = read();
+        // Positions relative to the apparent silhouette, in the GPU's y-up frame.
+        const radius = center.shadow_radius * dpr;
+        function sample(frame, x, y, channel = 0) {
+          const cx = Math.floor(center.x * dpr + x * radius);
+          const cy = Math.floor((h - center.y) * dpr + y * radius);
+          let sum = 0;
+          for (let j = cy - 3; j <= cy + 3; j++)
+            for (let i = cx - 3; i <= cx + 3; i++) sum += frame[4 * (j * w * dpr + i) + channel];
+          return sum / 49;
+        }
+        assert(sample(first, 0, 0, 3) > 250 && sample(first, 0, 0) < 6, 'Missing silhouette');
+        assert(sample(first, 0, 1.53) > 95, 'Far side of accretion disk missing');
+        assert(sample(first, 0, -0.42) > 95, 'Foreground gas missing');
+        assert(sample(first, 0, -0.42) > sample(first, 0, 0.42) + 80, 'Incorrect visibility');
+        const frameAt = (days, now) => {
+          r.draw(g, w, h, { days, now });
+          return read();
+        };
+        const identical = (frame) => first.every((value, index) => value === frame[index]);
+        assert(identical(frameAt(0, 114)), 'Paused accretion drifted');
+        const moving = frameAt(21, 115);
+        let changes = 0;
+        for (let i = 0; i < first.length; i += 4) if (Math.abs(first[i] - moving[i]) > 8) changes++;
+        assert(changes > 0.12 * radius * radius, 'Accretion did not circulate');
+        r.reducedMotion = true;
+        assert(identical(frameAt(21, 116)), 'Reduced motion must lock the gas');
+        r.camera.pitch = Math.PI / 2;
+        const pole = frameAt(21, 117);
+        assert(sample(pole, 0, -0.42) < 6 && sample(pole, 0, -1.53) > 95, 'Face-on disk');
+        r.reducedMotion = false;
+        r.selected = null;
+        r.overview(true);
+      }
       for (const [w, h, dpr] of [
         [1440, 900, 1],
         [390, 600, 2],
@@ -147,6 +186,7 @@ if (mode === 'check') {
           'GPU/Canvas selection mismatch',
         );
         assert(JSON.stringify(gpu.sun) === JSON.stringify(expected.sun), 'Projection mismatch');
+        checkAccretion(w, h, dpr);
       }
       assert(document.querySelectorAll('.galaxy-star-layer').length === 1, 'Duplicate layer');
       document.body.classList.remove('galaxy-mode');
@@ -184,6 +224,7 @@ if (mode === 'check') {
       await restored;
       r.draw(g, 390, 600, { days: 30, now: 148 });
       assert(layer.available && pixels() > 1000, 'Context recovery');
+      checkAccretion(390, 600, 2);
       assert(
         document.querySelectorAll('.galaxy-star-layer').length === 1,
         'Duplicate layer after recovery',

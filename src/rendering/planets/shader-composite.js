@@ -1,4 +1,5 @@
 const compositeShader = `
+#ifndef ORBITA_EXPLORATION
 vec3 grazingEmission(vec3 point) {
   float along = atan(dot(point, uBlastTangent), dot(point, uBlastPoint));
   float across = asin(clamp(dot(point, cross(uBlastPoint, uBlastTangent)), -1., 1.));
@@ -19,6 +20,7 @@ vec3 grazingEmission(vec3 point) {
       mix(vec3(.76, .15, .025), vec3(1., .78, .40), clamp(.42 * hot * texture + core, 0., 1.));
   return melt * footprint * hot * uGrazing;
 }
+#endif
 float giantRingDensity(float r, float pixelWidth) {
   // Each annulus stays inside its own cell, including the two narrow
   // ringlets on either side of the wide gaps. Keep those ringlets visible
@@ -56,10 +58,12 @@ void main() {
     surface =
         vec4((surface.rgb * surface.a + layer * vec3(.39, .69, 1.)) / max(total, .0001), total);
   }
+#ifndef ORBITA_EXPLORATION
   if (uGrazing > 0. && dot(q, q) < 1.) {
     vec3 point = bodyNormal(uViewToWorld * vec3(q, sqrt(1. - dot(q, q))));
     surface.rgb += grazingEmission(point);
   }
+#endif
   if (uType == 4.0 || uType == 7.0 || uRingCount > 0.) {
     vec3 pole = rotateX(vec3(0., 0., 1.), uTilt),
          normal = vec3(dot(pole, uViewToWorld[0]), dot(pole, uViewToWorld[1]),
@@ -71,18 +75,21 @@ void main() {
       vec2 radialGradient =
           vec2(q.x - z * normal.x / normal.z, q.y - z * normal.y / normal.z) / max(.001, r);
       float pixelWidth = uPixelSize * max(1., length(radialGradient));
-      float density = uRingCount > 0. ? giantRingDensity(r, pixelWidth)
-                      : uType == 4.0  ? ringDensity(r, pixelWidth)
-                                      : exp(-pow((r - 1.75) / max(.016, pixelWidth * .5), 2.0)) *
-                                            .40 * min(1., .032 / max(.032, pixelWidth));
-      if (uRingCount == 0. && uType == 4.) {
-        // Radial density waves fall below the pixel footprint at steep angles.
-        float waves = sin(338. * r + 2.8 * sin(37. * r)) +
-                      .58 * sin(581. * r) * exp(-.1 * 581. * 581. * pixelWidth * pixelWidth);
-        float resolved = exp(-.10 * 338. * 338. * pixelWidth * pixelWidth);
-        float threads = smoothstep(1.52, 1.62, r) * (1. - smoothstep(2.18, 2.27, r));
-        density = min(1., density * (1. + threads * (.06 + .058 * waves * resolved)));
-      } else if (uRingCount == 0. && uType == 7.) {
+      vec3 ring;
+      float density;
+      if (uRingCount > 0.) {
+        density = giantRingDensity(r, pixelWidth);
+        float zone = floor((r - 1.4) * uRingCount / 4.4), t = hash(zone + 9.);
+        ring = mix(vec3(.52, .76, .88), vec3(.96, .79, .55), t);
+        ring = mix(ring, vec3(.95, .93, .87), .30 + .18 * sin(r * 6.));
+      } else if (uType == 4.) {
+        vec4 material = saturnRings(r, pixelWidth);
+        density = material.a;
+        ring = material.rgb;
+      } else {
+        ring = vec3(.81, .83, .84);
+        float outer = (r - 1.75) / max(.016, pixelWidth * .5);
+        density = exp(-outer * outer) * .40 * min(1., .032 / max(.032, pixelWidth));
         // Faint ringlets and the bright narrow rim of the outer band. Integrate
         // their opacity over the projected area even when seen nearly edge-on.
         vec3 width = vec3(.009, .007, .011);
@@ -97,19 +104,6 @@ void main() {
       if (density > .001) {
         float sphereZ = dot(q, q) < 1.0 ? sqrt(1.0 - dot(q, q)) : -999.0;
         if (z > sphereZ || dot(q, q) >= 1.0) {
-          float ice = smoothstep(1.48, 1.65, r) * (1. - .32 * smoothstep(2.04, 2.3, r));
-          vec3 ring = mix(vec3(.52, .45, .36), vec3(.91, .86, .74), ice);
-          ring += vec3(.07, .065, .055) * (density - .4);
-          if (uType == 7. && uRingCount == 0.)
-            ring = vec3(.81, .83, .84);
-          if (uType == 4. && uRingCount == 0.)
-            ring +=
-                mix(vec3(.035, .010, -.035), vec3(-.012, .006, .068), smoothstep(1.93, 2.06, r));
-          if (uRingCount > 0.) {
-            float zone = floor((r - 1.4) * uRingCount / 4.4), t = hash(zone + 9.);
-            ring = mix(vec3(.52, .76, .88), vec3(.96, .79, .55), t);
-            ring = mix(ring, vec3(.95, .93, .87), .30 + .18 * sin(r * 6.));
-          }
           float a = density * .90;
           float total = a + surface.a * (1.0 - a);
           surface =
@@ -118,6 +112,9 @@ void main() {
       }
     }
   }
+#ifdef ORBITA_EXPLORATION
+  gl_FragColor = surface;
+#else
   float surfaceEdge;
   float sphereZ = relaxedSurface(q, surfaceEdge).w;
   mergingWorld(q, surface, sphereZ);
@@ -128,6 +125,7 @@ void main() {
   float alpha = plume.a + surface.a * (1. - plume.a);
   vec3 color = (plume.rgb + surface.rgb * surface.a * (1. - plume.a)) / max(.0001, alpha);
   gl_FragColor = vec4(color, alpha);
+#endif
 }
 `;
 

@@ -12,8 +12,8 @@ export const getPlanetAssets = () => window.ORBITA_PLANET_ASSETS;
 export const getPlanetRenderer = () => window.OrbitaPlanetRenderer;
 export const getStarCatalog = () => window.ORBITA_STAR_CATALOG;
 export const getTimeWorker = () => window.ORBITA_TIME_WORKER;
-export const createOrbitComparison = (before, onResult) =>
-  new window.OrbitaComparison(before, onResult);
+export const createOrbitComparison = (before, onResult, tideSettings = undefined) =>
+  new window.OrbitaComparison(before, onResult, tideSettings);
 export const createTimePlayback = (...args) => new window.OrbitaTimePlayback(...args);
 export const createLocalSimulation = () => new window.OrbitaLocalSimulation();
 export const createPlanetRenderer = (options) => new window.OrbitaPlanetRenderer(options);

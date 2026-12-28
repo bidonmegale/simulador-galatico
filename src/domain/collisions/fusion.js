@@ -1,3 +1,4 @@
+import { auPerDayToKmPerSecond } from '../../core/physics/units.js';
 import { inputs } from './inputs.js';
 import { G, AU, contact, SOLAR } from './contact.js';
 import { bodyRecord, contactMaterial } from './materials.js';
@@ -89,11 +90,11 @@ function fuse(state, starts, stepDays, beforeContact, afterContact) {
     const ca = starts.get(a.id).map((v, k) => v + f * (a.position[k] - v));
     const cb = starts.get(b.id).map((v, k) => v + f * (b.position[k] - v));
     const position = ca.map((v, k) => wa * v + wb * cb[k]);
-    const speed = (Math.hypot(...a.velocity.map((v, k) => v - b.velocity[k])) * AU) / 86400;
+    const speed = auPerDayToKmPerSecond(Math.hypot(...a.velocity.map((v, k) => v - b.velocity[k])));
     const names = [a.name, b.name];
-    const energy = total ? ((0.5 * a.mass * b.mass) / total) * 1.98847e30 * (speed * 1000) ** 2 : 0;
+    const energy = total ? ((0.5 * a.mass * b.mass) / total) * SOLAR * (speed * 1000) ** 2 : 0;
     const impactorRadius = b.radius;
-    const density = (b.mass * 1.98847e30) / ((4 / 3) * Math.PI * (b.radius * 1000) ** 3);
+    const density = (b.mass * SOLAR) / ((4 / 3) * Math.PI * (b.radius * 1000) ** 3);
     let normal = cb.map((v, k) => v - ca[k]);
     const norm = Math.hypot(...normal);
     normal = norm ? normal.map((v) => v / norm) : [1, 0, 0];
@@ -178,7 +179,7 @@ function fuse(state, starts, stepDays, beforeContact, afterContact) {
       energy_j: grazing ? energy * grazing.lossFraction : energy,
       impactor_radius_km: impactorRadius,
       impactor_density: density,
-      incoming_kms: incoming.map((v) => (v * AU) / 86400),
+      incoming_kms: incoming.map((v) => auPerDayToKmPerSecond(v)),
       normal,
       survivor: a.id,
       ...(grazing ? { second_survivor: b.id, removed: '' } : { removed: b.id }),

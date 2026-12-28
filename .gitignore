@@ -3,3 +3,7 @@
 /dist/
 
 /node_modules/
+
+# Experimentos gráficos e quadros temporários de captura
+/artifacts/
+/docs/images/impact-*.png

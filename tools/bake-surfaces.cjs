@@ -45,7 +45,7 @@ const shader = fs.readFileSync(path.join(root, 'static/planet-renderer.js'), 'ut
 vm.runInContext(shader, env);
 const R = env.window.OrbitaPlanetRenderer,
   renderer = new R(),
-  initial = JSON.parse(fs.readFileSync(path.join(root, 'initial-state.json'))),
+  initial = JSON.parse(fs.readFileSync(path.join(root, 'data', 'initial-state.json'))),
   names = [
     'Lua',
     'Mercúrio',

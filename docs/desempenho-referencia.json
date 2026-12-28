@@ -1,0 +1,262 @@
+{
+  "protocol": 1,
+  "environment": {
+    "browser": "157.0.8103.78",
+    "cpu": "Intel(R) Core(TM) 7 250U",
+    "threads": 12,
+    "ram": 33323835392,
+    "platform": [
+      "linux",
+      "x64",
+      "6.8.0-149-generic"
+    ],
+    "display": {
+      "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+      "width": 1280,
+      "height": 720,
+      "dpr": 1
+    }
+  },
+  "runs": [
+    {
+      "galaxy": {
+        "bodies": 469,
+        "satellites": 0,
+        "debris": 0,
+        "heapMiB": 69.19134044647217,
+        "metrics": {
+          "frame": 68.74583333333332,
+          "render": 10.174999997640649,
+          "physics": 1.6583333338300388,
+          "copy": 3.2641025628799047,
+          "comparison": 128
+        }
+      },
+      "moons": {
+        "bodies": 469,
+        "satellites": 292,
+        "debris": 0,
+        "heapMiB": 73.77960205078125,
+        "metrics": {
+          "frame": 242.35,
+          "render": 173.57499999925494,
+          "physics": 1.245833333581686,
+          "copy": 2.509302325373472
+        }
+      },
+      "impact": {
+        "bodies": 493,
+        "satellites": 25,
+        "debris": 24,
+        "heapMiB": 38.88748550415039,
+        "metrics": {
+          "frame": 99.9958333333334,
+          "render": 69.37499999937911,
+          "physics": 1.6916666676600773,
+          "copy": 4.944186047759167
+        }
+      },
+      "jump": {
+        "bodies": 469,
+        "heapMiB": 63.02278995513916,
+        "metrics": {
+          "jump": 864.2999999970198,
+          "worker": 653.5,
+          "transfer": 158.5
+        }
+      }
+    },
+    {
+      "galaxy": {
+        "bodies": 469,
+        "satellites": 0,
+        "debris": 0,
+        "heapMiB": 68.41174602508545,
+        "metrics": {
+          "frame": 41.666666666666664,
+          "render": 5.799999998261531,
+          "physics": 0.9208333318432173,
+          "copy": 1.8828571443046842,
+          "comparison": 260.29999999701977
+        }
+      },
+      "moons": {
+        "bodies": 469,
+        "satellites": 292,
+        "debris": 0,
+        "heapMiB": 101.61799621582031,
+        "metrics": {
+          "frame": 222.2125,
+          "render": 149.18749999751648,
+          "physics": 1.1666666691501935,
+          "copy": 2.2883720942014874
+        }
+      },
+      "impact": {
+        "bodies": 493,
+        "satellites": 25,
+        "debris": 24,
+        "heapMiB": 72.40597629547119,
+        "metrics": {
+          "frame": 88.1916666666666,
+          "render": 58.46250000099341,
+          "physics": 1.3875000004967053,
+          "copy": 4.211627906838129
+        }
+      },
+      "jump": {
+        "bodies": 469,
+        "heapMiB": 58.99881172180176,
+        "metrics": {
+          "jump": 375.59999999403954,
+          "worker": 277.5,
+          "transfer": 63.69999998807907
+        }
+      }
+    },
+    {
+      "galaxy": {
+        "bodies": 469,
+        "satellites": 0,
+        "debris": 0,
+        "heapMiB": 69.72808361053467,
+        "metrics": {
+          "frame": 50.68749999999999,
+          "render": 7.037500000248353,
+          "physics": 1.2208333313465118,
+          "copy": 2.3470588247565662,
+          "comparison": 160.8999999910593
+        }
+      },
+      "moons": {
+        "bodies": 469,
+        "satellites": 292,
+        "debris": 0,
+        "heapMiB": 77.59669494628906,
+        "metrics": {
+          "frame": 241.6583333333333,
+          "render": 167.75833333283663,
+          "physics": 1.08333333209157,
+          "copy": 2.571428570009413
+        }
+      },
+      "impact": {
+        "bodies": 493,
+        "satellites": 25,
+        "debris": 24,
+        "heapMiB": 82.36480331420898,
+        "metrics": {
+          "frame": 92.35416666666659,
+          "render": 64.42499999764065,
+          "physics": 1.458333331470688,
+          "copy": 4.816666668369656
+        }
+      },
+      "jump": {
+        "bodies": 469,
+        "heapMiB": 54.07304286956787,
+        "metrics": {
+          "jump": 541.7000000029802,
+          "worker": 421.29999999701977,
+          "transfer": 82.5
+        }
+      }
+    },
+    {
+      "galaxy": {
+        "bodies": 469,
+        "satellites": 0,
+        "debris": 0,
+        "heapMiB": 68.71310329437256,
+        "metrics": {
+          "frame": 50.69583333333335,
+          "render": 6.779166666790843,
+          "physics": 1.2666666669150193,
+          "copy": 2.2628571420907972,
+          "comparison": 247.5
+        }
+      },
+      "moons": {
+        "bodies": 469,
+        "satellites": 292,
+        "debris": 0,
+        "heapMiB": 103.14985656738281,
+        "metrics": {
+          "frame": 263.88333333333327,
+          "render": 183.0083333334575,
+          "physics": 1.4958333329608042,
+          "copy": 2.7478260877339737
+        }
+      },
+      "impact": {
+        "bodies": 493,
+        "satellites": 25,
+        "debris": 24,
+        "heapMiB": 66.66913795471191,
+        "metrics": {
+          "frame": 94.44166666666676,
+          "render": 65.79999999888241,
+          "physics": 1.4583333333333333,
+          "copy": 4.514634146196086
+        }
+      },
+      "jump": {
+        "bodies": 469,
+        "heapMiB": 58.201064109802246,
+        "metrics": {
+          "jump": 741.3000000119209,
+          "worker": 578.9000000059605,
+          "transfer": 111.70000000298023
+        }
+      }
+    },
+    {
+      "galaxy": {
+        "bodies": 469,
+        "satellites": 0,
+        "debris": 0,
+        "heapMiB": 67.53807353973389,
+        "metrics": {
+          "frame": 55.55416666666665,
+          "render": 7.604166666045785,
+          "physics": 1.525000000372529,
+          "copy": 2.630555553982655,
+          "comparison": 191.8999999910593
+        }
+      },
+      "moons": {
+        "bodies": 469,
+        "satellites": 292,
+        "debris": 0,
+        "heapMiB": 105.93068313598633,
+        "metrics": {
+          "frame": 248.60416666666666,
+          "render": 172.62499999689558,
+          "physics": 1.4124999990065892,
+          "copy": 2.6638297882485897
+        }
+      },
+      "impact": {
+        "bodies": 493,
+        "satellites": 25,
+        "debris": 24,
+        "heapMiB": 46.49149036407471,
+        "metrics": {
+          "frame": 91.66250000000007,
+          "render": 59.88333333594104,
+          "physics": 1.5458333355685074,
+          "copy": 4.970454545183615
+        }
+      },
+      "jump": {
+        "bodies": 469,
+        "heapMiB": 70.28497123718262,
+        "metrics": {
+          "jump": 675.1000000089407,
+          "worker": 546.4000000059605,
+          "transfer": 83.7999999821186
+        }
+      }
+    }
+  ]
+}
