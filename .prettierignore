@@ -7,6 +7,8 @@
 /artifacts/
 /tests/fixtures/
 /docs/
+# Gerados pelo Graphify
+/graphify-out/
 # Catálogos e dados de entrada
 /*.json
 /data/
