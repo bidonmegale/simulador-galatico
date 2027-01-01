@@ -21,6 +21,7 @@ import { projectileComposition } from './composition.js';
 import { YEAR_DAYS } from './parameters.js';
 import { gameEnsure } from './population.js';
 import { advance } from './evolution.js';
+import { stellarReading, trackStellarWorlds } from './stellar-energy.js';
 import { validate } from './validation.js';
 import { interstellar } from './interstellar.js';
 
@@ -51,6 +52,8 @@ const lab = {
   supported,
   ensure,
   analyse,
+  stellarReading,
+  trackStellarWorlds,
   advance,
   apply,
   impact,

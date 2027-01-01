@@ -17,9 +17,8 @@ const bandScore = (value, { center, tolerance }, width) =>
 const oxygenPressure = (body, c) => c.oxygen_percent * body.environment.dry_pressure_bar;
 const liquidWaterTarget = (body) =>
   4 * Math.PI * (body.radius * 1000) ** 2 * GAME_FACTOR_TARGETS.water;
-function gameMetrics(body, state) {
+function gameMetrics(body, state, metrics = analyse(body, state)) {
   const civilization = gameEnsure(body);
-  const metrics = analyse(body, state);
   const targets = GAME_FACTOR_TARGETS;
   const temperature = bandScore(metrics.temperature_k, targets.temperature, 45);
   const pressure = Math.exp(
@@ -147,7 +146,7 @@ function gameExplanation(body, state) {
     );
   if (civilization.recovery_years > 1)
     reasons.push(
-      `Séqu​elas do impacto: escala de recuperação ecológica de ${Math.ceil(civilization.recovery_years).toLocaleString('pt-BR')} anos, condicionada a clima e vida sobrevivente.`,
+      `Recuperação ecológica em cerca de ${Math.ceil(civilization.recovery_years).toLocaleString('pt-BR')} anos, condicionada a clima e vida sobrevivente.`,
     );
   reasons.push(
     'Fotossíntese aumenta o oxigênio gradualmente; fauna depende de produtores e oxigênio. Evolução inteligente não é garantida na natureza.',

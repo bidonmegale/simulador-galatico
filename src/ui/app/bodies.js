@@ -4,7 +4,7 @@ import { isBodyVisible } from './body-visibility.js';
 import { createCompactBodyPainter } from './compact-body.js';
 import { placeBodyLabels, paintBodyLabels, bodyLabel } from './body-labels.js';
 import { getInterstellar, getPlanetRenderer } from '../../infrastructure/browser/services.js';
-import { projectedBodyRadius } from './apparent-size.js';
+import { projectedBodyRadius, separateStellarMarkers } from './apparent-size.js';
 export function createBodiesController({
   navigationState,
   sceneState,
@@ -230,6 +230,7 @@ export function createBodiesController({
 
   function drawBodies(visible, sunScreen, now, labels) {
     const items = visible.map(({ b, s }) => planBody(b, s, now)).filter(Boolean);
+    if (!sceneState.realScale && !sceneState.stellarPreview) separateStellarMarkers(items);
     const tiles = planetRenderer.prepareOverview(items);
     for (const item of items) paintBody(item, sunScreen, now, labels, tiles?.get(item.body));
   }
@@ -263,9 +264,11 @@ export function createBodiesController({
           ctx.restore();
           return true;
         },
-        sceneState.stellarPreview
-          ? sceneState.stellarPreview.activity
-          : simulationSession.snapshot.stellar_experiment?.activity,
+        body.id !== 'sun'
+          ? null
+          : sceneState.stellarPreview
+            ? sceneState.stellarPreview.activity
+            : simulationSession.snapshot.stellar_experiment?.activity,
         sceneState.compactAnimationTime,
       );
     }
@@ -277,6 +280,9 @@ export function createBodiesController({
         projection.y,
         radius,
         sceneState.compactAnimationTime,
+        simulationSession.snapshot.time,
+        navigationState.yaw,
+        navigationState.pitch,
       );
     if (body.kind !== 'star' && !exotic && !incoming && planetRenderer.available) {
       // Unresolved catalogue moons remain small map markers, not substitute globes.
@@ -290,7 +296,8 @@ export function createBodiesController({
     }
     if (
       !planetRenderer.available &&
-      (body.environment?.sunshade_percent > 0 ||
+      (body.environment?.stellar_effects ||
+        body.environment?.sunshade_percent > 0 ||
         body.environment?.mirror_gain_percent > 0 ||
         body.impact_origin?.birth_a ||
         body.impact_disk?.length ||
@@ -358,7 +365,10 @@ export function createBodiesController({
         }
       }
     }
-    if (body.id === navigationState.selected) {
+    // O painel já identifica o objeto. A marca de seleção atravessaria o disco.
+    const framingHole =
+      body.id === 'sun' && body.kind === 'black_hole' && sceneState.stellarPreview;
+    if (!framingHole && body.id === navigationState.selected) {
       ctx.strokeStyle = '#d2c3ffa0';
       ctx.lineWidth = 1;
       ctx.setLineDash([3, 4]);
@@ -367,7 +377,7 @@ export function createBodiesController({
       ctx.stroke();
       ctx.setLineDash([]);
     }
-    if (sceneState.showLabels) {
+    if (!framingHole && sceneState.showLabels) {
       const label = bodyLabel(body, navigationState.selected);
       const outer = body.kind === 'planet' ? ringExtent(getPlanetRenderer().profile(body)) : 1;
       labels.push({
@@ -384,7 +394,7 @@ export function createBodiesController({
       id: body.id,
       x: projection.x,
       y: projection.y,
-      r: Math.max(radius + 5, 13),
+      r: Math.min(item.hitLimit ?? Infinity, Math.max(radius + 5, 13)),
     });
   }
 

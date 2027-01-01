@@ -1,6 +1,38 @@
 import { finite, MIN_COOLING_DAYS, MAX_COOLING_DAYS } from './parameters.js';
 import { projectileComposition } from './composition.js';
 import { gameValidate } from './civilization.js';
+import { stellarSource } from '../stars/radiation.js';
+import { validateStellarEffects } from './stellar-validation.js';
+
+function validateExposure(raw, time) {
+  // Há no máximo 60 corpos dinâmicos. As fontes extintas já estão somadas
+  // em past_j_m2 e não precisam de um registro novo por evento.
+  if (!Array.isArray(raw.sources) || raw.sources.length > 60)
+    throw new Error('Lista de fontes estelares inválida.');
+  const ids = new Set();
+  const sources = raw.sources.map((source) => {
+    const id = source?.id;
+    if (typeof id !== 'string' || !id || id.length > 80 || ids.has(id) || !stellarSource(source))
+      throw new Error('Fonte estelar inválida.');
+    ids.add(id);
+    return {
+      id,
+      kind: source.kind,
+      energy_j_m2: finite(
+        source.energy_j_m2,
+        'Energia incidente',
+        0,
+        source.kind === 'black_hole' ? 0 : 1e50,
+      ),
+    };
+  });
+  return {
+    since: finite(raw.since, 'Início da medição', 0, time),
+    initial_temperature_k: finite(raw.initial_temperature_k, 'Temperatura inicial', 2.725, 1e7),
+    past_j_m2: finite(raw.past_j_m2, 'Energia de fontes anteriores', 0, 1e50),
+    sources,
+  };
+}
 
 function validateSite(x, gas = false) {
   if (!x || !Array.isArray(x.normal) || x.normal.length !== 3)
@@ -67,9 +99,13 @@ function validateSite(x, gas = false) {
   }
   return site;
 }
-function validate(raw) {
+function validate(raw, time = 1e10) {
   if (!raw || raw.version !== 1) throw new Error('Estado ambiental inválido.');
   const e = { version: 1, impact_dust: finite(raw.impact_dust ?? 0, 'Poeira de impacto', 0, 1) };
+  if (raw.stellar_exposure != null)
+    e.stellar_exposure = validateExposure(raw.stellar_exposure, time);
+  if (raw.stellar_effects != null)
+    e.stellar_effects = validateStellarEffects(raw.stellar_effects, time);
   if (raw.impact_thermal != null) {
     const t = raw.impact_thermal;
     if (!t || typeof t !== 'object' || raw.model === 'giant')

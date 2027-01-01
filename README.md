@@ -24,10 +24,18 @@ O jogo completo precisa de WebGL. Se aparecer o aviso de vídeo, confira a acele
 ## Três experiências para começar
 
 - **Colisão de mundos** — Na Terra, abra **Gênese · colisões de mundos**. Escolha a Lua, ajuste a velocidade para 12 km/s e o ângulo para 25°. Use **Lançar em modo cinema** e acompanhe o destino dos detritos. [Ver a sequência](docs/images/genese.html).
-- **Laboratório Estelar** — Selecione o Sol e, no modo livre, transforme-o em um buraco negro de mesma massa. Compare as órbitas e a energia recebida pelos planetas. Use **Desfazer experimento** para voltar ao início. [Ver os controles](docs/manual/README.md#laboratório-estelar).
+- **Laboratório Estelar** — Selecione o Sol e compare a troca instantânea com o [colapso em buraco negro](docs/images/colapso-estelar.png) de mesma massa. Abra [Energia e temperatura](docs/manual/README.md#energia-e-temperatura), escolha a Terra e avance **+30 dias**. Observe o resfriamento com o planeta todo iluminado. Use **Desfazer experimento** para testar um Sol mais quente, simular um [encontro com buraco negro](docs/manual/README.md#buracos-negros-e-captura-de-matéria) ou [provocar uma supernova](docs/manual/README.md#provocar-supernova).
 - **Terraformação** — Escolha Marte, altere a atmosfera e avance o tempo para observar as mudanças no clima. [Conhecer os parâmetros ambientais](docs/manual/README.md#ambiente-e-terraformação).
 
+Em **Experimentos → [Sistema binário e múltiplo](docs/manual/README.md#sistema-binário)**, crie uma companheira para o Sol e use **Adicionar estrela** para montar um [sistema múltiplo](docs/manual/README.md#sistemas-múltiplos). Acompanhe as órbitas, compare a contribuição de cada estrela para o aquecimento da Terra e teste uma colisão reversível. [Prévia no computador](docs/images/sistema-multiplo.png) · [Celular](docs/images/sistema-multiplo-mobile.png).
+
+Em **Experimentos → Gênese · colisão estelar**, escolha [Dois sóis ou Anã marrom](docs/manual/README.md#dois-sóis-e-anã-marrom). Assista aos [dois encontros em 20 segundos](docs/images/encontros-estelares.mp4) ou compare o [aquecimento do Sol](docs/images/ana-marrom-mobile.png) com uma passagem sem contato. A companheira que passa ao lado continua no sistema, com gravidade e luz próprias.
+
 ![Controles do Laboratório Estelar](docs/images/laboratorio-estelar.png)
+
+Depois de uma supernova, clique em **Acompanhar mundos** e avance **+15 min**. Compare [a chegada da luz e da matéria](docs/images/chegadas-estelares.png) aos planetas. Em **Efeitos**, observe a água, a atmosfera, a órbita e a população. Abra o [Histórico](docs/manual/README.md#efeitos-e-histórico-dos-mundos) para comparar os valores de cada evento, inclusive após salvar e reabrir.
+
+[Ver a curva da Terra](docs/images/temperatura-estelar.png) · [Ver no celular](docs/images/temperatura-estelar-mobile.png) · [Captura de matéria](docs/images/acrecao-estelar.png) · [Acreção no celular](docs/images/acrecao-estelar-mobile.png) · [Explosão](docs/images/supernova.mp4) · [Controles](docs/manual/README.md#laboratório-estelar)
 
 ## Desenvolvimento
 
@@ -43,7 +51,7 @@ npm test
 | --- | --- |
 | `npm run build -- --portable` | Gera `dist/index.html` para jogar em outro computador com um único arquivo |
 | `npm run check` | Verifica estilo, código sem uso, tipos e testes |
-| `npm run test:browser` | Testa as duas edições no navegador |
+| `npm run test:browser` | Testa as duas edições no navegador somente a [pedido explícito do usuário](AGENTS.md#testes-no-navegador) |
 | `npm run benchmark -- resultado.json` | Mede o desempenho dos cenários de referência |
 
 Edite o JavaScript em [src/](src/), os dados em [data/](data/) e a estrutura e os estilos em [static/index.html](static/index.html) e [static/style.css](static/style.css). A montagem gera os scripts de `static/` e o HTML da raiz.

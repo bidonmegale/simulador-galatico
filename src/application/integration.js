@@ -1,5 +1,10 @@
 /** @import {CelestialBody} from '../types/simulation' */
 import { G, KM_PER_AU, SECONDS_PER_DAY } from '../core/physics/units.js';
+import { accelerationsFor } from '../core/physics/gravity.js';
+import { advanceAccretion } from '../domain/stars/accretion.js';
+import { binaryDrift, closestBinary } from '../domain/stars/binary.js';
+import { luminositySolar } from '../domain/stars/model.js';
+import { isKilonovaContact } from '../domain/stars/kilonova.js';
 /**
  * @param {InstanceType<ReturnType<typeof import('./simulation.js').createSimulation>>} simulation
  * @param {number} days
@@ -9,17 +14,29 @@ import { G, KM_PER_AU, SECONDS_PER_DAY } from '../core/physics/units.js';
 export function integrate(simulation, days, lab, collisions) {
   let remaining = days;
   let steps = 0;
-  let accelerations = simulation.acceleration();
   let bodies = simulation.state.bodies.filter((b) => !b.catalog);
+  let binary = closestBinary(bodies);
+  let accelerations = binary ? accelerationsFor(bodies, binary) : simulation.acceleration();
   const tides = collisions;
   let labTime = simulation.state.time;
+  let changedMass = false;
+  let measuring =
+    !!simulation.state.stellar_experiment ||
+    simulation.state.bodies.some((body) => body.environment?.stellar_effects);
+  /** @type {Map<string, number[]> | undefined} */
+  let startPositions;
   const evolveEnvironmentTo = (time, landings) => {
     const elapsed = time - labTime;
     if (elapsed <= 1e-12) return;
     const previous = simulation.state.time;
     try {
       simulation.state.time = time;
-      lab?.advance(simulation.state, elapsed, landings);
+      if (lab?.advance(simulation.state, elapsed, landings, startPositions)) {
+        changedMass = true;
+        bodies = simulation.state.bodies.filter((body) => !body.catalog);
+        simulation.state.revision++;
+      }
+      startPositions = undefined;
     } finally {
       simulation.state.time = previous;
     }
@@ -27,12 +44,34 @@ export function integrate(simulation, days, lab, collisions) {
   };
   const applyContact = (event, host, other) => {
     const atContact = { ...simulation.state, time: event.time };
+    if (isKilonovaContact(event)) {
+      measuring = true;
+      lab?.trackStellarWorlds(atContact, undefined, event);
+    }
     lab?.impact(host, event, atContact);
     if (other) lab?.impact(other, event, atContact);
   };
+  const sampleWorlds = () => {
+    const landings = [];
+    simulation.updateCatalog(landings);
+    evolveEnvironmentTo(simulation.state.time, landings);
+    // Retorno de matéria, escape de gás e ruptura de luas alteram as massas.
+    if ((landings.length || changedMass) && remaining > 1e-12)
+      accelerations = binary ? accelerationsFor(bodies, binary) : simulation.acceleration();
+    if (changedMass) simulation.referenceEnergy = simulation.energy();
+    changedMass = false;
+  };
   while (remaining > 1e-12 && steps < 1600) {
     const starts = new Map(bodies.map((b) => [b.id, [...b.position]]));
+    if (measuring && !startPositions) {
+      startPositions = starts;
+      for (const body of simulation.state.bodies)
+        if (body.catalog && body.environment?.stellar_exposure)
+          startPositions.set(body.id, [...body.position]);
+    }
+    let sampleDays = 1;
     let stepDays = Math.min(0.25, remaining);
+    let binaryStep = stepDays;
     /** @type {Array<[CelestialBody,CelestialBody,number]>} */
     const encounters = [];
     for (let i = 0; i < bodies.length; i++)
@@ -43,14 +82,39 @@ export function integrate(simulation, days, lab, collisions) {
           ...firstBody.position.map((x, k) => x - secondBody.position[k]),
         );
         const combinedMass = firstBody.mass + secondBody.mass;
-        if (combinedMass > 0 && separation > 1e-9)
-          stepDays = Math.min(
-            stepDays,
-            Math.max(
-              1e-5,
-              0.025 * Math.sqrt((separation * separation * separation) / (G * combinedMass)),
-            ),
+        if (binary && firstBody === binary[0] && secondBody === binary[1]) {
+          // Resolver o contato até escalas menores que um segundo, mesmo
+          // quando a separação for inferior ao piso dos passos planetários.
+          if (separation > 0)
+            binaryStep = Math.max(1e-13, 0.025 * Math.sqrt(separation ** 3 / (G * combinedMass)));
+          if (firstBody.kind === 'star' && bodies.length > 2) {
+            // Com outra estrela, resolver a perturbação sobre a órbita
+            // interna a cada ~0,05 rad de fase circular. A amostragem da
+            // iluminação mantém o limite de ~0,2 rad usado no par isolado.
+            const perturbed = bodies.some(
+              (body) => body.kind === 'star' && body !== firstBody && body !== secondBody,
+            );
+            const phaseStep = Math.max(1e-5, binaryStep * (perturbed ? 2 : 8));
+            stepDays = Math.min(stepDays, phaseStep);
+            sampleDays = Math.min(sampleDays, Math.max(1e-5, binaryStep * 8));
+          }
+        } else if (combinedMass > 0 && separation > 1e-9) {
+          const pairStep = Math.max(
+            1e-5,
+            0.025 * Math.sqrt((separation * separation * separation) / (G * combinedMass)),
           );
+          stepDays = Math.min(stepDays, pairStep);
+          // Quatro passos locais correspondem a cerca de 0,1 rad numa
+          // órbita circular. Evita medir sempre a mesma fase em órbitas
+          // curtas e resolve a passagem pelo periastro nas excêntricas.
+          if (
+            measuring &&
+            pairStep * 4 < sampleDays &&
+            ((firstBody.environment?.stellar_exposure && luminositySolar(secondBody)) ||
+              (secondBody.environment?.stellar_exposure && luminositySolar(firstBody)))
+          )
+            sampleDays = pairStep * 4;
+        }
         if (
           (firstBody.kind === 'planet' || firstBody.kind === 'moon') &&
           (secondBody.kind === 'planet' || secondBody.kind === 'moon')
@@ -71,11 +135,20 @@ export function integrate(simulation, days, lab, collisions) {
             encounters.push([firstBody, secondBody, separation * KM_PER_AU]);
         }
       }
+    const drift = binary && binaryDrift(binary, bodies, accelerations, stepDays);
+    if (binary && !drift) {
+      stepDays = Math.min(stepDays, binaryStep);
+      accelerations = simulation.acceleration();
+    }
     for (let i = 0; i < bodies.length; i++)
       for (let k = 0; k < 3; k++) {
         bodies[i].velocity[k] += 0.5 * stepDays * accelerations[i][k];
         bodies[i].position[k] += stepDays * bodies[i].velocity[k];
       }
+    if (binary && drift) {
+      Object.assign(binary[0], drift[0]);
+      Object.assign(binary[1], drift[1]);
+    }
     // Integrate in simulated seconds, independently of cameras and render cadence.
     const strongest = new Map();
     for (const [a, b, start] of encounters) {
@@ -107,7 +180,14 @@ export function integrate(simulation, days, lab, collisions) {
       } else if (body.tidal_heating) delete body.tidal_heating;
     }
     const impacts = simulation.state.collisions
-      ? tides.fuse(simulation.state, starts, stepDays, evolveEnvironmentTo, applyContact)
+      ? tides.fuse(
+          simulation.state,
+          starts,
+          stepDays,
+          evolveEnvironmentTo,
+          applyContact,
+          drift ? binary : null,
+        )
       : [];
     if (impacts.length) {
       simulation.state.events = [...simulation.state.events, ...impacts].slice(-24);
@@ -115,16 +195,24 @@ export function integrate(simulation, days, lab, collisions) {
       simulation.state.revision++;
       bodies = simulation.state.bodies.filter((b) => !b.catalog);
     }
-    accelerations = simulation.acceleration();
+    accelerations = binary && drift ? accelerationsFor(bodies, binary) : simulation.acceleration();
     for (let i = 0; i < bodies.length; i++)
       for (let k = 0; k < 3; k++) bodies[i].velocity[k] += 0.5 * stepDays * accelerations[i][k];
     if (impacts.length) simulation.referenceEnergy = simulation.energy();
+    if (binary || impacts.length) {
+      const next = closestBinary(bodies);
+      if (!drift || next?.[0] !== binary?.[0] || next?.[1] !== binary?.[1])
+        accelerations = next ? accelerationsFor(bodies, next) : simulation.acceleration();
+      binary = next;
+    }
     simulation.state.time += stepDays;
+    advanceAccretion(bodies, simulation.state.time);
     remaining -= stepDays;
     steps++;
+    // Amostrar nos limites dos passos sem alterar a trajetória gravitacional.
+    if (measuring && remaining > 1e-12 && simulation.state.time - labTime >= sampleDays)
+      sampleWorlds();
   }
-  const landings = [];
-  simulation.updateCatalog(landings);
-  evolveEnvironmentTo(simulation.state.time, landings);
+  sampleWorlds();
   return days - remaining;
 }

@@ -7,7 +7,7 @@ void main() {
   gl_Position = vec4(aPosition, 0.0, 1.0);
 }
 `;
-const sharedShader = `
+const shaderHeader = `
 precision highp float;
 varying vec2 vPosition;
 uniform float uExtent, uType, uRotation, uTilt, uHasSun, uDetail, uEarthReady;
@@ -54,17 +54,41 @@ float noise(vec3 x) {
                  mix(hash(n + 170.0), hash(n + 171.0), f.x), f.y),
              f.z);
 }
-float fbm(vec3 p) {
+`;
+
+const frequencies = 'vec4(1., 2.03, 4.11, 8.17)';
+const weights = 'vec4(.53, .27, .13, .07)';
+// O gerador de mapas mantém o fonte que identifica os PNGs do manifesto.
+const bakedNoise = `float fbm(vec3 p) {
   // Repeating the entire noise function at each call site makes software
   // drivers compile thousands of trigonometric expressions on the first draw.
-  const vec4 frequency = vec4(1., 2.03, 4.11, 8.17);
-  const vec4 weight = vec4(.53, .27, .13, .07);
+  const vec4 frequency = ${frequencies};
+  const vec4 weight = ${weights};
   float sum = 0.;
   for (int octave = 0; octave < 4; octave++)
     sum += weight[octave] * noise(p * frequency[octave]);
   return sum;
 }
-vec3 rotateX(vec3 p, float a) {
+`;
+
+// O limite estático é exigido pelo WebGL 1. Em alguns drivers, um limite de
+// quatro expande cada chamada em 32 senos durante a compilação. O deslocamento
+// esvazia os quatro pesos exatamente na quarta iteração, na mesma ordem.
+const runtimeNoise = `float fbm(vec3 p) {
+  vec4 frequency = ${frequencies};
+  vec4 weight = ${weights};
+  float sum = 0.;
+  for (int octave = 0; octave < 16; octave++) {
+    sum += weight.x * noise(p * frequency.x);
+    frequency = frequency.yzwx;
+    weight = vec4(weight.yzw, 0.);
+    if (weight.x == 0.) break;
+  }
+  return sum;
+}
+`;
+
+const materialFunctions = `vec3 rotateX(vec3 p, float a) {
   float c = cos(a), s = sin(a);
   return vec3(p.x, c * p.y - s * p.z, s * p.y + c * p.z);
 }
@@ -409,4 +433,9 @@ vec3 extrasolarWeather(vec3 b) {
 }
 `;
 
-export { sharedShader, vertex };
+const sharedShader = shaderHeader + `#ifdef ORBITA_COMPATIBLE_NOISE
+${bakedNoise}#else
+${runtimeNoise}#endif
+` + materialFunctions;
+const authoringShader = shaderHeader + bakedNoise + materialFunctions;
+export { authoringShader, sharedShader, vertex };

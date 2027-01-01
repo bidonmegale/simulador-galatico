@@ -5533,7 +5533,282 @@ body.genesis-active > :not(#universe, #genesis, #webgl-required) {
   padding: 10px 0;
   cursor: pointer;
 }
-:is(#stellar-fields, #shot-fields) label {
+#stellar-energy {
+  scroll-margin-top: 48px;
+  padding-bottom: 5px;
+}
+#stellar-energy label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+#stellar-energy select {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  padding: 8px;
+}
+#stellar-workspace:has(#stellar-settings[open], #nova-player:not([hidden])) #stellar-follow {
+  display: none;
+}
+#stellar-measurement {
+  scroll-margin-top: 54px;
+}
+#stellar-views {
+  display: flex;
+  gap: 3px;
+  margin: 8px 0;
+  padding: 3px;
+  border-radius: 8px;
+  background: #08121e;
+}
+#stellar-views button {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: #bbccdf;
+  padding: 8px 1px;
+  font-size: 12px;
+  font-weight: 600;
+}
+#stellar-views button[aria-pressed='true'] {
+  background: #224248;
+  color: #adf5e9;
+  border-radius: 6px;
+}
+#stellar-views button:hover {
+  color: white;
+}
+#stellar-world-report,
+#stellar-events,
+#stellar-arrivals,
+#stellar-effects {
+  font-size: 12px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+#stellar-world-report {
+  border: 1px solid #40586b;
+  background: #0b1723;
+  padding: 10px;
+  border-radius: 10px;
+  color: #bad0e0;
+}
+#stellar-world-report strong {
+  color: #f3f9ff;
+  font-size: 14px;
+}
+#stellar-world-temp,
+#stellar-belt {
+  color: #ffda9d;
+}
+#stellar-life,
+#stellar-front-detail:not(:empty) {
+  margin-top: 5px;
+}
+#stellar-water-bar {
+  display: flex;
+  height: 5px;
+  margin: 10px 0 4px;
+  border-radius: 4px;
+  overflow: hidden;
+}
+#stellar-water-key {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px;
+  font-size: 11px;
+}
+#stellar-water span:first-child {
+  color: #6fbaff;
+}
+#stellar-water span:nth-child(2) {
+  color: #c8f6ff;
+}
+#stellar-water span:last-child {
+  color: #ffce87;
+}
+#stellar-water-bar span {
+  background: currentColor;
+}
+#stellar-effects table,
+#stellar-arrivals table {
+  table-layout: fixed;
+}
+#stellar-info #stellar-effects td {
+  font-size: 11px;
+  line-height: 1.4;
+}
+#stellar-effects td:first-child {
+  width: 36%;
+}
+#stellar-arrivals {
+  margin: 8px 0;
+  border-block: 1px solid #9dbde32b;
+}
+#stellar-limits {
+  color: #ffda9d;
+}
+#stellar-info #stellar-fronts td:not(:first-child) {
+  color: #c1cfe3;
+}
+#stellar-info #stellar-fronts td[data-arrived] {
+  color: #8ee7df;
+}
+#stellar-history h4 {
+  margin: 12px 0 0;
+}
+#stellar-history label {
+  margin-top: 10px;
+}
+#stellar-controls :is(#stellar-effects, #stellar-history, #stellar-arrivals) p {
+  margin: 6px 0;
+  font-size: 12px;
+}
+#stellar-events {
+  padding: 0;
+  list-style: none;
+  margin: 10px 0 12px 4px;
+  border-left: 1px solid #526d80;
+}
+#stellar-events li {
+  position: relative;
+  padding-left: 14px;
+}
+#stellar-events li::before {
+  content: '';
+  position: absolute;
+  left: -4px;
+  top: 14px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #84dcc7;
+  box-shadow: 0 0 0 3px #132330;
+}
+#stellar-events
+  li:is([data-event='matter'], [data-event='extinction'], [data-event='melting'])::before {
+  background: #ffb97f;
+}
+#stellar-info #stellar-events summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  padding: 8px 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+#stellar-events summary strong::before {
+  content: '▸ ';
+  color: #89aec3;
+}
+#stellar-events details[open] summary strong::before {
+  content: '▾ ';
+}
+#stellar-events summary span {
+  color: #98d9ed;
+}
+#stellar-events details div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 8px;
+  color: #bcd0de;
+  padding-bottom: 5px;
+}
+#stellar-events details div span:last-child {
+  color: #e0f4f7;
+}
+#stellar-temperature-card {
+  --thermal-color: #a9dbca;
+  padding: 10px;
+  margin: 8px 0;
+  background: #0b1723;
+  border: 1px solid #9dbde32b;
+  border-radius: 10px;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
+#stellar-temperature-card[data-trend='cold'] {
+  --thermal-color: #85d7ff;
+}
+#stellar-temperature-card[data-trend='hot'] {
+  --thermal-color: #ffc487;
+}
+.stellar-temperature-line,
+#stellar-temperature-card dl div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 6px;
+  flex-wrap: wrap;
+}
+#stellar-current {
+  font-size: 20px;
+  color: #f5f8ff;
+}
+#stellar-trend {
+  color: var(--thermal-color);
+  font-weight: 600;
+}
+#stellar-curve:not([hidden]) {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  color: var(--thermal-color);
+}
+#stellar-curve text {
+  font:
+    11px system-ui,
+    sans-serif;
+  fill: #bdd0e2;
+  text-anchor: end;
+}
+#stellar-curve #stellar-window {
+  text-anchor: start;
+}
+#stellar-temperature-card dl {
+  margin: 8px 0 0;
+  padding-top: 5px;
+  border-top: 1px solid #9dbde32b;
+  line-height: 1.65;
+}
+#stellar-temperature-card dd {
+  margin: 0;
+}
+#stellar-temperature-card dt,
+#stellar-change {
+  color: #b1c6da;
+}
+#stellar-change {
+  margin-top: 4px;
+  line-height: 1.4;
+}
+#stellar-energy caption {
+  padding-top: 12px;
+  text-align: left;
+  color: #e1ebf8;
+  font-weight: 600;
+}
+#stellar-energy td:first-child {
+  overflow-wrap: anywhere;
+}
+#stellar-controls #stellar-energy-hint,
+#stellar-controls #stellar-energy-note {
+  font-size: 12px;
+  line-height: 1.4;
+  margin: 6px 0;
+}
+#stellar-controls #stellar-energy-note {
+  color: #ffcf94;
+}
+:is(#stellar-fields, #shot-fields, #nova-fields, #hole-fields) label {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -5544,7 +5819,7 @@ body.genesis-active > :not(#universe, #genesis, #webgl-required) {
   justify-content: flex-end;
   color: #bfd0e6;
 }
-:is(#stellar-fields, #shot-fields) :is(select, input[type='number']) {
+:is(#stellar-fields, #shot-fields, #nova-fields, #hole-fields) :is(select, input[type='number']) {
   width: 53%;
   min-width: 0;
   background: #090f1d;
@@ -5565,15 +5840,16 @@ body.genesis-active > :not(#universe, #genesis, #webgl-required) {
 #stellar-controls #stellar-warning {
   color: #ffca86;
 }
-#stellar-report {
+#stellar-controls #stellar-report {
   font-size: 12px;
   line-height: 1.5;
   margin: 0 0 10px;
   color: #95e2d9;
 }
 
-#lab-dialog.stellar-active .lab-planet-overview > :not(#stellar-info),
+#lab-dialog.stellar-active .lab-planet-overview,
 #lab-dialog.stellar-active .lab-interactions > :not(#stellar-controls),
+body:has(#webgl-required:not([hidden])) #binary-frame,
 body:has(#lab-dialog.stellar-active) #webgl-required:not([hidden]) {
   display: none;
 }
@@ -5611,10 +5887,6 @@ body:has(#lab-dialog.stellar-active) #webgl-required:not([hidden]) {
   z-index: 1;
 }
 @media (min-width: 1101px) and (max-width: 1300px) {
-  #lab-dialog.stellar-active .lab-planet-overview {
-    width: 240px;
-    padding: 12px;
-  }
   #stellar-info table {
     font-size: 11px;
   }
@@ -5622,11 +5894,6 @@ body:has(#lab-dialog.stellar-active) #webgl-required:not([hidden]) {
 @media (min-width: 761px) and (max-width: 1100px) {
   body:has(#lab-dialog.stellar-active) .sidebar {
     visibility: hidden;
-  }
-  #lab-dialog.stellar-active .lab-planet-overview {
-    left: 16px;
-    width: 242px;
-    padding: 12px;
   }
   #lab-dialog.stellar-active.lab-overlay .lab-interactions {
     top: 192px;
@@ -5638,22 +5905,10 @@ body:has(#lab-dialog.stellar-active) #webgl-required:not([hidden]) {
     top: 140px;
     max-height: calc(100dvh - 285px);
   }
-  #lab-dialog.stellar-active .lab-planet-overview {
-    left: 12px;
-    top: auto;
-    bottom: 138px;
-    width: calc(100vw - 24px);
-    max-height: 25dvh;
-  }
   #lab-dialog.stellar-active.lab-overlay .lab-interactions:has(#stellar-workspace:not([hidden])) {
     top: auto;
     bottom: 138px;
     max-height: calc(47dvh - 138px);
-  }
-  #lab-dialog.stellar-active:has(#stellar-workspace:not([hidden])) .lab-planet-overview {
-    top: 132px;
-    bottom: auto;
-    max-height: calc(34dvh - 132px);
   }
   #stellar-controls #stellar-workspace {
     max-height: none;
@@ -5675,30 +5930,70 @@ body:has(#lab-dialog.stellar-active) #webgl-required:not([hidden]) {
     width: min(280px, 46vw);
     max-height: calc(100dvh - 186px);
   }
-  #lab-dialog.stellar-active.lab-overlay .lab-planet-overview {
-    left: 10px;
-    top: 96px;
-    width: min(230px, 42vw);
-    max-height: calc(100dvh - 210px);
-  }
 }
 
-#shot-action .wide {
+#nova-fields .wide,
+#nova-player .wide,
+#shot-action .wide,
+#kilo-action .wide,
+#hole-action .wide,
+#hole-collapse {
   margin: 5px 0;
 }
 #stellar-controls #shot-status {
   color: #90e9df;
   font-variant-numeric: tabular-nums;
 }
-#shot-fields label {
+#shot-fields label,
+#hole-fields label {
   font-size: 12px;
 }
 #shot-fields :disabled {
   opacity: 0.55;
 }
-#stellar-workspace:has(#shot-action[open])
-  > :is(#stellar-fields, #stellar-apply, #stellar-warning, #stellar-guide) {
-  display: none;
+.stellar-action-icon {
+  width: 1.5em;
+  height: 1.5em;
+  vertical-align: middle;
+  margin-right: 0.3em;
+}
+#shot-action {
+  scroll-margin-top: 52px;
+}
+#shot-fields .shot-options {
+  display: flex;
+  gap: 4px;
+  margin: 8px 0 11px;
+}
+#shot-fields .shot-options button {
+  flex: 1 0 auto;
+  padding: 8px 5px;
+  background: #101c30;
+  color: #c9dbec;
+  border: 1px solid #39485d;
+  border-radius: 7px;
+  font-size: 12px;
+}
+#shot-fields .shot-options button:hover {
+  border-color: #92cddd;
+}
+#shot-fields .shot-options [aria-pressed='true'] {
+  background: #184040;
+  color: #a9ffed;
+  border-color: #70c7b7;
+}
+#shot-profile {
+  font-variant-numeric: tabular-nums;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+#shot-pair {
+  display: block;
+  color: #ffe1ac;
+}
+#shot-properties {
+  font-size: 12px;
+  color: #c6d6e9;
 }
 #genesis[data-stellar='true'] #genesis-evolve {
   display: block;
@@ -5711,15 +6006,320 @@ body.genesis-active #webgl-required {
   color: #a9dbca;
   padding: 5px 0;
 }
-#lab-dialog #shot-action .field-hint {
+#lab-dialog :is(#shot-action, #hole-action, #kilo-action) .field-hint {
   line-height: 1.35;
   margin: 6px 0;
 }
+#kilo-action {
+  scroll-margin-top: 52px;
+  font-variant-numeric: tabular-nums;
+}
+#kilo-fields,
+#kilo-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+#kilo-fields label {
+  display: grid;
+  gap: 5px;
+  color: #bfd1e4;
+  font-size: 11px;
+  min-width: 0;
+}
+#kilo-fields input {
+  width: 100%;
+  min-width: 0;
+  background: #090f1d;
+  color: #f8fbff;
+  border: 1px solid #36425a;
+  border-radius: 7px;
+  padding: 8px 4px 8px 7px;
+  font-size: 13px;
+}
+#kilo-steps button {
+  padding: 9px 3px;
+  font-size: 12px;
+}
+#stellar-controls #kilo-warning {
+  color: #ffca86;
+}
+#kilo-card {
+  border: 1px solid #90c5eb3d;
+  border-radius: 11px;
+  background: linear-gradient(120deg, #15344b99, #141b31 57%, #40253166);
+  margin: 10px 0;
+  padding: 11px;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+#kilo-phase {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: #9ee6df;
+}
+#kilo-title {
+  display: block;
+  font-size: 15px;
+  color: #fff2d8;
+  margin: 3px 0;
+}
+#kilo-detail,
+#kilo-balance {
+  color: #c3d4e9;
+  font-size: 12px;
+}
+#kilo-chart {
+  display: block;
+  width: 100%;
+  margin: 6px 0;
+}
+#kilo-chart text {
+  font-size: 10px;
+  fill: #b4c5dd;
+}
+#kilo-key {
+  display: flex;
+  justify-content: space-between;
+  gap: 5px;
+  color: #7cdeff;
+  font-size: 11px;
+}
+#kilo-key span:last-child {
+  color: #ff937d;
+}
+#kilo-key span::before {
+  content: '';
+  display: inline-block;
+  background: currentColor;
+  width: 12px;
+  height: 2px;
+  border-radius: 1px;
+  margin: 0 5px 3px 0;
+}
+#stellar-arrivals:has(#stellar-arrival-slow:not([hidden])) table {
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+#binary-action {
+  scroll-margin-top: 52px;
+  font-variant-numeric: tabular-nums;
+}
+#binary-action :is(select, input) {
+  background: #090f1d;
+  border: 1px solid #36425a;
+  color: #f6faff;
+  border-radius: 7px;
+  padding: 8px;
+  min-width: 0;
+  width: 62%;
+  font-size: 13px;
+}
+#binary-action label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  margin: 6px 0;
+  color: #bdcfe2;
+  font-size: 11px;
+}
+.binary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 10px;
+}
+#binary-action .binary-grid label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: end;
+  margin: 0;
+}
+#binary-action .binary-grid input {
+  width: 100%;
+}
+#binary-fields,
+#binary-radiation {
+  scroll-margin-top: 54px;
+}
+#binary-action #binary-focus {
+  margin: 10px 0 0;
+}
+#binary-action #binary-orbit {
+  width: 55%;
+  padding: 6px;
+}
+#binary-summary,
+#binary-outcome {
+  padding: 12px;
+  background: linear-gradient(135deg, #2841497a, #101d30);
+  border: 1px solid #86cdd43d;
+  border-radius: 10px;
+  margin-top: 10px;
+  scroll-margin-top: 54px;
+  overflow-wrap: anywhere;
+}
+#binary-mode {
+  display: block;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: #90e0cf;
+  margin-bottom: 5px;
+}
+#binary-summary strong,
+#binary-outcome strong {
+  color: #f6e3be;
+  font-size: 15px;
+  text-wrap: balance;
+}
+#binary-summary dl {
+  margin: 7px 0 0;
+  font-size: 12px;
+}
+#binary-summary dl div,
+#binary-flux-split {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 2px 5px;
+  line-height: 1.65;
+}
+#binary-summary dl div {
+  padding-block: 3px;
+}
+#binary-summary dt {
+  color: #b4c7db;
+}
+#binary-summary dd {
+  margin: 0;
+  color: #eff8ff;
+}
+#binary-radiation {
+  margin: 10px 0;
+  font-size: 11px;
+}
+#binary-flux-bar {
+  display: flex;
+  height: 6px;
+  overflow: hidden;
+  background: #36425a;
+  border-radius: 8px;
+  margin-bottom: 5px;
+}
+#binary-flux-split span {
+  white-space: nowrap;
+}
+#binary-total {
+  text-align: center;
+  color: #dbecff;
+  margin-top: 2px;
+}
+#binary-action .wide {
+  margin-top: 7px;
+}
+#binary-steps {
+  display: flex;
+  gap: 5px;
+}
+#binary-steps button {
+  flex: 1;
+  padding: 9px 3px;
+  min-width: 0;
+  font-size: 12px;
+}
+#binary-impact {
+  min-height: 38px;
+  border-radius: 7px;
+  padding: 8px;
+  font: inherit;
+  cursor: pointer;
+  border: 1px solid #e7a56a73;
+  background: #62392f61;
+  color: #ffcb9b;
+}
+#binary-impact:hover {
+  background: #844d3885;
+}
+#stellar-controls #binary-warning {
+  color: #ffca86;
+}
+#stellar-controls #binary-action .field-hint {
+  font-size: 11px;
+  line-height: 1.45;
+  margin: 7px 0;
+}
 @media (max-width: 760px) and (orientation: portrait) {
-  #lab-dialog.stellar-active:has(#shot-action[open]) .lab-planet-overview {
-    display: none;
+  body:has(#lab-dialog.stellar-active #stellar-workspace:not([hidden])) .view-tools {
+    bottom: 140px;
   }
-  #lab-dialog.stellar-active.lab-overlay:has(#shot-action[open]) .lab-interactions {
-    max-height: calc(57dvh - 138px);
+  #lab-dialog.stellar-active.lab-overlay .lab-interactions:has(#stellar-workspace:not([hidden])) {
+    bottom: 181px;
+    max-height: calc(47dvh - 181px);
   }
+  #lab-dialog.stellar-active.lab-overlay:has(#stellar-workspace > details[open]) .lab-interactions {
+    max-height: calc(57dvh - 181px);
+  }
+}
+
+#hole-action,
+#stellar-report {
+  scroll-margin-top: 48px;
+}
+#hole-inventory,
+#hole-preview {
+  margin-block: 10px;
+  padding: 11px;
+  border: 1px solid #ffce8e36;
+  border-radius: 10px;
+  background: #ffb86708;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+}
+:is(#hole-inventory, #hole-preview) strong {
+  color: #ffcf94;
+  overflow-wrap: anywhere;
+}
+#hole-inventory dl {
+  margin: 8px 0 0;
+}
+#hole-inventory dl div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 3px 8px;
+}
+#hole-inventory dt {
+  color: #b1c1d8;
+}
+#hole-inventory dd {
+  margin: 0;
+  color: #e4f4ff;
+}
+#hole-presets,
+#hole-steps,
+#stellar-steps {
+  display: flex;
+  gap: 4px;
+  margin-top: 8px;
+}
+:is(#hole-presets, #hole-steps, #stellar-steps) button {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 3px;
+  font-size: 12px;
+}
+#stellar-controls #hole-preview p {
+  margin: 5px 0 0;
+}
+#stellar-controls #hole-balance {
+  color: #a6ebdd;
+}
+#stellar-controls #hole-scale {
+  font-size: 11px;
+}
+#genesis[data-stellar='true'] #genesis-progress {
+  display: none;
 }

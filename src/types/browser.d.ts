@@ -32,6 +32,7 @@ interface Window {
   ORBITA_STAR_CATALOG: StarCatalog;
   ORBITA_COMETS: typeof import('../../data/comet_catalog.json').comets;
   ORBITA_LAB_PROFILES: typeof import('../../data/lab_profiles.json').profiles;
+  ORBITA_BINARY_PROFILES: typeof import('../../data/perfis-binarios.json');
   ORBITA_EARTH_WATER: { width: number; height: number; hex: string };
   ORBITA_PLANET_ASSETS: {
     earth: string;
@@ -58,7 +59,7 @@ interface Window {
   createOrbitaLabUI: typeof import('../ui/laboratory/lab-ui.js').createLabUI;
   OrbitaImpactComparison: typeof import('../ui/impact-comparison.js');
   orbitaReferenceStep: typeof import('../application/reference-step.js').orbitaReferenceStep;
-  preparePlanetTextures?: () => Promise<void>;
+  preparePlanetTextures?: (options?: { background?: boolean }) => Promise<void>;
   onOrbitaReady?: (
     application: ReturnType<typeof import('../ui/app/app.js').startApplication>,
   ) => void;

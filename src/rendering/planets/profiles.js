@@ -89,8 +89,11 @@ function profile(body) {
   }
   const style =
     body.exoplanet_class === 'gas' ? -2 : body.exoplanet_class === 'rock' ? -3 : base.style || 0;
+  const effects = body.environment?.stellar_effects;
   return {
     ...base,
+    ...(effects?.rings_dispersed ? { ringsDispersed: true, ringCount: 0, extent: 1.12 } : {}),
+    ...(effects?.fragments.length ? { belt: true } : {}),
     seed: name === 'Lua' ? 0 : body.exoplanet_class ? (seed % 8388608) / 16384 : (seed % 8192) / 16,
     tint: body.exoplanet_class ? exoplanetTint(body) : base.tint,
     style,

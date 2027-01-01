@@ -347,48 +347,405 @@
       ><button id="follow" class="secondary wide">◎ Acompanhar corpo</button
       ><button id="remove" class="danger wide">Remover corpo</button>
     </aside>
-    <div id="stellar-info" hidden>
-      <span class="eyebrow">LABORATÓRIO ESTELAR</span>
-      <h3 id="stellar-host"></h3>
-      <p id="stellar-report" role="status"></p>
-      <table>
-        <thead>
-          <tr>
-            <th>Grandeza</th>
-            <th>Antes</th>
-            <th id="stellar-column">Previsão</th>
-          </tr>
-        </thead>
-        <tbody id="stellar-values"></tbody>
-      </table>
-      <details>
-        <summary>Energia recebida · W/m²</summary>
-        <table>
-          <tbody id="stellar-flux"></tbody>
-        </table>
-      </details>
-    </div>
     <div id="stellar-controls" hidden>
       <nav class="lab-tabs" aria-label="Laboratório Estelar">
         <button id="stellar-tab" aria-controls="stellar-workspace" aria-expanded="false">
           🧪 Experimentos
         </button>
         <div class="lab-workspace" id="stellar-workspace" hidden>
-          <details class="lab-action" id="shot-action">
-            <summary id="stellar-launch">✦ Gênese · colisão estelar</summary>
-            <p class="field-hint" id="shot-mode"></p>
+          <button class="secondary wide" id="stellar-follow" hidden>Acompanhar mundos</button>
+          <details class="lab-action" id="stellar-settings" name="stellar-experiment">
+            <summary><span aria-hidden="true">☀️</span> Dados e ajustes da estrela</summary>
+            <div id="stellar-info" hidden>
+              <span class="eyebrow">LABORATÓRIO ESTELAR</span>
+              <h3 id="stellar-host"></h3>
+              <p id="stellar-report" role="status"></p>
+              <div id="hole-inventory" hidden>
+                <strong id="hole-source"></strong>
+                <dl>
+                  <div>
+                    <dt>Buraco negro</dt>
+                    <dd id="hole-core"></dd>
+                  </div>
+                  <div>
+                    <dt>Em trânsito</dt>
+                    <dd id="hole-stream"></dd>
+                  </div>
+                  <div>
+                    <dt>Disco de acreção</dt>
+                    <dd id="hole-disk"></dd>
+                  </div>
+                  <div>
+                    <dt>Raio do horizonte</dt>
+                    <dd id="hole-radius"></dd>
+                  </div>
+                </dl>
+                <div id="hole-steps">
+                  <button class="secondary" id="hole-step">+10 dias</button>
+                  <button class="secondary" id="hole-drain">+60 dias</button>
+                </div>
+              </div>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Grandeza</th>
+                    <th>Antes</th>
+                    <th id="stellar-column">Previsão</th>
+                  </tr>
+                </thead>
+                <tbody id="stellar-values"></tbody>
+              </table>
+              <details id="stellar-energy">
+                <summary>Energia e temperatura</summary>
+                <div id="stellar-measurement">
+                  <label for="stellar-world"
+                    >Mundo
+                    <select id="stellar-world"></select>
+                  </label>
+                  <p id="stellar-energy-note"></p>
+                  <div id="stellar-thermal">
+                    <div id="stellar-views" role="group" aria-label="Leitura do mundo" hidden>
+                      <button type="button" id="stellar-climate-tab" aria-pressed="true">
+                        Clima
+                      </button>
+                      <button type="button" id="stellar-effects-tab" aria-pressed="false">
+                        Efeitos
+                      </button>
+                      <button type="button" id="stellar-history-tab" aria-pressed="false">
+                        Histórico
+                      </button>
+                    </div>
+                    <div id="stellar-temperature-card">
+                      <div class="stellar-temperature-line">
+                        <strong id="stellar-current"></strong>
+                        <span id="stellar-trend"></span>
+                      </div>
+                      <div id="stellar-change"></div>
+                      <svg id="stellar-curve" role="img" viewBox="0 0 248 84">
+                        <defs>
+                          <linearGradient id="stellar-curve-fill" x2="0" y2="1">
+                            <stop stop-color="currentColor" stop-opacity=".28" />
+                            <stop offset="1" stop-color="currentColor" stop-opacity="0" />
+                          </linearGradient>
+                        </defs>
+                        <path
+                          d="M4 8H181 M4 33H181 M4 58H181"
+                          stroke="#9dbde340"
+                          stroke-dasharray="3 3"
+                        />
+                        <path id="stellar-area" fill="url(#stellar-curve-fill)" />
+                        <path
+                          id="stellar-line"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linejoin="round"
+                        />
+                        <circle id="stellar-last" cx="181" r="3.5" fill="currentColor" />
+                        <text id="stellar-high" x="246" y="12"></text>
+                        <text id="stellar-low" x="246" y="62"></text>
+                        <text id="stellar-window" x="4" y="79" text-anchor="start"></text>
+                        <text x="181" y="79" text-anchor="end">Agora</text>
+                      </svg>
+                      <dl>
+                        <div>
+                          <dt id="stellar-target-label">Equilíbrio</dt>
+                          <dd id="stellar-equilibrium"></dd>
+                        </div>
+                        <div>
+                          <dt>Fluxo absorvido médio</dt>
+                          <dd id="stellar-absorbed"></dd>
+                        </div>
+                        <div id="stellar-interior">
+                          <dt>Fluxo interno</dt>
+                          <dd id="stellar-internal"></dd>
+                        </div>
+                      </dl>
+                    </div>
+                    <div id="stellar-world-report" hidden>
+                      <div class="stellar-temperature-line">
+                        <strong id="stellar-surface-state"></strong>
+                        <span id="stellar-world-temp"></span>
+                      </div>
+                      <div id="stellar-orbit-state"></div>
+                      <div id="stellar-water" hidden>
+                        <div id="stellar-water-bar" aria-hidden="true">
+                          <span></span><span></span><span></span>
+                        </div>
+                        <div id="stellar-water-key"></div>
+                      </div>
+                      <div id="stellar-life"></div>
+                      <div id="stellar-belt"></div>
+                      <div id="stellar-front-detail"></div>
+                    </div>
+                    <div id="stellar-steps" hidden>
+                      <button class="secondary" id="stellar-quarter-hour">+15 min</button>
+                      <button class="secondary" id="stellar-day">+1 dia</button>
+                      <button class="secondary" id="stellar-month">+30 dias</button>
+                    </div>
+                    <details id="stellar-arrivals" hidden>
+                      <summary id="stellar-arrival-title">Chegadas da supernova</summary>
+                      <p id="stellar-arrival-note"></p>
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>Mundo</th>
+                            <th>Luz</th>
+                            <th id="stellar-arrival-matter">Matéria</th>
+                            <th id="stellar-arrival-slow" hidden>Lenta</th>
+                          </tr>
+                        </thead>
+                        <tbody id="stellar-fronts"></tbody>
+                      </table>
+                    </details>
+                    <div id="stellar-effects" hidden>
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>Grandeza</th>
+                            <th>Início</th>
+                            <th>Agora</th>
+                          </tr>
+                        </thead>
+                        <tbody id="stellar-world-values"></tbody>
+                      </table>
+                      <p id="stellar-escape"></p>
+                      <p id="stellar-limits" hidden>
+                        Condições extremas. Valores ilustrativos fora da faixa do modelo climático.
+                      </p>
+                    </div>
+                    <div id="stellar-history" hidden>
+                      <label id="stellar-archive" hidden
+                        >Registro
+                        <select id="stellar-history-world"></select>
+                      </label>
+                      <h4>Linha do tempo</h4>
+                      <p id="stellar-history-hint"></p>
+                      <ol id="stellar-events"></ol>
+                    </div>
+                  </div>
+                  <table id="stellar-sources">
+                    <caption id="stellar-source-caption">
+                      Radiação incidente
+                    </caption>
+                    <thead>
+                      <tr>
+                        <th>Fonte</th>
+                        <th>W/m²</th>
+                        <th>MJ/m²</th>
+                      </tr>
+                    </thead>
+                    <tbody id="stellar-contributions"></tbody>
+                  </table>
+                  <p id="stellar-energy-hint" class="field-hint"></p>
+                </div>
+                <table id="stellar-planet-table">
+                  <caption>
+                    Fluxo por planeta · W/m²
+                  </caption>
+                  <thead>
+                    <tr>
+                      <th>Planeta</th>
+                      <th>Antes</th>
+                      <th id="stellar-flux-column">Agora</th>
+                    </tr>
+                  </thead>
+                  <tbody id="stellar-flux"></tbody>
+                </table>
+              </details>
+              <p id="stellar-step-status" role="status"></p>
+            </div>
+            <div id="stellar-fields">
+              <label
+                >Corpo central<select id="stellar-kind">
+                  <option value="star">Estrela</option>
+                  <option value="black_hole">Buraco negro</option>
+                  <option value="neutron_star">Estrela de nêutrons</option>
+                  <option value="pulsar">Pulsar</option>
+                  <option value="magnetar">Magnetar</option>
+                </select></label
+              >
+              <label>Massa · M☉<input id="stellar-mass" type="number" step="any" /></label>
+              <label><input type="checkbox" id="stellar-keep" checked /> Manter massa atual</label>
+              <div id="stellar-photosphere">
+                <label>Raio · R☉<input id="stellar-radius" type="number" step="any" /></label>
+                <label
+                  >Temperatura · K<input id="stellar-temperature" type="number" step="any"
+                /></label>
+                <label>Rotação · dias<input id="stellar-period" type="number" step="any" /></label>
+                <label
+                  >Atividade<select id="stellar-activity">
+                    <option value="">Sem evento</option>
+                    <option value="flare">Erupção solar</option>
+                    <option value="arc">Arco de plasma</option>
+                    <option value="cme">Ejeção de massa coronal</option>
+                  </select></label
+                >
+              </div>
+            </div>
+            <p id="stellar-warning" role="alert"></p>
+            <button class="primary wide" id="stellar-apply">Aplicar experimento</button>
+            <button class="secondary wide" id="hole-collapse" hidden>▶ Assistir ao colapso</button>
+            <p id="stellar-guide" class="field-hint"></p>
+          </details>
+          <details class="lab-action" id="binary-action" name="stellar-experiment">
+            <summary>
+              <svg class="stellar-action-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <ellipse
+                  cx="12"
+                  cy="12"
+                  rx="11"
+                  ry="6"
+                  transform="rotate(-32 12 12)"
+                  fill="none"
+                  stroke="#90cfff"
+                  stroke-width="1.5"
+                />
+                <circle cx="5" cy="16" r="4" fill="#ffce79" />
+                <circle cx="19" cy="8" r="3" fill="#acf0ff" />
+              </svg>
+              Sistema binário e múltiplo
+            </summary>
+            <div id="binary-fields">
+              <label>Companheira<select id="binary-profile"></select></label>
+              <label>Nome<input id="binary-name" type="text" maxlength="40" /></label>
+              <div class="binary-grid">
+                <label>Massa · M☉<input id="binary-mass" type="number" step="any" /></label>
+                <label>Raio · R☉<input id="binary-radius" type="number" step="any" /></label>
+                <label
+                  >Temperatura · K<input id="binary-temperature" type="number" step="any"
+                /></label>
+                <label
+                  >Separação · UA<input id="binary-separation" type="number" step="any"
+                /></label>
+                <label
+                  >Velocidade · × circular<input
+                    id="binary-speed"
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    max="1.4"
+                /></label>
+                <label>Fase inicial · °<input id="binary-phase" type="number" step="any" /></label>
+              </div>
+              <p class="field-hint" id="binary-reference">
+                Use 1× para uma órbita circular. A separação é medida entre os centros das estrelas.
+              </p>
+            </div>
+            <p id="binary-warning" role="alert"></p>
+            <div id="binary-readings">
+              <div id="binary-summary">
+                <span id="binary-mode"></span>
+                <strong id="binary-title"></strong>
+                <label id="binary-focus" hidden
+                  >Órbita em foco<select id="binary-orbit"></select
+                ></label>
+                <dl>
+                  <div>
+                    <dt>Separação</dt>
+                    <dd id="binary-distance"></dd>
+                  </div>
+                  <div>
+                    <dt>Período estimado</dt>
+                    <dd id="binary-period"></dd>
+                  </div>
+                  <div>
+                    <dt>Velocidade relativa</dt>
+                    <dd id="binary-velocity"></dd>
+                  </div>
+                  <div>
+                    <dt>Excentricidade</dt>
+                    <dd id="binary-eccentricity"></dd>
+                  </div>
+                  <div>
+                    <dt>Massa total</dt>
+                    <dd id="binary-total-mass"></dd>
+                  </div>
+                  <div>
+                    <dt>Luminosidade total</dt>
+                    <dd id="binary-luminosity"></dd>
+                  </div>
+                </dl>
+              </div>
+              <div id="binary-radiation">
+                <label>Fluxo em<select id="binary-world"></select></label>
+                <div id="binary-flux-bar" aria-hidden="true"></div>
+                <div id="binary-flux-split"></div>
+                <div id="binary-total"></div>
+              </div>
+            </div>
+            <button class="primary wide" id="binary-create">Criar sistema binário</button>
+            <button class="secondary wide" id="binary-cancel" hidden>Cancelar prévia</button>
+            <div id="binary-live" hidden>
+              <div id="binary-steps">
+                <button class="secondary" id="binary-day">+1 dia</button>
+                <button class="secondary" id="binary-quarter">+¼ volta</button>
+                <button class="secondary" id="binary-turn">+1 volta</button>
+              </div>
+              <button class="primary wide" id="binary-add">＋ Adicionar estrela</button>
+              <button class="secondary wide" id="binary-energy">Energia e temperatura</button>
+              <button class="secondary wide" id="binary-frame">
+                Enquadrar par na vista orbital
+              </button>
+              <button class="wide" id="binary-impact">Provocar colisão</button>
+              <p class="field-hint" id="binary-impact-hint"></p>
+            </div>
+            <div id="binary-outcome" hidden>
+              <strong>Fusão estelar</strong>
+              <p id="binary-result" role="status"></p>
+              <button class="secondary wide" id="binary-restore">
+                ↶ Restaurar as duas estrelas
+              </button>
+            </div>
+            <p class="field-hint" id="binary-guide">
+              O alvo marca o centro de massa. Os discos são ampliados. Arraste para girar e use a
+              roda ou a pinça para aproximar.
+            </p>
+          </details>
+          <details class="lab-action" id="shot-action" name="stellar-experiment">
+            <summary id="stellar-launch">
+              <svg class="stellar-action-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M1 5l6 6M4 2l4 4"
+                  stroke="#90eaff"
+                  stroke-width="1.6"
+                  stroke-linecap="round"
+                />
+                <circle cx="8" cy="10" r="3.5" fill="#90eaff" />
+                <path
+                  d="M23 19l-6-6m3 9-4-4"
+                  stroke="#d5adff"
+                  stroke-width="1.6"
+                  stroke-linecap="round"
+                />
+                <circle cx="16" cy="14" r="3.5" fill="#d5adff" />
+                <path d="M15 1l-2 9 3-1-7 14 2-9-3 1z" fill="#fff" />
+              </svg>
+              Gênese · colisão estelar
+            </summary>
+            <p class="field-hint" id="shot-target"></p>
             <div id="shot-fields">
-              <label>Corpo lançado<select id="shot-source"></select></label>
+              <div class="shot-options" id="shot-scenarios" role="group" aria-label="Cenário">
+                <button type="button" data-scenario="" aria-pressed="true">Projétil</button>
+                <button type="button" data-scenario="solar" aria-pressed="false">Dois sóis</button>
+                <button type="button" data-scenario="brown-dwarf" aria-pressed="false">
+                  Anã marrom
+                </button>
+              </div>
+              <label id="shot-source-field">Corpo lançado<select id="shot-source"></select></label>
+              <div id="shot-profile" hidden>
+                <strong id="shot-pair"></strong>
+                <span id="shot-properties"></span>
+                <div class="shot-options" role="group" aria-label="Trajetória">
+                  <button type="button" id="shot-contact">Contato</button>
+                  <button type="button" id="shot-pass">Passagem</button>
+                </div>
+              </div>
               <label
                 >Velocidade · km/s<input id="shot-speed" type="number" value="400" step="any"
               /></label>
               <label
-                >Ângulo de impacto · °<input
-                  id="shot-angle"
-                  type="number"
-                  value="25"
-                  min="0"
-                  max="90"
+                >Incidência · °<input id="shot-angle" type="number" value="25" min="0" max="90"
               /></label>
               <label
                 >Folga · R★<input
@@ -400,21 +757,25 @@
                   step="0.1"
               /></label>
               <details id="shot-more">
-                <summary>Material, massa, raio e direção</summary>
-                <label
-                  >Material<select id="shot-material">
-                    <option value="gas">Gasoso</option>
-                    <option value="air">Rocha com atmosfera</option>
-                    <option value="rock">Rocha sem atmosfera</option>
-                  </select></label
-                >
-                <label>Massa · M⊕<input id="shot-mass" type="number" step="any" /></label>
-                <label>Raio · km<input id="shot-radius" type="number" step="any" /></label>
+                <summary id="shot-more-title">Material, massa, raio e direção</summary>
+                <div id="shot-projectile">
+                  <label
+                    >Material<select id="shot-material">
+                      <option value="gas">Gasoso</option>
+                      <option value="air">Rocha com atmosfera</option>
+                      <option value="rock">Rocha sem atmosfera</option>
+                    </select></label
+                  >
+                  <label>Massa · M⊕<input id="shot-mass" type="number" step="any" /></label>
+                  <label>Raio · km<input id="shot-radius" type="number" step="any" /></label>
+                </div>
                 <label
                   >Direção · °<input id="shot-direction" type="number" value="160" step="any"
                 /></label>
               </details>
-              <p class="field-hint">Folga 0 para atingir a estrela ou 2 para passar ao lado.</p>
+              <p class="field-hint" id="shot-hint">
+                Folga 0 para atingir a estrela ou 2 para passar ao lado.
+              </p>
             </div>
             <button type="button" class="primary wide" id="shot-fire">
               ▶ Lançar em modo cinema
@@ -424,50 +785,195 @@
             </button>
             <button type="button" class="secondary wide" id="shot-cancel">Cancelar mira</button>
             <p id="shot-status" role="status"></p>
-            <p class="field-hint">
+            <p class="field-hint" id="shot-model">
               A bancada posiciona o corpo a seis vezes a soma dos raios. Encontro de dois corpos com
               fragmentos e ejeção ilustrativos.
             </p>
           </details>
-          <div id="stellar-fields">
-            <label
-              >Modo<select id="stellar-mode">
-                <option value="physical">Físico</option>
-                <option value="free">Livre</option>
-              </select></label
-            >
-            <label
-              >Corpo central<select id="stellar-kind">
-                <option value="star">Estrela</option>
-                <option value="black_hole">Buraco negro</option>
-                <option value="neutron_star">Estrela de nêutrons</option>
-                <option value="pulsar">Pulsar</option>
-                <option value="magnetar">Magnetar</option>
-              </select></label
-            >
-            <label>Massa · M☉<input id="stellar-mass" type="number" step="any" /></label>
-            <label><input type="checkbox" id="stellar-keep" checked /> Manter massa atual</label>
-            <div id="stellar-photosphere">
-              <label>Raio · R☉<input id="stellar-radius" type="number" step="any" /></label>
+          <details class="lab-action" id="nova-action" name="stellar-experiment">
+            <summary>
+              <svg class="stellar-action-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M12 0l2 7 6-4-3 7 7 2-7 2 3 7-6-4-2 7-2-7-6 4 3-7-7-2 7-2-3-7 6 4z"
+                  fill="#ff8b62"
+                />
+                <circle cx="12" cy="12" r="4" fill="#ffda76" />
+                <circle cx="12" cy="12" r="2" fill="#fff" />
+              </svg>
+              Provocar supernova
+            </summary>
+            <div id="nova-fields">
               <label
-                >Temperatura · K<input id="stellar-temperature" type="number" step="any"
-              /></label>
-              <label>Rotação · dias<input id="stellar-period" type="number" step="any" /></label>
-              <label
-                >Atividade<select id="stellar-activity">
-                  <option value="">Sem evento</option>
-                  <option value="flare">Erupção solar</option>
-                  <option value="arc">Arco de plasma</option>
-                  <option value="cme">Ejeção de massa coronal</option>
+                >Intensidade
+                <select id="nova-intensity">
+                  <option value="20">Suave · 20%</option>
+                  <option value="50" selected>Média · 50%</option>
+                  <option value="80">Forte · 80%</option>
                 </select></label
               >
+              <label
+                >Remanescente
+                <select id="nova-kind">
+                  <option value="neutron_star">Estrela de nêutrons</option>
+                  <option value="pulsar">Pulsar</option>
+                  <option value="magnetar">Magnetar</option>
+                  <option value="black_hole">Buraco negro</option>
+                </select></label
+              >
+              <p class="field-hint">
+                A intensidade indica a fração de massa ejetada. Após a explosão, abra Energia e
+                temperatura e avance o relógio para acompanhar a luz e a frente de matéria.
+              </p>
+              <p id="nova-preview" role="status"></p>
+              <button class="primary wide" id="nova-fire">Provocar supernova</button>
+              <label><input type="checkbox" id="nova-armed" /> Disparar no próximo impacto</label>
+              <button class="secondary wide" id="nova-aim" hidden>
+                Escolher projétil em Gênese
+              </button>
             </div>
+          </details>
+          <details class="lab-action" id="kilo-action" name="stellar-experiment" hidden>
+            <summary>✦ Quilonova · fusão estelar</summary>
+            <div id="kilo-setup">
+              <p id="kilo-intro" class="field-hint"></p>
+              <div id="kilo-fields">
+                <label
+                  >Estrela A · M☉<input
+                    id="kilo-primary"
+                    type="number"
+                    min="1"
+                    max="2.3"
+                    step="any"
+                /></label>
+                <label
+                  >Estrela B · M☉<input
+                    id="kilo-secondary"
+                    type="number"
+                    min="1"
+                    max="2.3"
+                    step="any"
+                /></label>
+                <label
+                  >Ejeção · M☉<input
+                    id="kilo-ejected"
+                    type="number"
+                    min="0.001"
+                    max="0.1"
+                    step="any"
+                /></label>
+              </div>
+            </div>
+            <p id="kilo-warning" role="alert"></p>
+            <div id="kilo-card">
+              <div id="kilo-phase"></div>
+              <strong id="kilo-title"></strong>
+              <div id="kilo-detail" role="status"></div>
+              <svg
+                id="kilo-chart"
+                viewBox="0 0 248 94"
+                role="img"
+                aria-label="Luminosidade das duas componentes da quilonova, em escala logarítmica"
+              >
+                <g fill="none" stroke="#93aed139" stroke-dasharray="3 4">
+                  <path d="M34 21H242 M34 47H242 M34 73H242" />
+                </g>
+                <text x="0" y="11">L☉</text>
+                <text x="0" y="25">10⁸</text>
+                <text x="0" y="51">10⁷</text>
+                <text x="0" y="77">10⁶</text>
+                <text x="34" y="90">Fusão</text>
+                <text x="138" y="90" text-anchor="middle">7 d</text>
+                <text x="242" y="90" text-anchor="end">14 d</text>
+                <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+                  <path id="kilo-blue" stroke="#7cdeff" stroke-width="2" />
+                  <path id="kilo-red" stroke="#ff937d" stroke-width="2" />
+                  <path id="kilo-marker" stroke="#fff4c6" stroke-width="1.5" />
+                </g>
+              </svg>
+              <div id="kilo-key"><span>Azul · 0,3 c</span><span>Vermelha · 0,1 c</span></div>
+            </div>
+            <div id="kilo-start">
+              <button class="primary wide" id="kilo-fire">▶ Fundir em modo cinema</button>
+              <button class="secondary wide" id="kilo-normal">Fundir na vista normal</button>
+              <button class="secondary wide" id="kilo-cancel">Cancelar prévia</button>
+              <p class="field-hint" id="kilo-guide"></p>
+            </div>
+            <div id="kilo-result" hidden>
+              <div id="kilo-steps">
+                <button class="secondary" id="kilo-minute">+15 min</button>
+                <button class="secondary" id="kilo-day">+1 dia</button>
+                <button class="secondary" id="kilo-week">+7 dias</button>
+              </div>
+              <p id="kilo-balance"></p>
+              <button class="primary wide" id="kilo-worlds">Acompanhar mundos</button>
+              <button class="secondary wide" id="kilo-replay">↺ Rever quilonova</button>
+            </div>
+          </details>
+          <details class="lab-action" id="hole-action" name="stellar-experiment">
+            <summary>◉ Encontro com buraco negro</summary>
+            <div id="hole-fields">
+              <label>Participante<select id="hole-source-body"></select></label>
+              <label id="hole-mass-field"
+                >Massa · M☉<input
+                  id="hole-mass"
+                  type="number"
+                  value="5"
+                  min="0.001"
+                  max="600"
+                  step="any"
+              /></label>
+              <label
+                >Periastro · × limite<input
+                  id="hole-periapsis"
+                  type="number"
+                  value="0.35"
+                  min="0"
+                  max="4"
+                  step="any"
+              /></label>
+              <label
+                >Velocidade · × escape<input
+                  id="hole-speed"
+                  type="number"
+                  value="0.85"
+                  min="0.65"
+                  max="2"
+                  step="any"
+              /></label>
+              <label
+                >Direção · °<input
+                  id="hole-direction"
+                  type="number"
+                  value="160"
+                  min="-360"
+                  max="360"
+                  step="any"
+              /></label>
+              <div id="hole-presets" role="group" aria-label="Exemplos de trajetória">
+                <button class="secondary" id="hole-deep">Captura</button>
+                <button class="secondary" id="hole-tidal">Marés</button>
+                <button class="secondary" id="hole-pass">Passagem</button>
+                <button class="secondary" id="hole-escape">Ejeção</button>
+              </div>
+            </div>
+            <div id="hole-preview" role="status">
+              <strong id="hole-outcome"></strong>
+              <p id="hole-balance"></p>
+              <p id="hole-scale"></p>
+            </div>
+            <button class="primary wide" id="hole-fire">▶ Iniciar em modo cinema</button>
+            <button class="secondary wide" id="hole-normal">Iniciar na vista normal</button>
+            <button class="secondary wide" id="hole-cancel">Cancelar mira</button>
+            <p id="hole-guide" class="field-hint"></p>
+          </details>
+          <div id="nova-player" hidden>
+            <p id="nova-status" role="status"></p>
+            <button class="secondary" id="nova-pause">Pausar</button>
+            <button class="secondary" id="nova-slow">Câmera lenta</button>
+            <button class="primary wide" id="nova-skip">Pular ao resultado</button>
+            <button class="secondary wide" id="nova-back">Cancelar</button>
           </div>
-          <p id="stellar-warning" role="alert"></p>
-          <button class="primary wide" id="stellar-apply">Aplicar experimento</button>
-
           <button class="secondary wide" id="stellar-undo">↶ Desfazer experimento</button>
-          <p id="stellar-guide" class="field-hint"></p>
         </div>
       </nav>
       <button class="secondary wide" id="stellar-orbit">← Ver órbitas</button>
@@ -1758,14 +2264,7 @@
           }
         }
       }
-      window.preparePlanetTextures = async function () {
-        if (window.ORBITA_PLANET_ASSETS) return;
-        const label = document.getElementById('loading-label');
-        label.textContent = 'Preparando os mundos do sistema…';
-        const progress = document.getElementById('loading-progress');
-        progress.max = 4;
-        progress.value = 0;
-        loadingDialog.showModal();
+      async function loadPlanetTextures() {
         const textures = document.getElementById('planet-textures');
         await runGameScripts(textures);
         if (!window.ORBITA_PLANET_ASSETS)
@@ -1773,6 +2272,24 @@
         const source = textures.content.querySelector('script').getAttribute('src');
         if (source) window.ORBITA_PLANET_ASSETS.base = new URL(source, document.baseURI).href;
         textures.remove();
+      }
+      let loadingTextures;
+      window.preparePlanetTextures = async function ({ background = false } = {}) {
+        if (!background) {
+          const label = document.getElementById('loading-label');
+          label.textContent = 'Preparando os mundos do sistema…';
+          const progress = document.getElementById('loading-progress');
+          progress.max = 4;
+          progress.value = 0;
+          if (!loadingDialog.open) loadingDialog.showModal();
+        }
+        // A prévia 2D e a entrada no sistema podem pedir o mesmo pacote.
+        if (loadingTextures) return loadingTextures;
+        if (window.ORBITA_PLANET_ASSETS) return;
+        loadingTextures = loadPlanetTextures().finally(() => {
+          loadingTextures = null;
+        });
+        return loadingTextures;
       };
       async function startGame() {
         const loading = document.getElementById('galaxy-loading');

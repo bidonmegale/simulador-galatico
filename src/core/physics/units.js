@@ -8,6 +8,7 @@ export const SECONDS_PER_DAY = 86400;
 export const MILLISECONDS_PER_DAY = SECONDS_PER_DAY * 1000;
 export const DAYS_PER_JULIAN_YEAR = 365.25;
 export const LIGHT_YEARS_PER_PARSEC = 3.26156;
+export const LIGHT_KM_PER_SECOND = 299792.458;
 
 export const EARTH_RADIUS_KM = 6371;
 export const SOLAR_RADIUS_KM = 695700;

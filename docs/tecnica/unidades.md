@@ -7,9 +7,12 @@ O estado orbital guarda posição em UA, velocidade em UA/dia, massa em massas s
 | Entrada ou saída | Regra | Consumidores |
 | --- | --- | --- |
 | Massa terrestre | Multiplique por `EARTH_MASS_IN_SOLAR_MASSES` na entrada e divida na apresentação. | Criação, exoplanetas, navegação e massa ejetada |
+| Companheira estelar | Os perfis recebem massa em M☉, raio em R☉ e temperatura em K. Multiplique o raio por `SOLAR_RADIUS_KM` ao criar o corpo. A energia do choque usa kg e m/s. | [Sistema binário](arquitetura.md#sistemas-binários) e [encontros na Gênese](arquitetura.md#encontros-de-estrelas-na-gênese) |
 | Distância | Divida km por `KM_PER_AU` para obter UA. Multiplique UA por `METERS_PER_AU` para obter metros. | Órbitas de luas, contatos, projeção de detritos e fluxo estelar |
 | Velocidade | Use `kmPerSecondToAuPerDay` na entrada e `auPerDayToKmPerSecond` na saída. Para energia em joules use `auPerDayToMetersPerSecond` com massa em kg. | Lançamentos, fusão, aquecimento no retorno de detritos e relatórios |
+| Propagação da luz e da matéria | `LIGHT_KM_PER_SECOND` vale 299.792,458 km/s. Calcule o tempo em segundos com a distância em km e divida por `SECONDS_PER_DAY` para obter dias. | [Supernova](../astronomia/energia-estelar.md#frentes-e-consequências) e [quilonova](../astronomia/quilonova.md#chegada-aos-mundos) |
 | Tempo | Multiplique anos julianos por `DAYS_PER_JULIAN_YEAR` e dias por `SECONDS_PER_DAY`. O calendário UTC usa `MILLISECONDS_PER_DAY`. | Saltos, replay, civilizações, expedições e migração do relógio |
+| Energia incidente por área | Multiplique o fluxo em W/m² pelos segundos do intervalo. Acumule em J/m² e divida por 10⁶ para exibir MJ/m². | [Energia estelar](../astronomia/energia-estelar.md) e histórico dos mundos |
 | Ângulo | Use `degreesToRadians` antes da trigonometria e `radiansToDegrees` na saída. | Elementos orbitais, mira, coordenadas de superfície e câmera |
 | Distância interestelar | Multiplique parsecs por `LIGHT_YEARS_PER_PARSEC`, arredondado a 3,26156. | Mapa e duração das expedições |
 

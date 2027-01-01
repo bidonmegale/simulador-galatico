@@ -15,8 +15,12 @@ import {
   debrisGrain,
 } from './debris.js';
 import { ease01 } from './timing.js';
+import { drawStellarBelt } from './stellar-belt.js';
 
 function drawDebris(renderer, target, body, x, y, radius, options, front, cloud) {
+  const stellar = body.environment?.stellar_effects;
+  if (stellar && (stellar.fragments.length || !renderer.available))
+    drawStellarBelt(renderer, target, body, x, y, radius, options, front);
   if (
     !cloud?.parcels.length &&
     !body.impact_disk?.length &&

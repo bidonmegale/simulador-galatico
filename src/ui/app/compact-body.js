@@ -1,3 +1,6 @@
+import { accretionAt } from '../../domain/stars/accretion.js';
+import { drawBlackHoleLight } from './black-hole-light.js';
+
 export function createCompactBodyPainter(rgba) {
   // Compact-object artwork uses the projected core radius as its unit.
   function compactGlow(g, x, y, size, stops) {
@@ -6,72 +9,13 @@ export function createCompactBodyPainter(rgba) {
     g.fillStyle = gradient;
     g.fillRect(x - size, y - size, size * 2, size * 2);
   }
-  function drawAccretionDisk(g, color, phase) {
-    g.rotate(-0.24);
-    compactGlow(g, 0, 0, 4.8, [
-      [0, rgba(color, 0.34)],
-      [0.42, rgba(color, 0.13)],
-      [1, rgba(color, 0)],
-    ]);
-    const disk = g.createLinearGradient(-3.9, 0, 3.9, 0);
-    disk.addColorStop(0, rgba(color, 0.12));
-    disk.addColorStop(0.23, '#fff1c9');
-    disk.addColorStop(0.46, color);
-    disk.addColorStop(1, rgba(color, 0.25));
-    // The far side bends above and below the silhouette.
-    for (const side of [-1, 1]) {
-      for (let i = 0; i < 8; i++) {
-        const u = i / 7;
-        g.strokeStyle = rgba(color, 0.5 * (1 - u) + 0.05);
-        g.lineWidth = 0.12;
-        g.beginPath();
-        g.moveTo(-2.35, 0.02);
-        g.bezierCurveTo(-1.12, 0, -1.48, side * (1.45 + u * 0.73), 0, side * (1.22 + u * 0.54));
-        g.bezierCurveTo(1.32, side * (1.24 + u * 0.65), 1.16, 0, 2.25, 0.01);
-        g.stroke();
-      }
-    }
-    g.fillStyle = '#030409';
-    g.beginPath();
-    g.arc(0, 0, 1.06, 0, Math.PI * 2);
-    g.fill();
-    g.strokeStyle = '#ffe7bc';
-    g.lineWidth = 0.045;
-    g.stroke();
-    // Draw the rear half outside the shadow, then the near half across it.
-    g.strokeStyle = disk;
-    for (let i = 0; i < 18; i++) {
-      const u = i / 17;
-      const a = 1.17 + 2.7 * u;
-      const h = 0.18 + 0.37 * u;
-      const gap = Math.asin(Math.min(1, 1.07 / a));
-      g.globalAlpha = 0.25 + 0.7 * Math.pow(1 - u, 0.8);
-      g.lineWidth = 0.08 + 0.06 * u;
-      g.beginPath();
-      g.ellipse(0, 0, a, h, 0, Math.PI, Math.PI * 1.5 - gap);
-      g.stroke();
-      g.beginPath();
-      g.ellipse(0, 0, a, h, 0, Math.PI * 1.5 + gap, Math.PI * 2);
-      g.stroke();
-      g.beginPath();
-      g.ellipse(0, 0, a, h, 0, 0, Math.PI);
-      g.stroke();
-      const angle = 0.18 + ((i * 0.77 + phase * 0.13) % (Math.PI - 0.6));
-      g.globalAlpha = 0.32 * (1 - u);
-      g.lineWidth = 0.045;
-      g.beginPath();
-      g.ellipse(0, 0, a, h, 0, angle, angle + 0.38);
-      g.stroke();
-    }
-    g.globalAlpha = 1;
-  }
-  function drawCompactBody(g, b, x, y, r, seconds) {
+  function drawCompactBody(g, b, x, y, r, seconds, time, yaw, pitch) {
     g.save();
     g.translate(x, y);
     g.scale(r, r);
     const color = b.color;
     if (b.kind === 'black_hole') {
-      drawAccretionDisk(g, color, seconds);
+      drawBlackHoleLight(g, r, seconds, accretionAt(b, time).disk, yaw, pitch);
       g.restore();
       return;
     }

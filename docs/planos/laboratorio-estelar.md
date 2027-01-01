@@ -2,32 +2,35 @@
 
 **Em andamento** · [Roadmap](../roadmap.md) · [Documentação](../README.md)
 
-**Próxima tarefa** — Iniciar a etapa 3 com o comando **Provocar supernova**. Verificar as condições de disparo de cada modo antes de sincronizar a animação.
+**Próxima tarefa** — Acelerar o envelhecimento da estrela selecionada e acompanhar suas fases de evolução.
 
 Plano de desenvolvimento para experimentar com o Sol e as estrelas dos sistemas extrasolares. A ideia é escolher uma estrela, provocar um evento, acompanhar as consequências e poder voltar ao cenário anterior para testar outra hipótese.
 
-**Primeira versão jogável** — concluir as etapas 1 a 3. O jogador poderá substituir o Sol por um buraco negro, lançar Júpiter contra uma estrela e assistir a uma supernova. As etapas 4 a 6 aprofundam a captura de matéria, os efeitos nos mundos e as interações entre estrelas.
+**Estado atual** — Etapas 1 a 5 concluídas e etapa 6 em andamento, com 37 de 47 itens verificados. Restam dois experimentos na etapa 6 e oito verificações gerais de qualidade.
 
 As caixas abaixo indicam trabalho planejado. Marcar cada item depois de verificar o comportamento no simulador.
+
+## Organização da bancada
+
+Em 01/01/2027, os três atalhos que usavam ✦ ganharam desenhos distintos para facilitar a identificação dos experimentos. Uma órbita com duas estrelas indica o sistema binário e múltiplo, dois corpos em colisão indicam a Gênese e uma explosão indica a supernova. Após `node build_offline.cjs`, foram conferidos os três SVGs no HTML de origem e na versão offline. As 58 suítes de `node tests/run.cjs` passaram. Não houve inspeção no navegador nesta alteração.
+
+Em 27/12/2026, a seção **Dados e ajustes da estrela** passou a reunir relatório, comparação, fluxo por planeta e controles acima de **Gênese · colisão estelar**. **Desfazer experimento** permanece acessível com as duas seções recolhidas. A mudança mantém o escopo das etapas 1 e 2.
+
+Verificação concluída com `node build_offline.cjs --portable`, `node tests/run.cjs` (51 suítes) e `node tests/browser.cjs` (duas edições). As prévias do [manual](../manual/README.md#laboratório-estelar) mostram a tabela sem rolagem horizontal em 1440 × 960 e 390 × 844.
 
 ## Como jogar
 
 1. Selecionar o Sol ou uma estrela dentro de um sistema explorável e clicar em **Explorar de perto**. Na bancada do Laboratório Estelar, abrir **Experimentos**.
-2. Escolher o modo e a intervenção. Conferir os valores atuais, ajustar os parâmetros e visualizar a trajetória ou o resultado previsto quando disponível.
+2. Escolher a intervenção. Conferir os valores atuais, ajustar os parâmetros e visualizar a trajetória ou o resultado previsto quando disponível.
 3. Iniciar o experimento na vista orbital ou em modo cinema.
 4. Pausar, usar câmera lenta ou avançar o tempo para observar o sistema.
 5. Consultar o relatório, salvar o resultado ou usar **Desfazer** para repetir a experiência com outros parâmetros.
 
-## Modos de experimentação
+## Modo livre
 
-| Decisão | Modo físico | Modo livre |
-| --- | --- | --- |
-| Propriedades da estrela | Respeitar as relações e os limites do modelo | Permitir combinações artificiais dentro dos limites numéricos |
-| Impacto planetário | Calcular absorção, fragmentação e energia do impacto | Permitir que o impacto dispare uma supernova |
-| Evolução e colapso | Usar as condições da estrela para determinar os eventos disponíveis | Permitir explosão ou transformação imediata de qualquer estrela |
-| Energia e remanescente | Calcular pelo modelo e informar as aproximações | Escolher a intensidade da explosão e o objeto final |
+A bancada usa somente o modo livre, inclusive nos lançamentos e ao continuar um cenário antigo. A leitura do modo físico em arquivos anteriores preserva o histórico e a opção de desfazer. Manter os limites numéricos e indicar os efeitos ilustrativos.
 
-Identificar o modo na interface e no relatório. Explicar por que uma ação está indisponível no modo físico e oferecer a troca para o modo livre. Sinalizar efeitos ilustrativos, especialmente quando a gravidade usada pelo simulador for newtoniana.
+Verificação em 27/12/2026 — as 51 suítes de `node tests/run.cjs` passaram. O teste `node tests/browser.cjs` confirmou a ausência do seletor, o lançamento em modo livre e a transformação direta em buraco negro com reabertura nas duas edições.
 
 ## Etapa 1 — Controles e transformações (concluída)
 
@@ -38,7 +41,7 @@ Identificar o modo na interface e no relatório. Explicar por que uma ação est
 - [x] Expandir a estrela até engolir corpos próximos ou comprimi-la para estudar o colapso.
 - [x] Variar a rotação e representar deformação e atividade na superfície.
 - [x] Disparar erupções, arcos de plasma e ejeções de massa coronal.
-- [x] No modo livre, substituir a estrela por buraco negro, estrela de nêutrons, pulsar ou magnetar. Permitir manter a massa original ou definir outra.
+- [x] Substituir a estrela por buraco negro, estrela de nêutrons, pulsar ou magnetar. Permitir manter a massa original ou definir outra.
 - [x] Preservar posição, velocidade e referências ao corpo central durante a troca. Atualizar gravidade, emissão de luz e seleção.
 - [x] Salvar, reabrir e desfazer o experimento inteiro, incluindo relógio, velocidade e pausa. Manter compatibilidade com cenários antigos.
 
@@ -80,13 +83,21 @@ Verificado no Sistema Solar e em Proxima Centauri. Após 12 dias simulados, as p
 
 Com Júpiter a 400 km/s e incidência de 25°, o contato incorporou cerca de 290 massas terrestres e ejetou 27,9. Com folga de dois raios solares, o planeta passou sem contato, sem duplicação e sem transferência de massa. [Os testes](../../tests/stellar.cjs) verificam a restauração das luas, inclusive após salvar e reabrir. A [mira](../images/lancamento-estelar.png) e a [câmera de Gênese](../images/genese-estelar.png) usam a cena principal. O encontro de dois corpos é aplicado no primeiro contato ou ao fim da passagem. A fragmentação é estimada pelo limite de Roche e representada visualmente.
 
-## Etapa 3 — Supernovas e colapso cinematográfico
+## Etapa 3 — Supernovas e colapso cinematográfico (concluída)
 
-- [ ] Oferecer o comando **Provocar supernova** e, no modo livre, a opção de dispará-la no próximo impacto.
-- [ ] Permitir configurar intensidade e remanescente no modo livre. No modo físico, verificar as condições de evolução antes de liberar a explosão.
-- [ ] Sincronizar as fases visuais com os eventos da simulação.
-- [ ] Afastar a câmera gradualmente para enquadrar a expansão. Oferecer câmera lenta, repetição e salto ao resultado.
-- [ ] Atualizar a massa central, contabilizar o material ejetado e recalcular a evolução orbital.
+- [x] Oferecer o comando **Provocar supernova** e a opção de dispará-la no próximo impacto.
+- [x] Permitir configurar intensidade e remanescente da explosão.
+- [x] Sincronizar as fases visuais com os eventos da simulação.
+- [x] Afastar a câmera gradualmente para enquadrar a expansão. Oferecer câmera lenta, repetição e salto ao resultado.
+- [x] Atualizar a massa central, contabilizar o material ejetado e recalcular a evolução orbital.
+
+### Revisão gráfica de 28/12/2026
+
+Objetivo alcançado na bancada e nos disparos por impacto. O clarão, a [onda de choque](../images/explosao-estelar.png) e a [nebulosa](../images/nebulosa-estelar.png) têm formas e tempos de dispersão distintos. A revisão preserva a duração de 12 segundos, os controles e o cálculo de massa. O [guia técnico](../tecnica/arquitetura.md#desenho-da-supernova) descreve como o gás e os rastros são desenhados.
+
+Conferidos o colapso e a expansão no Chrome a 1440 × 960, além de disparos a 20% e 80% em [390 × 844 sem WebGL](../images/nebulosa-estelar-mobile.png). O teste de pixels em `tests/browser.cjs` verifica o clarão, os filamentos quentes e azuis, a dispersão e a reprodução idêntica da nebulosa. A [prévia de 12 segundos](../images/supernova.mp4) mostra a intensidade de 80% com um pulsar. Com movimento reduzido, o teste móvel abriu diretamente no magnetar escolhido.
+
+Passaram as 51 suítes de `node tests/run.cjs`, as duas edições de `node tests/browser.cjs`, `npm run typecheck`, `npm run lint` e `npm run unused`. Reconstruídas as duas edições com `node build_offline.cjs --portable`.
 
 ### Fases da supernova
 
@@ -97,49 +108,137 @@ Com Júpiter a 400 km/s e incidência de 25°, o contato incorporou cerca de 290
 5. **Nebulosa** — expansão e dispersão de nuvens de gás coloridas.
 6. **Remanescente** — revelar a estrela de nêutrons, o pulsar, o magnetar ou o buraco negro conforme o cenário.
 
-**Teste de aceitação** — no modo livre, disparar uma supernova com o impacto da Terra no Sol. Comparar o resultado de assistir até o fim com o de pular a animação. Repetir o vídeo deve preservar o estado final sem aplicar a explosão novamente.
+**Teste de aceitação aprovado** — em 28/12/2026, [o teste no Chrome](../../tests/browser.cjs) confirmou que assistir ao impacto da Terra no Sol e pular ao resultado produzem os mesmos corpos, massas e vetores. Rever a sequência preservou o estado completo. A bancada também permitiu disparo direto, pausa e salto sem diálogo. Conferida a [prévia móvel](../images/supernova-mobile.png) sem WebGL e com movimento reduzido.
 
-## Etapa 4 — Buracos negros e captura de matéria
+[Os testes de simulação](../../tests/stellar.cjs) cobrem passagem sem disparo, validação antes do contato, conservação de massa, reabertura, desfazer e evolução orbital no Sistema Solar e em um sistema extrasolar. A [seção do manual](../manual/README.md#provocar-supernova) registra os controles e os limites do modelo. A etapa 5 acrescentou os [efeitos da frente de matéria](../manual/README.md#efeitos-e-histórico-dos-mundos) no relógio simulado.
 
-- [ ] Manter a transformação instantânea da etapa 1 e oferecer uma sequência de colapso com contração, rotação do plasma, distorção visual da luz e surgimento do buraco negro.
-- [ ] Representar o disco de acreção conforme o material disponível e mostrar o que foi capturado.
-- [ ] Variar a massa e acompanhar mudanças de órbita, passagens próximas, fragmentação por marés, captura e ejeção em encontros gravitacionais.
-- [ ] Simular uma estrela sendo consumida progressivamente por um buraco negro.
-- [ ] Permitir encontros entre dois buracos negros. Identificar as aproximações usadas para representar uma eventual fusão.
+Verificação concluída com `node build_offline.cjs --portable`, `npm run typecheck`, `node tests/run.cjs` (51 suítes) e `node tests/browser.cjs` (edições principal e portátil).
 
-**Teste de aceitação** — comparar a troca instantânea e a cinematográfica com os mesmos parâmetros finais. Verificar que a câmera e o tamanho aparente do disco não alteram o critério de captura.
+## Etapa 4 — Buracos negros e captura de matéria (concluída)
 
-## Etapa 5 — Consequências persistentes nos mundos
+- [x] Manter a transformação instantânea da etapa 1 e oferecer uma sequência de colapso com contração, rotação do plasma, distorção visual da luz e surgimento do buraco negro.
+- [x] Representar o disco de acreção conforme o material disponível e mostrar o que foi capturado.
+- [x] Variar a massa e acompanhar mudanças de órbita, passagens próximas, fragmentação por marés, captura e ejeção em encontros gravitacionais.
+- [x] Simular uma estrela sendo consumida progressivamente por um buraco negro.
+- [x] Permitir encontros entre dois buracos negros. Identificar as aproximações usadas para representar uma eventual fusão.
 
-- [ ] Calcular a energia recebida de cada fonte e acompanhar aquecimento ou resfriamento ao longo do tempo.
-- [ ] Simular evaporação dos oceanos, perda atmosférica, derretimento da superfície e congelamento.
-- [ ] Aplicar os efeitos da radiação e da chegada da frente de matéria conforme a distância de cada mundo.
-- [ ] Permitir destruição de anéis, fragmentação de luas e formação de cinturões de detritos.
-- [ ] Registrar mudanças de órbita, expulsão de planetas e evolução dos mundos errantes.
-- [ ] Integrar consequências para habitabilidade, sobrevivência e extinção das civilizações.
-- [ ] Mostrar uma linha do tempo por corpo com os valores anteriores e posteriores. Preservar os efeitos e o histórico ao salvar.
+**Teste de aceitação aprovado** — Em 29/12/2026, [o teste no Chrome](../../tests/black-hole-browser.cjs) comparou a troca instantânea e o [colapso de oito segundos](../images/colapso-estelar.png) com massa final de 2 M☉. Corpos, vetores, data, velocidade e pausa coincidiram. Girar e ampliar a câmera preservou a previsão. [Os testes do motor](../../tests/black-hole.cjs) compararam buracos negros de mesma massa com e sem disco em 0,999999, 1 e 1,000001 vez o limite. Houve ruptura nos dois primeiros casos e passagem no terceiro.
 
-**Teste de aceitação** — trocar o Sol por um buraco negro de mesma massa e acompanhar o resfriamento da Terra. Em outro cenário, provocar uma supernova e verificar a ordem de chegada da frente aos planetas. Salvar, reabrir e conferir o histórico.
+A captura de uma estrela foi verificada no Sistema Solar e em Proxima Centauri, com avanço em passos e saltos, reabertura e restauração. Um buraco negro de 5 M☉ que captura o Sol começa com 0,9 M☉ em trânsito e 0,1 M☉ no disco. Depois de dez dias, o disco chega a cerca de 0,602 M☉. Dois pares isolados completaram quatro voltas cada, sem ejeções ou fusões indevidas. Uma colisão frontal uniu os horizontes sem criar gás. As [aproximações](../astronomia/buracos-negros.md), a [implementação](../tecnica/arquitetura.md#encontros-e-acreção) e os [controles](../manual/README.md#buracos-negros-e-captura-de-matéria) estão documentados.
+
+Em Canvas 2D por software a 1024 × 720, numa amostra de 30 quadros por efeito após quatro de aquecimento, as medianas foram 4,5 ms para o plasma, 6,9 ms para os fragmentos e 7,8 ms para o disco. As medições incluem a leitura de um pixel e excluem a interface. As 72 renderizações de iluminação cobriram Terra, Lua e Saturno nas vistas principal, de superfície, do laboratório e de comparação, com duas resoluções e três condições solares.
+
+Verificação em 29/12/2026 — `node build_offline.cjs --portable`, `node tests/run.cjs` (52 suítes), `node tests/browser.cjs` (edições principal e portátil, além da prévia móvel 2D com movimento reduzido), `ORBITA_LIGHTING_ONLY=1 bash tests/gpu-render.sh`, `npm run typecheck`, `npm run lint`, `npm run unused` e `npm run format:check`.
+
+## Etapa 5 — Consequências persistentes nos mundos (implementada)
+
+- [x] Calcular a energia recebida de cada fonte e acompanhar aquecimento ou resfriamento ao longo do tempo.
+- [x] Simular evaporação dos oceanos, perda atmosférica, derretimento da superfície e congelamento.
+- [x] Aplicar os efeitos da radiação e da chegada da frente de matéria conforme a distância de cada mundo.
+- [x] Permitir destruição de anéis, fragmentação de luas e formação de cinturões de detritos.
+- [x] Registrar mudanças de órbita, expulsão de planetas e evolução dos mundos errantes.
+- [x] Integrar consequências para habitabilidade, sobrevivência e extinção das civilizações.
+- [x] Mostrar uma linha do tempo por corpo com os valores anteriores e posteriores. Preservar os efeitos e o histórico ao salvar.
+
+**Teste de aceitação aprovado** — trocar o Sol por um buraco negro de mesma massa e acompanhar o resfriamento da Terra. Em outro cenário, provocar uma supernova e verificar a ordem de chegada da frente aos planetas. Salvar, reabrir e conferir o histórico.
+
+### Primeira medição térmica em 29/12/2026
+
+Em [Energia e temperatura](../manual/README.md#energia-e-temperatura), a prévia calcula o fluxo e o equilíbrio sem alterar o cenário. A partir da primeira intervenção, cada mundo com modelo térmico acumula energia incidente por fonte. A [curva de temperatura](../images/temperatura-estelar.png) usa o histórico do clima e pode ser recuperada ao reabrir o cenário. [Hipóteses físicas e limites](../astronomia/energia-estelar.md) · [Implementação](../tecnica/arquitetura.md#energia-e-temperatura-dos-mundos).
+
+No cenário inicial, a troca do Sol por um buraco negro de mesma massa reduziu a temperatura média da Terra de 15 °C para 10,71 °C em 30 dias simulados. O histórico coincidiu com o de 30 avanços de um dia. Num ensaio separado com o Sol a 6.500 K e o mesmo raio, a Terra chegou a 17,71 °C. São resultados do modelo do jogo. O [teste do motor](../../tests/stellar-energy.cjs) também compara duas fontes, o desligamento de uma delas, o salto anual, a reprodução, o worker, a carga de arquivos antigos e o resfriamento de Proxima Centauri b.
+
+Em 210 dias simulados, a energia acumulada sobreviveu à renovação das 180 amostras do gráfico e à reabertura do arquivo. A [verificação no Chrome](../../tests/stellar-energy-browser.cjs) cobriu a prévia, a troca de mundo, os avanços de um dia, 30 dias e um ano, a recuperação da curva e o desfazer. A [prévia de 390 × 844](../images/temperatura-estelar-mobile.png) também foi conferida sem WebGL e com movimento reduzido.
+
+Na revisão de 30/12/2026, o motor passou a encurtar o intervalo de medição nas órbitas rápidas. Em 30 voltas de uma órbita de um dia com excentricidade 0,4, o desvio em relação à energia média analítica ficou abaixo de 0,1% com avanços mensais e diários. Em um ensaio com os 4.784 sistemas, os 6.330 exoplanetas e os 48 mundos compatíveis do Sistema Solar esfriaram depois da substituição da estrela por um buraco negro, com avanço de um dia, reabertura e restauração da temperatura original.
+
+Passaram `node build_offline.cjs --portable`, as 53 suítes de `node tests/run.cjs`, `node tests/browser.cjs` nas duas edições, as 72 renderizações de `ORBITA_LIGHTING_ONLY=1 bash tests/gpu-render.sh`, `npm run typecheck`, `npm run lint`, `npm run unused` e o Prettier 3 nos arquivos alterados. A verificação geral de formatação ainda aponta sete arquivos anteriores a este item em `src/rendering/planets/` e `tests/`.
+
+### Conclusão da etapa 5 em 30/12/2026
+
+Com um buraco negro de mesma massa no lugar do Sol, a Terra esfriou até o [congelamento](../images/congelamento-estelar-mobile.png) por volta do dia 114. A água permaneceu no inventário e voltou à fase líquida com o reaquecimento. Em outro ensaio, o Sol a 30.000 K levou a [fusão parcial da crosta](../images/fusao-estelar.png) a cerca de 62% em 30 dias. O [teste do motor](../../tests/stellar-effects.cjs) conferiu perda de massa, condensação, sobrevivência em habitats, extinção e restauração.
+
+Com ejeção de 80% da massa do Sol, a luz chegou à Terra em 8,18 minutos e a matéria em 4,09 horas no cenário inicial. As [chegadas aos oito planetas](../images/chegadas-estelares.png) seguiram a distância na emissão. O salvamento entre os pulsos preservou o [histórico](../images/historico-estelar.png) sem reaplicar a radiação. Verificados a fuga e o resfriamento posterior, os [anéis dispersos e o cinturão de Saturno](../images/cinturao-estelar.png), o arquivo da Lua fragmentada e a recuperação das luas ao desfazer. Reprodução, salto direto e worker coincidiram nos cenários de teste com a Terra e Proxima Centauri b.
+
+O [manual](../manual/README.md#efeitos-e-histórico-dos-mundos) descreve os controles. O [guia técnico](../tecnica/arquitetura.md#consequências-e-histórico-por-corpo) registra o limite de 64 eventos por corpo e a compatibilidade dos cenários. As [aproximações](../astronomia/energia-estelar.md#frentes-e-consequências) incluem a velocidade constante da matéria, os fatores de aquecimento e os limiares de fragmentação. As prévias em 1440 × 960 e 390 × 844, inclusive sem WebGL e com movimento reduzido, mantêm a iluminação integral.
+
+Os [testes no Chrome](../../tests/stellar-effects-browser.cjs) passaram na edição principal, na portátil e no celular com movimento reduzido. O Chrome fechou durante a execução conjunta de `node tests/browser.cjs`. A edição portátil completou o mesmo teste em uma sessão separada, incluindo exportação, reabertura entre os pulsos e comparação dos pixels de Saturno com anéis, sem anéis e com detritos.
+
+Passaram a reconstrução das duas edições com `node build_offline.cjs --portable`, as 54 suítes de `node tests/run.cjs`, as 72 renderizações de `ORBITA_LIGHTING_ONLY=1 bash tests/gpu-render.sh`, `npm run typecheck`, `npm run lint`, `npm run unused` e a verificação do Prettier 3 nos arquivos alterados. O comando global `npm run format:check` ainda aponta seis arquivos com formatação anterior à etapa, sem mudanças nesta entrega.
 
 ## Etapa 6 — Sistemas múltiplos e evolução estelar
 
-- [ ] Adicionar uma segunda estrela e configurar um sistema binário. Ampliar para três ou mais estrelas com gravidade mútua.
-- [ ] Considerar a contribuição de cada estrela para o aquecimento dos planetas.
-- [ ] Criar cenários de colisão entre dois sóis e de encontro com uma anã marrom.
-- [ ] Representar a fusão de estrelas de nêutrons e a emissão de uma quilonova.
-- [ ] Simular de forma ilustrativa o nascimento de uma estrela em uma nebulosa.
-- [ ] Acelerar o envelhecimento do Sol por bilhões de anos e acompanhar as fases de evolução.
-- [ ] No modo livre, adicionar combustível, apagar e reacender uma estrela artificialmente.
-- [ ] Permitir direcionar uma explosão de raios gama para um planeta e comparar os efeitos dentro e fora do feixe.
+- [x] Adicionar uma segunda estrela e configurar um sistema binário.
+- [x] Ampliar para três ou mais estrelas com gravidade mútua.
+- [x] Considerar a contribuição de cada estrela para o aquecimento dos planetas.
+- [x] Criar cenários de colisão entre dois sóis e de encontro com uma anã marrom.
+- [x] Representar a fusão de estrelas de nêutrons e a emissão de uma quilonova.
 
-**Teste de aceitação** — criar um sistema binário, acompanhar as órbitas, provocar uma colisão e desfazer. Conferir a recuperação das duas estrelas, dos planetas e do relógio.
+### Próximos experimentos
+
+Cada intervenção parte do estado atual da estrela selecionada e mantém o sistema em estudo.
+
+- [ ] **Evolução estelar** — Acelerar o envelhecimento da estrela selecionada e acompanhar suas fases de evolução. Mostrar como variam o raio, a temperatura e a luminosidade ao longo do tempo.
+- [ ] **Combustível e atividade** — adicionar combustível à estrela selecionada, apagá-la e reacendê-la artificialmente. Acompanhar a mudança no fluxo recebido pelos planetas.
+
+**Aceitação dos dois experimentos** — testar no Sol e em uma estrela de outro sistema. Conferir as mudanças na própria estrela e nos mundos que a orbitam. Desfazer deve recuperar a estrela, os planetas e o relógio anteriores à intervenção.
+
+**Teste de regressão dos sistemas múltiplos** — criar um sistema binário, acompanhar as órbitas, provocar uma colisão e desfazer. Conferir a recuperação das duas estrelas, dos planetas e do relógio.
+
+### Sistema binário em 30/12/2026
+
+O [manual](../manual/README.md#sistema-binário) mostra a configuração, as órbitas, o fluxo do par e o retorno ao estado anterior à colisão. Com o Sol e uma companheira de 0,6 M☉ a 0,12 UA, a volta inicial leva 12,004 dias. O [modelo](../tecnica/arquitetura.md#sistemas-binários) mantém as duas fontes independentes e preserva os cenários antigos. A [aproximação de longo prazo](../astronomia/energia-estelar.md#sistemas-binários) não garante estabilidade. A queda frontal já permitia testar a fusão do par. Naquela revisão, o cenário com anã marrom ainda estava pendente.
+
+Passaram `node tests/stellar-binary.cjs` e as 55 suítes de `node tests/run.cjs`. O ensaio verificou cinco voltas de um par isolado, conservação do momento, energia recebida em mundos e luas, arquivo salvo após a colisão e os dois níveis de desfazer. Em Proxima Centauri, salto, reprodução e worker concordaram. As duas edições foram reconstruídas com `node build_offline.cjs --portable`. Passaram `npm run typecheck`, `npm run lint`, `npm run unused` e o Prettier 3 nos arquivos alterados.
+
+Na verificação de 30/12/2026, os quatro perfis com cinco velocidades iniciais cada completaram o ensaio de dois corpos sem deriva relativa de período acima de 2 × 10⁻¹². O comando `node tests/browser.cjs` passou no Chrome com as edições principal e portátil e no celular simulado de 390 × 844, sem WebGL e com movimento reduzido. As 72 renderizações de `ORBITA_LIGHTING_ONLY=1 bash tests/gpu-render.sh` confirmaram iluminação integral. Após `graphify update .`, a extração dos scripts embutidos atualizou as linhas do HTML. A consulta `python3 -IB tools/consultar-grafo.py chain createStellarBinary predictStar` confirmou a passagem pelo mesmo cálculo da prévia.
+
+### Sistemas múltiplos em 31/12/2026
+
+O [manual](../manual/README.md#sistemas-múltiplos) mostra como incluir outras estrelas e alternar a órbita em foco. A inclusão preserva o movimento do baricentro, os vetores relativos das estrelas anteriores e as posições e velocidades dos mundos. Todas as fontes continuam contribuindo para a gravidade e o aquecimento. O [guia técnico](../tecnica/arquitetura.md#sistemas-múltiplos) descreve a integração em dias. Os [saltos em anos](../astronomia/energia-estelar.md#sistemas-múltiplos) aproximam cada órbita separadamente.
+
+O [teste de sistemas múltiplos](../../tests/stellar-multiple.cjs) comparou as acelerações com a soma direta das atrações, inclusive após mudar o par mais próximo. Em 105,28 dias, os sistemas isolados com três e quatro estrelas mantiveram o erro relativo de energia abaixo de 0,001% e conservaram o momento angular. O ensaio conferiu a energia recebida pela Terra, pela Lua e por Júpiter, a troca de uma fonte sem avançar o relógio, a reabertura de arquivos e os dois níveis de desfazer. No Sistema Solar e em Proxima Centauri, salto direto, reprodução e worker coincidiram.
+
+O [teste de navegador](../../tests/stellar-binary-browser.cjs) passou com `node tests/browser.cjs` nas edições principal e portátil e no celular simulado. Após o ajuste final da prévia 2D, o Chrome confirmou a criação, colisão, restauração e reabertura de um arquivo com [quatro estrelas](../images/quatro-estrelas.png) em 1440 × 960 com WebGL e em [390 × 844](../images/sistema-multiplo-mobile.png) sem WebGL e com movimento reduzido. As 72 renderizações de `ORBITA_LIGHTING_ONLY=1 bash tests/gpu-render.sh` confirmaram a iluminação integral.
+
+Passaram `node build_offline.cjs --portable`, as 56 suítes de `node tests/run.cjs`, `npm run typecheck`, `npm run lint`, `npm run unused` e o Prettier 3 nos arquivos alterados. A verificação geral de formatação continua apontando seis arquivos anteriores a esta tarefa. Após `graphify update .`, foram conferidas as chamadas de `stellarSystem`, as linhas dos scripts embutidos e as 78 definições GLSL.
+
+### Dois sóis e anã marrom em 31/12/2026
+
+Em [Gênese · colisão estelar](../manual/README.md#dois-sóis-e-anã-marrom), a [mira](../images/mira-dois-sois.png) mostra as duas trajetórias. Nos ajustes iniciais, o Sol e a gêmea solar se tocam a 638,70 km/s e formam uma estrela de 2 M☉ e 2 L☉. A [anã marrom](../images/ana-marrom.png) atinge o Sol a 652,67 km/s e ele passa de 5.772 K para cerca de 5.906 K. O [aquecimento é ilustrativo](../astronomia/energia-estelar.md#colisões-estelares-e-anãs-marrons). Na [passagem sem contato](../images/passagem-ana-marrom-mobile.png), os dois corpos seguem no sistema, com gravidade e radiação próprias.
+
+O [modelo da Gênese](../tecnica/arquitetura.md#encontros-de-estrelas-na-gênese) usa o mesmo cálculo na prévia e na aplicação. O [teste de encontros](../../tests/stellar-encounters.cjs) conferiu conservação de massa e momento, fluxo, disparo de supernova, reabertura e restauração do sistema, incluindo o relógio. O caso de ZTF J1828+2308 cobre a captura de um planeta pela expansão da estrela. Em um ensaio do catálogo, os dois perfis com folgas de 0 e 2 R★ completaram 19.132 lançamentos nos 4.783 sistemas extrasolares, incluindo reabertura e desfazer.
+
+A [prévia em vídeo](../images/encontros-estelares.mp4) reúne as duas colisões em 20 segundos. A reprodução quadro a quadro no Chrome manteve o estado da simulação idêntico antes e depois dos dois filmes. As 72 renderizações de `ORBITA_LIGHTING_ONLY=1 bash tests/gpu-render.sh` confirmaram iluminação integral de Terra, Lua e Saturno.
+
+Após `node build_offline.cjs --portable`, passaram as 57 suítes de `node tests/run.cjs` e os [testes de encontros no Chrome](../../tests/stellar-encounters-browser.cjs) com `node tests/browser.cjs` nas edições principal e portátil e em 390 × 844 sem WebGL, com movimento reduzido. O ensaio conferiu a opção **Nomes**, a leitura do relatório, a passagem com supernova armada e o disparo após a fusão. Passaram `npm run typecheck`, `npm run lint`, `npm run unused` e o Prettier 3 nos arquivos alterados. A verificação geral de formatação ainda aponta os seis arquivos já identificados na revisão anterior.
+
+Após `graphify update .`, a consulta `python3 -IB tools/consultar-grafo.py chain launchAtStar stellarMerger` confirmou a passagem por `predictEncounter`. Foram conferidos os dois scripts embutidos no HTML e 77 definições GLSL. Passaram os nove testes de `python3 -IB tools/testar-consultas-graphify.py`. O Graphify ajustou automaticamente nomes de grupos após a mudança de dependências.
+
+### Fusão de estrelas de nêutrons e quilonova em 01/01/2027
+
+O ensaio substituía a estrela selecionada por um par hipotético. Por isso, saiu de **Experimentos**. O [mecanismo preservado](../tecnica/arquitetura.md#quilonova) continua disponível para testes e possíveis usos futuros. A [colisão em órbita livre](../manual/README.md#quilonova) continua ativa.
+
+No protótipo, o par de 1,4 e 1,3 M☉ ejeta 0,05 M☉ e deixa um buraco negro de 2,65 M☉. Um segundo ensaio com 1,1 e 1,2 M☉ e a mesma ejeção deixa uma estrela de nêutrons de 2,25 M☉. Os [limites físicos](../astronomia/quilonova.md) e a [implementação](../tecnica/arquitetura.md#quilonova) distinguem o tempo do filme, a emissão e as chegadas a cada mundo.
+
+O [teste do motor](../../tests/kilonova.cjs) comparou um dia com cem passos de 0,01 dia a 1 UA. A energia integrada coincidiu dentro da tolerância numérica e a temperatura final diferiu menos de 0,1%. O ensaio verificou arquivos entre as três chegadas, emissões sobrepostas, salto anual, reprodução, worker e restauração no cenário solar de teste e em Proxima Centauri. Em órbita livre, o contato a 3 UA do Sol usou a distância de 2 UA até a Terra. O par circular completou cinco voltas e meia sem contato falso.
+
+Após `node build_offline.cjs --portable`, passaram as 58 suítes de `node tests/run.cjs` e os [testes de navegador](../../tests/kilonova-browser.cjs) em `node tests/browser.cjs` nas duas edições e em 390 × 844 sem WebGL, com movimento reduzido. A [prévia de 15 segundos](../images/quilonova.mp4) preservou o estado do cenário durante a repetição. Na [tabela de chegadas](../images/chegadas-quilonova.png), a luz já alcançava a Terra aos 15 minutos e a matéria rápida havia chegado apenas a Mercúrio.
+
+As 72 renderizações de `ORBITA_LIGHTING_ONLY=1 bash tests/gpu-render.sh` mantiveram a iluminação integral de planetas, luas e anéis. Passaram `npm run typecheck`, `npm run lint`, `npm run unused` e o Prettier 3 nos 36 arquivos de código e interface alterados. A verificação geral ainda aponta seis arquivos anteriores à tarefa.
+
+Após `graphify update .`, a consulta `python3 -IB tools/consultar-grafo.py chain mergeNeutronStars predictStar` confirmou a passagem por `predictKilonova` e `neutronRemnant`. Foram conferidos os dois scripts embutidos no HTML e as 77 definições GLSL. Os nove testes de `python3 -IB tools/testar-consultas-graphify.py` passaram. A atualização atribuiu alguns nomes de grupos automaticamente e avisou que o adaptador `src/infrastructure/browser/genesis.js` apenas expõe funções importadas.
+
+### Revisão do menu em 01/01/2027
+
+Após retirar o ensaio de quilonova do menu, as duas edições foram reconstruídas com `node build_offline.cjs --portable`. As 58 suítes de `node tests/run.cjs` passaram. A execução de `node tests/browser.cjs` foi interrompida a pedido do usuário antes de concluir a validação das duas edições.
 
 ## Verificações em todas as etapas
 
 - [ ] Reaproveitar os controles de lançamento, o Observatório, os efeitos estelares, os corpos compactos e a câmera de colisões já existentes onde forem compatíveis.
 - [ ] Separar cálculos físicos, comandos, persistência, interface e renderização conforme o [guia de arquitetura](../tecnica/arquitetura.md).
 - [ ] Manter planetas, luas e anéis inteiramente iluminados em qualquer orientação, inclusive após apagar uma estrela. Preservar cores, texturas, crateras e efeitos de impacto, sem lado noturno, terminador ou sombras projetadas.
-- [ ] Conferir a vista principal, a superfície, o laboratório, a comparação e a alternativa sem WebGL. Testar desktop, celular e movimento reduzido.
+- [ ] Conferir a vista principal, a superfície, o laboratório, a comparação e a alternativa sem WebGL. Executar testes no navegador em desktop, celular e com movimento reduzido somente a [pedido explícito do usuário](../../AGENTS.md#testes-no-navegador).
 - [ ] Verificar pausa, avanços de tempo, reprodução, salvamento e desfazer no Sistema Solar e em um sistema extrasolar.
 - [ ] Medir o desempenho em cenas com plasma, fragmentos e nebulosas. Ajustar a qualidade visual sem alterar o resultado físico.
 - [ ] Editar os módulos em `src/`, aplicar Prettier 3 conforme o projeto e reconstruir `index.html` com `node build_offline.cjs` ao alterar o simulador.

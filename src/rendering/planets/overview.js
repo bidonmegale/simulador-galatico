@@ -13,6 +13,7 @@ export function prepareOverview(renderer, items) {
       !options ||
       radius < 2 ||
       radius >= 64 ||
+      body.environment?.stellar_effects?.fragments.length ||
       body.impact_disk?.length ||
       body.impact_streams?.length ||
       body.lunar_contacts?.length ||

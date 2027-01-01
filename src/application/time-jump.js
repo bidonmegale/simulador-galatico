@@ -1,12 +1,47 @@
 /** @import {Vector3} from '../types/simulation' */
 import { dot, mapVector } from '../core/math/vectors.js';
 import { driftConic } from '../core/physics/conics.js';
+import { advanceAccretion } from '../domain/stars/accretion.js';
+import { luminositySolar } from '../domain/stars/model.js';
+import { stellarSource } from '../domain/stars/radiation.js';
+import { stellarSystem, orbitalReference } from '../domain/stars/stellar-pair.js';
 import {
   G,
   DAYS_PER_JULIAN_YEAR,
   METERS_PER_AU,
   SOLAR_LUMINOSITY_W,
 } from '../core/physics/units.js';
+
+function primaryBody(bodies) {
+  return bodies.reduce(
+    (best, body) => (!body.catalog && (!best || body.mass > best.mass) ? body : best),
+    null,
+  );
+}
+
+// Um baricentro intermediário serve de referência para órbitas internas e
+// planetas. Usar o próprio objeto como chave evita colisões com IDs do cenário.
+function orbitKey(reference) {
+  return 'id' in reference ? reference.id : reference;
+}
+
+function advanceStellarOrbits(system, days, resolvedOrbits) {
+  // No salto longo, propagar as órbitas relativas de fora para dentro.
+  // Somar o deslocamento do grupo antes de separar suas duas componentes.
+  for (let i = system.orbits.length - 1; i >= 0; i--) {
+    const orbit = system.orbits[i];
+    const center = resolvedOrbits.get(orbit.center);
+    const relative = driftConic(orbit.separation, orbit.relative, G * orbit.center.mass, days);
+    for (const component of [orbit.primary, orbit.companion]) {
+      const weight = component === orbit.primary ? -orbit.fraction : 1 - orbit.fraction;
+      resolvedOrbits.set(orbitKey(component), {
+        position: mapVector(relative.position, (x, k) => center.position[k] + weight * x),
+        velocity: mapVector(relative.velocity, (v, k) => center.velocity[k] + weight * v),
+      });
+    }
+  }
+}
+
 /**
  * @param {InstanceType<ReturnType<typeof import('./simulation.js').createSimulation>>} simulation
  * @param {number} days
@@ -14,7 +49,8 @@ import {
  */
 export function jumpOrbits(simulation, days, landings) {
   const bodies = simulation.state.bodies.filter((b) => !b.catalog);
-  const primary = bodies.reduce((a, b) => (!a || b.mass > a.mass ? b : a), null);
+  const system = stellarSystem(bodies);
+  const primary = system?.stars[0] ?? primaryBody(bodies);
   for (const b of bodies) if (b.tidal_heating) delete b.tidal_heating;
   if (!primary || primary.mass <= 0) {
     for (const b of bodies) b.position = mapVector(b.position, (v, k) => v + b.velocity[k] * days);
@@ -34,10 +70,14 @@ export function jumpOrbits(simulation, days, landings) {
   /** @type {Map<string,ReturnType<typeof driftConic>>} */
   const relativeOrbits = new Map();
   const parents = new Map();
+  /** @type {Map<string | object, {position:Vector3,velocity:Vector3}>} */
+  const resolvedOrbits = new Map();
+  resolvedOrbits.set(system?.center ?? primary.id, { position: [0, 0, 0], velocity: [0, 0, 0] });
+  if (system) advanceStellarOrbits(system, days, resolvedOrbits);
   for (const b of bodies) {
-    if (b === primary) continue;
-    const parent = bodiesById.get(b.parent) || primary;
-    parents.set(b.id, parent.id);
+    if (resolvedOrbits.has(b.id)) continue;
+    const parent = bodiesById.get(b.parent) || (system ? orbitalReference(system, b) : primary);
+    parents.set(b.id, orbitKey(parent));
     relativeOrbits.set(
       b.id,
       driftConic(
@@ -48,8 +88,6 @@ export function jumpOrbits(simulation, days, landings) {
       ),
     );
   }
-  /** @type {Map<string, {position:Vector3,velocity:Vector3}>} */
-  const resolvedOrbits = new Map([[primary.id, { position: [0, 0, 0], velocity: [0, 0, 0] }]]);
   const resolve = (id, visiting = new Set()) => {
     if (resolvedOrbits.has(id)) return resolvedOrbits.get(id);
     if (visiting.has(id)) throw new Error('O cenário contém um ciclo entre corpos principais.');
@@ -91,15 +129,18 @@ export function jumpOrbits(simulation, days, landings) {
     b.velocity = mapVector(b.velocity, (v, k) => v + host.velocity[k] - oldVelocity[k]);
   }
   simulation.state.time += days;
+  advanceAccretion(bodies, simulation.state.time);
   simulation.updateCatalog(landings);
-  const overrides = {};
-  if (primary.id === 'sun') {
+  const overrides = Object.create(null);
+  // Os emissores se movem em torno do centro. Medir cada um nas
+  // posições da amostra, sem atribuir à primária o fluxo de um foco fixo.
+  if (!system && stellarSource(primary)) {
+    const luminosityWatts = luminositySolar(primary) * SOLAR_LUMINOSITY_W;
     for (const [id, orbit] of relativeOrbits)
-      if (parents.get(id) === 'sun' && orbit.solarDistance) {
+      if (parents.get(id) === primary.id && orbit.solarDistance) {
         const { a, e } = orbit.solarDistance;
         overrides[id] =
-          ((primary.luminosity_solar ?? 1) * SOLAR_LUMINOSITY_W) /
-          (4 * Math.PI * (a * METERS_PER_AU) ** 2 * Math.sqrt(1 - e * e));
+          luminosityWatts / (4 * Math.PI * (a * METERS_PER_AU) ** 2 * Math.sqrt(1 - e * e));
       }
     for (let i = 0; i < 3; i++)
       for (const b of simulation.state.bodies)
@@ -118,6 +159,9 @@ export function* advanceYearSteps(simulation, years, lab, nowMilliseconds) {
   const days = years * DAYS_PER_JULIAN_YEAR;
   const end = simulation.state.time + days;
   if (end > 1e10) throw new Error('O salto ultrapassa o limite de tempo do cenário.');
+  const pair = stellarSystem(simulation.state.bodies)?.inner;
+  if (pair && pair.periapsisAu <= pair.contactAu && dot(pair.separation, pair.relative) <= 0)
+    throw new Error('Avance em dias até resolver o encontro das estrelas antes de saltar em anos.');
   const incoming = () =>
     simulation.state.bodies.some(
       (b) =>
@@ -147,9 +191,10 @@ export function* advanceYearSteps(simulation, years, lab, nowMilliseconds) {
     const dt = until - simulation.state.time;
     if (dt <= 1e-10) continue;
     const landings = [];
-    const flux_overrides = simulation.jumpOrbits(dt, landings);
+    const sourceId = primaryBody(simulation.state.bodies)?.id;
+    const byWorld = simulation.jumpOrbits(dt, landings);
     // Average orbital flux prevents century-size samples aliasing one season forever.
-    lab?.advance({ ...simulation.state, flux_overrides }, dt, landings);
+    lab?.advance({ ...simulation.state, orbitalMean: { sourceId, byWorld } }, dt, landings);
     yield { percent: i + 1, time: simulation.state.time };
   }
   simulation.state.time = end;

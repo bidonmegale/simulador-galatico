@@ -1,5 +1,5 @@
-const compositeShader = `
-#ifndef ORBITA_EXPLORATION
+const grazingShader = `
+uniform float uGrazing;
 vec3 grazingEmission(vec3 point) {
   float along = atan(dot(point, uBlastTangent), dot(point, uBlastPoint));
   float across = asin(clamp(dot(point, cross(uBlastPoint, uBlastTangent)), -1., 1.));
@@ -20,7 +20,16 @@ vec3 grazingEmission(vec3 point) {
       mix(vec3(.76, .15, .025), vec3(1., .78, .40), clamp(.42 * hot * texture + core, 0., 1.));
   return melt * footprint * hot * uGrazing;
 }
-#endif
+void addGrazingEmission(vec2 q, inout vec4 surface) {
+  if (uGrazing > 0. && dot(q, q) < 1.) {
+    vec3 point = bodyNormal(uViewToWorld * vec3(q, sqrt(1. - dot(q, q))));
+    surface.rgb += grazingEmission(point);
+  }
+}
+`;
+
+const compositeShader = `
+uniform float uRingCount;
 float giantRingDensity(float r, float pixelWidth) {
   // Each annulus stays inside its own cell, including the two narrow
   // ringlets on either side of the wide gaps. Keep those ringlets visible
@@ -43,9 +52,7 @@ float giantRingDensity(float r, float pixelWidth) {
   return mix(band * density * detail, .35, smoothstep(.25, .94, pixel));
 }
 
-void main() {
-  vec2 q = vPosition * uExtent / max(1.0, uZoom) + uViewOffset;
-  vec4 surface = uType == 9. ? stellarSurface(q) : uType >= 17. ? smallBody(q) : planet(q);
+vec4 composeSurface(vec2 q, vec4 surface) {
   // Titan's thin upper haze is outside the solid limb. Integrate it across
   // each pixel at a distance and let it vanish with the atmosphere.
   if (uType == 14. && uAir > 0. && surface.a < 1.) {
@@ -58,13 +65,9 @@ void main() {
     surface =
         vec4((surface.rgb * surface.a + layer * vec3(.39, .69, 1.)) / max(total, .0001), total);
   }
-#ifndef ORBITA_EXPLORATION
-  if (uGrazing > 0. && dot(q, q) < 1.) {
-    vec3 point = bodyNormal(uViewToWorld * vec3(q, sqrt(1. - dot(q, q))));
-    surface.rgb += grazingEmission(point);
-  }
-#endif
-  if (uType == 4.0 || uType == 7.0 || uRingCount > 0.) {
+  addGrazingEmission(q, surface);
+  // Negative count means that a stellar front dispersed the native rings.
+  if (uRingCount >= 0. && (uType == 4.0 || uType == 7.0 || uRingCount > 0.)) {
     vec3 pole = rotateX(vec3(0., 0., 1.), uTilt),
          normal = vec3(dot(pole, uViewToWorld[0]), dot(pole, uViewToWorld[1]),
                        dot(pole, uViewToWorld[2]));
@@ -112,9 +115,12 @@ void main() {
       }
     }
   }
-#ifdef ORBITA_EXPLORATION
-  gl_FragColor = surface;
-#else
+  return surface;
+}
+`;
+
+const volumeShader = `
+vec4 composeImpact(vec2 q, vec4 surface) {
   float surfaceEdge;
   float sphereZ = relaxedSurface(q, surfaceEdge).w;
   mergingWorld(q, surface, sphereZ);
@@ -124,9 +130,8 @@ void main() {
   vec4 plume = uGiantImpact > .5 ? giantEjectaVolume(q, sphereZ) : impactVolume(q, sphereZ);
   float alpha = plume.a + surface.a * (1. - plume.a);
   vec3 color = (plume.rgb + surface.rgb * surface.a * (1. - plume.a)) / max(.0001, alpha);
-  gl_FragColor = vec4(color, alpha);
-#endif
+  return vec4(color, alpha);
 }
 `;
 
-export { compositeShader };
+export { grazingShader, compositeShader, volumeShader };

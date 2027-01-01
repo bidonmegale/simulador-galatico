@@ -116,6 +116,17 @@ assert(Math.abs(energy(escape) - (0.03 ** 2 / 2 - mu)) < 1e-12);
   assert(Math.abs(apoapsis.solarDistance.e - 0.5) < 1e-12);
 }
 
+// Uma parábola com parâmetro 2 alcança anomalia verdadeira de 90° em
+// 4√2/3 dias quando μ = 1. A propagação inversa deve recuperar o periastro.
+{
+  const days = (4 * Math.SQRT2) / 3;
+  const parabola = S.driftConic([1, 0, 0], [0, Math.SQRT2, 0], 1, days);
+  assert(Math.hypot(parabola.position[0], parabola.position[1] - 2) < 1e-12);
+  const back = S.driftConic(parabola.position, parabola.velocity, 1, -days);
+  assert(Math.hypot(back.position[0] - 1, back.position[1]) < 1e-12);
+  assert(Math.hypot(back.velocity[0], back.velocity[1] - Math.SQRT2) < 1e-12);
+}
+
 // Radial motion has no orbital plane. Preserve the linear fallback.
 {
   const radial = S.driftConic([1, 0, 0], [0.25, 0, 0], mu, 2);

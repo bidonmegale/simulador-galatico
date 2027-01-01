@@ -1,4 +1,5 @@
-import { irradiance as stellarIrradiance } from '../stars/model.js';
+import { incidentRadiation, stellarSource } from '../stars/radiation.js';
+import { kilonovaFlux } from '../stars/kilonova-light.js';
 import { SECONDS_PER_DAY } from '../../core/physics/units.js';
 import { inputs } from './inputs.js';
 import {
@@ -33,7 +34,9 @@ function giant(b) {
 }
 function supported(b) {
   if (!b || !['planet', 'moon'].includes(b.kind) || b.mass <= 0 || b.radius_unknown) return false;
-  if (giant(b)) return true;
+  // O catálogo já escolheu um perfil didático, inclusive para estimativas
+  // fora dos limites de massa e densidade usados nos corpos personalizados.
+  if (giant(b) || (b.exoplanet_class === 'rock' && b.radius > 0)) return true;
   if (b.kind === 'moon' || ['Terra', 'Marte', 'Mercúrio', 'Vênus'].includes(b.name)) return true;
   const density = (b.mass * MSUN) / ((4 / 3) * Math.PI * (b.radius * 1000) ** 3);
   return b.mass * MSUN < 20 * classificationEarthMassKg && density >= 1200 && density <= 20000;
@@ -41,9 +44,15 @@ function supported(b) {
 function flux(body, state) {
   if (state.flux_overrides && Number.isFinite(state.flux_overrides[body.id]))
     return state.flux_overrides[body.id];
-  const sun = state.bodies.find((b) => b.id === 'sun');
-  if (!sun || sun.id === body.id) return 0;
-  return stellarIrradiance(sun, body);
+  return (
+    incidentRadiation(body, state.bodies.filter(stellarSource)).total +
+    kilonovaFlux(body.environment?.stellar_effects?.fronts, state.time)
+  );
+}
+
+// Relação entre o disco que intercepta a radiação e a área da esfera.
+function absorbedFlux(irradiance, albedo) {
+  return (irradiance * (1 - albedo)) / 4;
 }
 /** @param {import('../../types/simulation').CelestialBody} body
  * @param {Pick<import('../../types/simulation').SimulationState,'bodies'|'time'>} state
@@ -57,7 +66,7 @@ function ensure(body, state) {
     return body.environment;
   }
   let profile = inputs.profiles()?.[body.name] || {
-    temperature_k: Math.max(3, ((flux(body, state) * 0.7) / (4 * SIGMA)) ** 0.25),
+    temperature_k: clamp((absorbedFlux(flux(body, state), 0.3) / SIGMA) ** 0.25, 3, 1e7),
     dry_pressure_bar: 0,
     greenhouse_k: 0,
     albedo: 0.3,
@@ -66,12 +75,14 @@ function ensure(body, state) {
   if (giant(body) && profile.model !== 'giant') {
     profile = clone(inputs.profiles()['Júpiter']);
     profile.family = 'Gigante personalizado';
-    profile.temperature_k =
+    profile.temperature_k = Math.min(
+      1e7,
       (2.725 ** 4 +
         ((0.5 + 0.75 * profile.optical_depth) *
-          ((flux(body, state) * (1 - profile.albedo)) / 4 + profile.internal_flux_w_m2)) /
+          (absorbedFlux(flux(body, state), profile.albedo) + profile.internal_flux_w_m2)) /
           SIGMA) **
-      0.25;
+        0.25,
+    );
   }
   body.environment = {
     version: 1,
@@ -93,12 +104,10 @@ function analyseGiant(body, state) {
   const area = 4 * Math.PI * (body.radius * 1000) ** 2;
   const surfaceGravity = (G * body.mass * MSUN) / (body.radius * 1000) ** 2;
   const irradiance = flux(body, state);
+  const absorbed = absorbedFlux(irradiance, environment.albedo);
   const factor = 0.5 + 0.75 * environment.optical_depth;
   const target =
-    (2.725 ** 4 +
-      (factor * ((irradiance * (1 - environment.albedo)) / 4 + environment.internal_flux_w_m2)) /
-        SIGMA) **
-    0.25;
+    (2.725 ** 4 + (factor * (absorbed + environment.internal_flux_w_m2)) / SIGMA) ** 0.25;
   const gasConstant = 8314.462618 / environment.molecular_mass;
   const specificHeat = gasConstant * 3.5;
   const pressure = environment.probe_pressure_bar;
@@ -125,6 +134,7 @@ function analyseGiant(body, state) {
     scale_height_km: (gasConstant * probeT) / surfaceGravity / 1000,
     gravity: surfaceGravity,
     flux: irradiance,
+    absorbed_flux_w_m2: absorbed,
     internal_flux_w_m2: environment.internal_flux_w_m2,
     capacity_j_k: capacityArea * area,
     tau_days: relaxationDays,
@@ -199,8 +209,8 @@ function analyse(body, state) {
     flux(body, state) *
     (1 + (environment.mirror_gain_percent ?? 0) / 100) *
     (1 - (environment.sunshade_percent || 0) / 100);
-  const equilibriumKelvin =
-    (2.725 ** 4 + (irradiance * (1 - environment.albedo)) / (4 * SIGMA)) ** 0.25;
+  const absorbed = absorbedFlux(irradiance, environment.albedo);
+  const equilibriumKelvin = (2.725 ** 4 + absorbed / SIGMA) ** 0.25;
   // Water vapor amplifies an already hot atmosphere; cold, dry worlds gain little.
   const gasFraction = environment.condensed_co2_bar
     ? clamp(1 - environment.condensed_co2_bar / co2Inventory(body), 0, 1)
@@ -298,6 +308,8 @@ function analyse(body, state) {
       temperatureKelvin >= 2000
         ? 'Oceano de magma · resfriamento lento'
         : 'Crosta em formação · magma residual';
+  else if (environment.stellar_effects && temperatureKelvin > 1400)
+    status = temperatureKelvin >= 2000 ? 'Oceano de magma' : 'Superfície parcialmente fundida';
   return {
     supported: true,
     temperature_k: temperatureKelvin,
@@ -308,6 +320,7 @@ function analyse(body, state) {
     liquid_liters: liquid,
     ice_liters: ice,
     vapor_liters: vapor,
+    melt_fraction: meltFraction(temperatureKelvin),
     impact_vapor_kg: impactVapor,
     coverage,
     ice_coverage: iceCoverage,
@@ -316,6 +329,7 @@ function analyse(body, state) {
     outside,
     gravity: surfaceGravity,
     flux: irradiance,
+    absorbed_flux_w_m2: absorbed,
     capacity_j_k: thermal ? thermal.capacity_j_k : capacityArea * area,
     tau_days: thermal ? thermal.cooling_days : relaxationDays,
     added_layer_m: environment.added_water_liters / 1000 / area,
@@ -360,12 +374,11 @@ function formImpactMoon(body, state) {
   record(body, birth, true);
 }
 const vaporDays = (e) => 1 + 9 * -Math.expm1(-e.dry_pressure_bar / 0.3);
-function relaxTemperature(body, state, days) {
+function relaxTemperature(body, state, days, climate = analyse(body, state)) {
   const environment = body.environment;
   const dust = environment.impact_dust || 0;
   const dustDays = YEAR_DAYS * (1 + 19 * (environment.civilization?.ecological_stress || 0));
   const settle = Math.exp(-days / dustDays);
-  const climate = analyse(body, state);
   const fraction = Math.exp(-days / climate.tau_days);
   environment.impact_dust = dust * settle;
   if (environment.impact_vapor_kg)
@@ -381,7 +394,7 @@ function relaxTemperature(body, state, days) {
       : (settle - fraction) / (1 - ratio);
   const cooling = (clear - climate.equilibrium_k) * response;
   environment.temperature_k = clamp(
-    environment.impact_thermal
+    environment.impact_thermal || (environment.stellar_effects && environment.model !== 'giant')
       ? rockTemperature(
           rockEnthalpy(clear) +
             (rockEnthalpy(climate.temperature_k) - rockEnthalpy(clear)) * fraction -
@@ -423,6 +436,18 @@ function visualSnapshot(body) {
     mass: body.mass,
     environment: clone({
       ...environment,
+      stellar_exposure: undefined,
+      stellar_effects: environment.stellar_effects
+        ? {
+            ...environment.stellar_effects,
+            history: [],
+            fronts: [],
+            fragments: environment.stellar_effects.fragments.map((moon) => ({
+              ...moon,
+              history: [],
+            })),
+          }
+        : undefined,
       history: [],
       experiments: [],
       civilization: { ...environment.civilization, history: [] },

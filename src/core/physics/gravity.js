@@ -21,8 +21,9 @@ export function totalEnergy(allBodies) {
   return energy;
 }
 
-/** @param {readonly PhysicalBody[]} allBodies */
-export function accelerationsFor(allBodies) {
+/** @param {readonly PhysicalBody[]} allBodies
+ * @param {readonly PhysicalBody[]} [binary] Par cuja atração mútua já é integrada por Kepler. */
+export function accelerationsFor(allBodies, binary) {
   const bodies = allBodies.filter((body) => !body.catalog);
   /** @type {Vector3[]} */
   const accelerations = bodies.map(() => [0, 0, 0]);
@@ -30,6 +31,7 @@ export function accelerationsFor(allBodies) {
     for (let j = i + 1; j < bodies.length; j++) {
       const firstBody = bodies[i];
       const secondBody = bodies[j];
+      if (binary && firstBody === binary[0] && secondBody === binary[1]) continue;
       const displacement = secondBody.position.map(
         (component, axis) => component - firstBody.position[axis],
       );

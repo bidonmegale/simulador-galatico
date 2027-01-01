@@ -2,6 +2,28 @@
 (function () {
   'use strict';
 
+  /** @template T
+   * @param {T} value
+   * @returns {T} */
+
+  /** @param {unknown} value
+   * @param {string} label
+   * @param {number} min
+   * @param {number} max */
+  const validateNumber = (value, label, min, max) => {
+    const n = Number(value);
+    if (
+      value === null ||
+      value === '' ||
+      typeof value === 'boolean' ||
+      !Number.isFinite(n) ||
+      n < min ||
+      n > max
+    )
+      throw new Error(`${label}: valor fora do intervalo ${min} a ${max}.`);
+    return n;
+  };
+
   // Orbital state uses AU, days and solar masses. Body radii stay in km.
   // See docs/tecnica/unidades.md for reference values and compatibility rounding.
   const G = 0.0002959122082855911; // AU³ / (solar mass × day²)
@@ -11,6 +33,7 @@
   const SECONDS_PER_DAY = 86400;
   const MILLISECONDS_PER_DAY = SECONDS_PER_DAY * 1000;
   const DAYS_PER_JULIAN_YEAR = 365.25;
+  const LIGHT_KM_PER_SECOND = 299792.458;
 
   const EARTH_RADIUS_KM = 6371;
   const SOLAR_RADIUS_KM = 695700;
@@ -45,141 +68,8 @@
     return (auPerDay * METERS_PER_AU) / SECONDS_PER_DAY;
   }
 
-  /** @template T
-   * @param {T} value
-   * @returns {T} */
-
-  /** @param {unknown} value
-   * @param {string} label
-   * @param {number} min
-   * @param {number} max */
-  const validateNumber = (value, label, min, max) => {
-    const n = Number(value);
-    if (
-      value === null ||
-      value === '' ||
-      typeof value === 'boolean' ||
-      !Number.isFinite(n) ||
-      n < min ||
-      n > max
-    )
-      throw new Error(`${label}: valor fora do intervalo ${min} a ${max}.`);
-    return n;
-  };
-
-  /** @import {CelestialBody,Vector3} from '../../types/simulation' */
-
-  /** @param {CelestialBody} body */
-  function launchable(body) {
-    return (
-      ['planet', 'moon', 'asteroid', 'comet'].includes(body.kind) &&
-      !body.debris &&
-      !body.stream &&
-      body.mass > 0
-    );
-  }
-
-  /** @param {CelestialBody[]} bodies
-   * @param {import('../../types/commands').CommandData['stellar-launch']} input */
-  function predictEncounter(bodies, input) {
-    const star = bodies.find((b) => b.id === 'sun');
-    if (!star || star.kind !== 'star')
-      throw new Error('O lançamento exige uma estrela com fotosfera.');
-    const source = bodies.find((b) => b.id === input.source);
-    if (input.source !== '' && (!source || !launchable(source)))
-      throw new Error('Projétil indisponível.');
-    if (
-      !['physical', 'free'].includes(input.mode) ||
-      !['rock', 'air', 'gas'].includes(input.material)
-    )
-      throw new Error('Modo ou material inválido.');
-    const mass =
-      validateNumber(input.mass, 'Massa terrestre', 1e-15, 4000) * EARTH_MASS_IN_SOLAR_MASSES;
-    const radius = validateNumber(input.radius, 'Raio em km', 0.001, 200000);
-    const speed = kmPerSecondToAuPerDay(validateNumber(input.speed, 'Velocidade em km/s', 1, 10000));
-    const direction = degreesToRadians(validateNumber(input.direction, 'Direção', -360, 360));
-    const angle = degreesToRadians(validateNumber(input.angle, 'Incidência', 0, 90));
-    const clearance = validateNumber(input.clearance, 'Folga em raios estelares', 0, 4);
-    const hit = clearance === 0;
-    const distanceKm = star.radius * (1 + clearance) + radius;
-    const closest = distanceKm / KM_PER_AU;
-    const start = (6 * (star.radius + radius)) / KM_PER_AU;
-    const mu = G * (star.mass + mass);
-    // Energia específica e momento angular fixam o primeiro contato na perna
-    // de entrada, inclusive na tangência. Na passagem, a mira fixa o periastro.
-    const terminalSpeed = Math.sqrt(speed ** 2 + 2 * mu * (1 / closest - 1 / start));
-    const momentum = closest * terminalSpeed * (hit ? Math.sin(angle) : 1);
-    if (momentum >= start * speed)
-      throw new Error('Aumente a velocidade ou reduza a folga ou o ângulo.');
-    const parameter = momentum ** 2 / mu;
-    const eccentricity = Math.hypot(
-      parameter / start - 1,
-      (momentum * Math.sqrt(speed ** 2 - (momentum / start) ** 2)) / mu,
-    );
-    /** @param {number} r */
-    const anomaly = (r) => Math.acos(Math.max(-1, Math.min(1, (parameter / r - 1) / eccentricity)));
-    const initial = anomaly(start);
-    // Amostrar em raio concentra pontos no periastro sem singularidade no tiro radial.
-    const path = [];
-    for (let i = 0; i <= (hit ? 120 : 240); i++) {
-      const r = closest + (start - closest) * ((i - 120) / 120) ** 2;
-      const theta = direction + initial + (i > 120 ? 1 : -1) * anomaly(r);
-      path.push({ x: r * Math.cos(theta), y: r * Math.sin(theta), r, theta });
-    }
-    /** @param {number} theta @param {number} sign @returns {Vector3} */
-    function velocity(theta, sign) {
-      const tangent = momentum / start;
-      const radial = sign * Math.sqrt(speed ** 2 - tangent ** 2);
-      return [
-        radial * Math.cos(theta) - tangent * Math.sin(theta),
-        radial * Math.sin(theta) + tangent * Math.cos(theta),
-        0,
-      ];
-    }
-    // Limite de Roche fluido para gás, aproximação rígida para rocha.
-    const rocheKm = (input.material === 'gas' ? 2.44 : 1.26) * radius * Math.cbrt(star.mass / mass);
-    const fragmented = rocheKm > distanceKm;
-    const energy = hit
-      ? ((0.5 * SOLAR_MASS_KG * mass * star.mass) / (star.mass + mass)) *
-        auPerDayToMetersPerSecond(terminalSpeed) ** 2
-      : 0;
-    // Fração ilustrativa limitada, crescente com a energia e a incidência rasante.
-    const bindingEnergy =
-      mass * SOLAR_MASS_KG * auPerDayToMetersPerSecond(Math.sqrt(mu / closest)) ** 2;
-    const ejected =
-      mass * Math.min(0.45, (energy / bindingEnergy) * (0.05 + 0.1 * Math.sin(angle) ** 2));
-    const incorporated = hit ? mass - ejected : 0;
-    if (star.mass + incorporated > 600) throw new Error('Massa final acima de 600 M☉.');
-    if (
-      !hit &&
-      ((!source && bodies.length >= 1000) ||
-        ((!source || source.catalog) && bodies.filter((b) => !b.catalog).length >= 60))
-    )
-      throw new Error('Sem espaço para mais um corpo dinâmico.');
-    const report = {
-      name: source?.name ?? 'Projétil estelar',
-      fragmented,
-      distanceKm,
-      incorporated,
-      ejected,
-      energy,
-    };
-    return {
-      star,
-      source,
-      mass,
-      radius,
-      path,
-      report,
-      rocheKm,
-      material: input.material,
-      incoming: velocity(direction, -1),
-      outgoing: velocity(path[path.length - 1].theta, 1),
-    };
-  }
-
   /** @type {Record<string,string>} */
-  const colors = {
+  const colors$1 = {
     O: '#a6c8ff',
     B: '#bfd8ff',
     A: '#e5edff',
@@ -195,19 +85,19 @@
    * @param {number} radius
    * @param {string} fallback */
   function stellarColor(spectral, luminosity, radius, fallback) {
-    if (colors[spectral]) return colors[spectral];
+    if (colors$1[spectral]) return colors$1[spectral];
     if (!(luminosity > 0 && radius > 0)) return fallback;
     const temperatureRatio = (luminosity / (radius * radius)) ** 0.25;
     /** @type {Array<[number,string]>} */
     const stops = [
       [0.45, '#f47a59'],
-      [0.65, colors.M],
-      [0.83, colors.K],
-      [1, colors.G],
-      [1.15, colors.F],
-      [1.38, colors.A],
-      [1.8, colors.B],
-      [3, colors.O],
+      [0.65, colors$1.M],
+      [0.83, colors$1.K],
+      [1, colors$1.G],
+      [1.15, colors$1.F],
+      [1.38, colors$1.A],
+      [1.8, colors$1.B],
+      [3, colors$1.O],
     ];
     for (let i = 1; i < stops.length; i++) {
       const [end, b] = stops[i];
@@ -227,7 +117,100 @@
           .join('')
       );
     }
-    return colors.O;
+    return colors$1.O;
+  }
+
+  /** @import {CelestialBody, Accretion} from '../../types/simulation' */
+
+  /** @param {number} massSolar */
+  function schwarzschildKm(massSolar) {
+    return (2 * GRAVITATIONAL_CONSTANT_SI * SOLAR_MASS_KG * massSolar) / 299792458 ** 2 / 1000;
+  }
+
+  // Tempos ilustrativos em dias de simulação. A massa em trânsito já gravita
+  // no centro. Só o material que chegou ao núcleo altera o raio do horizonte.
+  const returnDays = 10;
+  const drainDays = 60;
+
+  /** @param {CelestialBody} body
+   * @param {number} time */
+  function accretionAt(body, time) {
+    const supply = body.accretion;
+    if (!supply) return { stream: 0, disk: 0, core: body.mass };
+    const elapsed = Math.max(0, time - supply.since);
+    // Solução analítica de S' = -S/T e D' = S/T - D/U. Saltos e passos
+    // curtos consultam a mesma origem, sem acumular erro a cada quadro.
+    const returning = Math.exp(-elapsed / returnDays);
+    const draining = Math.exp(-elapsed / drainDays);
+    const stream = supply.stream * returning;
+    const disk =
+      supply.disk * draining +
+      (supply.stream * drainDays * (draining - returning)) / (drainDays - returnDays);
+    return { stream, disk, core: body.mass - (stream + disk) };
+  }
+
+  /** @param {CelestialBody} first
+   * @param {CelestialBody} second */
+  function encounterLimits(first, second) {
+    const hole = first.kind === 'black_hole' ? first : second;
+    const other = first === hole ? second : first;
+    const binary = other.kind === 'black_hole';
+    const contactKm = first.radius + second.radius;
+    // Escala de ruptura por marés. Ignora resistência, rotação e estrutura interna.
+    const tidalKm = binary || !other.mass ? 0 : other.radius * Math.cbrt(hole.mass / other.mass);
+    return { hole, other, binary, contactKm, tidalKm, thresholdKm: Math.max(contactKm, tidalKm) };
+  }
+
+  /** @param {ReturnType<typeof encounterLimits>} limits
+   * @param {number} captured Massa ligada, em M☉.
+   * @param {number} time
+   * @returns {Accretion | undefined} */
+  function combinedSupply({ hole, other, binary }, captured, time) {
+    const current = accretionAt(hole, time);
+    // Uma fusão soma os reservatórios já presentes sem criar gás dos horizontes.
+    const incoming = binary ? accretionAt(other, time) : null;
+    const stellarStream = other.kind === 'star' ? captured * 0.9 : 0;
+    const stream = current.stream + (incoming?.stream ?? stellarStream);
+    const disk = current.disk + (incoming?.disk ?? captured - stellarStream);
+    if (!(stream + disk > 0)) return undefined;
+    const source = binary
+      ? (hole.accretion?.source ?? other.accretion?.source)
+      : captured
+        ? other.name
+        : hole.accretion?.source;
+    return { since: time, stream, disk, source: source ?? other.name };
+  }
+
+  /** @param {ReturnType<typeof encounterLimits>} limits
+   * @param {number} captured
+   * @param {number} time */
+  function accretingRemnant(limits, captured, time) {
+    const { hole } = limits;
+    const mass = hole.mass + captured;
+    const accretion = combinedSupply(limits, captured, time);
+    const core = mass - ((accretion?.disk ?? 0) + (accretion?.stream ?? 0));
+    return {
+      kind: /** @type {const} */ ('black_hole'),
+      mass,
+      radius: schwarzschildKm(core),
+      luminosity_solar: 0,
+      rotation_period_days: undefined,
+      color: hole.color,
+      accretion,
+    };
+  }
+
+  /** @param {ReturnType<typeof encounterLimits>} limits
+   * @param {number} periapsisKm
+   * @param {number} specificEnergy Energia orbital relativa em UA²/dia². */
+  function massTransfer(limits, periapsisKm, specificEnergy) {
+    const { hole, other, binary, contactKm, tidalKm } = limits;
+    if (binary || periapsisKm <= contactKm) return other.mass;
+    // Na ruptura sem contato, distribuir a massa uniformemente em energia
+    // entre ε - Δε e ε + Δε. A parte com energia negativa fica ligada.
+    const spread = (G * hole.mass * other.radius * KM_PER_AU) / tidalKm ** 2;
+    const bound = Math.min(1, Math.max(0, 0.5 - specificEnergy / (2 * spread)));
+    return other.mass * bound;
   }
 
   /** @import {CelestialBody} from '../../types/simulation' */
@@ -235,10 +218,21 @@
   const compactKinds = ['black_hole', 'neutron_star', 'pulsar', 'magnetar'];
   const activities = ['flare', 'arc', 'cme'];
   const solarTemperatureK = 5772;
+  // O mesmo emissor térmico ilustrativo vale para um remanescente criado
+  // na bancada ou adicionado à órbita sem luminosidade no cenário antigo.
+  const neutronRadiusKm = 12;
+  const neutronLuminosity = (neutronRadiusKm / SOLAR_RADIUS_KM) ** 2 * (1e6 / solarTemperatureK) ** 4;
+
+  /** @param {CelestialBody} body */
+  function luminositySolar(body) {
+    if (body.kind === 'star') return body.luminosity_solar ?? 1;
+    if (body.kind === 'black_hole' || !compactKinds.includes(body.kind)) return 0;
+    return body.luminosity_solar ?? neutronLuminosity;
+  }
 
   /** @param {CelestialBody} body */
   function stellarValues(body) {
-    const luminosity = body.luminosity_solar ?? 1;
+    const luminosity = luminositySolar(body);
     const radius = body.radius / SOLAR_RADIUS_KM;
     return {
       mass: body.mass,
@@ -250,14 +244,18 @@
   }
 
   /** @param {CelestialBody} star
-   * @param {CelestialBody} planet */
-  function irradiance(star, planet) {
-    const distanceMeters =
-      Math.hypot(...planet.position.map((x, i) => x - star.position[i])) * METERS_PER_AU;
-    return distanceMeters > 0
-      ? ((star.luminosity_solar ?? 1) * SOLAR_LUMINOSITY_W) /
-          (4 * Math.PI * distanceMeters * distanceMeters)
-      : 0;
+   * @param {CelestialBody} planet
+   * @param {Map<string, number[]>} [positions] */
+  function irradiance(star, planet, positions) {
+    const luminosity = luminositySolar(star);
+    if (!luminosity || star === planet) return 0;
+    const [x, y, z] = planet.position;
+    const center = star.position;
+    const distanceMeters = Math.hypot(x - center[0], y - center[1], z - center[2]) * METERS_PER_AU;
+    if (!distanceMeters) return 0;
+    // Um passo pode terminar dentro da fotosfera antes de resolver o contato.
+    const radiusMeters = Math.max(distanceMeters, star.radius * 1000);
+    return (luminosity * SOLAR_LUMINOSITY_W) / (4 * Math.PI * radiusMeters * radiusMeters);
   }
 
   // Período orbital na superfície, sem correções por pressão ou relatividade.
@@ -268,8 +266,9 @@
   }
 
   /** @param {CelestialBody} star
-   * @param {import('../../types/commands').CommandData['stellar']} input */
-  function predictStar(star, input) {
+   * @param {import('../../types/commands').CommandData['stellar']} input
+   * @param {number} time */
+  function predictStar(star, input, time) {
     const { mode, kind, activity } = input;
     if (!['physical', 'free'].includes(mode)) throw new Error('Modo estelar inválido.');
     const mass = validateNumber(input.mass ?? star.mass, 'Massa solar', 0.001, 600);
@@ -283,14 +282,21 @@
       const blackHole = kind === 'black_hole';
       // Raio de Schwarzschild em km. Remanescentes de nêutrons usam um raio
       // ilustrativo fixo e emissão térmica de corpo negro, sem aquecimento por feixes.
-      const radius = blackHole
-        ? (2 * GRAVITATIONAL_CONSTANT_SI * SOLAR_MASS_KG * mass) / 299792458 ** 2 / 1000
-        : 12;
-      const luminosity_solar = blackHole
-        ? 0
-        : (radius / SOLAR_RADIUS_KM) ** 2 * (1e6 / solarTemperatureK) ** 4;
+      let accretion = blackHole ? star.accretion : undefined;
+      // Alterar a massa atua no núcleo atual. Registrar o gás restante na data
+      // da edição evita salvar mais matéria inicial do que a nova massa total.
+      if (accretion && mass !== star.mass) {
+        const { stream, disk } = accretionAt(star, time);
+        accretion = { ...accretion, since: time, stream, disk };
+      }
+      const coreMass = accretion ? accretionAt({ ...star, mass, accretion }, time).core : mass;
+      if (coreMass < 0.001 - Number.EPSILON * mass)
+        throw new Error('Reserve ao menos 0,001 M☉ para o núcleo além da matéria em trânsito.');
+      const radius = blackHole ? schwarzschildKm(coreMass) : neutronRadiusKm;
+      const luminosity_solar = blackHole ? 0 : neutronLuminosity;
       return {
         ...star,
+        accretion,
         kind,
         mass,
         radius,
@@ -330,6 +336,7 @@
     );
     return {
       ...star,
+      accretion: undefined,
       kind,
       mass,
       radius: radiusKm,
@@ -362,9 +369,18 @@
 
   /** @param {CelestialBody} star
    * @param {CelestialBody[]} bodies
-   * @param {import('../../types/commands').CommandData['stellar']} input */
-  function predictExperiment(star, bodies, input) {
-    const result = predictStar(star, input);
+   * @param {import('../../types/commands').CommandData['stellar']} input
+   * @param {number} [time] */
+  function predictExperiment(star, bodies, input, time = 0) {
+    return predictExpansion(star, bodies, predictStar(star, input, time));
+  }
+
+  /** A fotosfera pode crescer por edição direta ou pela fusão de duas estrelas.
+   * @param {CelestialBody} star
+   * @param {CelestialBody[]} bodies
+   * @param {CelestialBody} candidate */
+  function predictExpansion(star, bodies, candidate) {
+    const result = { ...candidate };
     const captured =
       result.kind === 'star' && result.radius > star.radius ? engulfedBodies(result, bodies) : [];
     // Expansão instantânea com absorção inelástica dos corpos dinâmicos.
@@ -381,6 +397,32 @@
     }
     if (result.mass > 600) throw new Error('A absorção ultrapassaria 600 massas solares.');
     return { result, captured };
+  }
+
+  /** @param {number} initialMass
+   * @param {unknown} percent */
+  function massBalance(initialMass, percent) {
+    const intensity = validateNumber(percent, 'Intensidade (%)', 1, 99);
+    // No modo livre a intensidade é a fração de massa expulsa isotropicamente.
+    // A massa inicial já inclui o material incorporado no contato.
+    const remaining = initialMass * ((100 - intensity) / 100);
+    if (remaining < 0.001) throw new Error('Reduza a intensidade para preservar ao menos 0,001 M☉.');
+    return { initialMass, intensity, ejected: initialMass - remaining, remaining };
+  }
+
+  /** @param {import('../../types/simulation').CelestialBody} star
+   * @param {import('../../types/commands').CommandData['supernova']} input
+   * @param {number} [incorporated] */
+  function predictSupernova(star, input, incorporated = 0) {
+    if (star.kind !== 'star' || !compactKinds.includes(input.kind))
+      throw new Error('A supernova exige uma estrela e um remanescente compacto.');
+    const report = massBalance(star.mass + incorporated, input.intensity);
+    const { result } = predictExperiment(star, [], {
+      mode: 'free',
+      kind: input.kind,
+      mass: report.remaining,
+    });
+    return { report, result };
   }
 
   // Approximate stellar bloom in screen space. Draw before the disk to preserve
@@ -522,7 +564,700 @@
     }
   }
 
-  const encounterSeconds = 8.2;
+  const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+  const ease = (x) => {
+    x = clamp(x, 0, 1);
+    return x * x * (3 - 2 * x);
+  };
+
+  /** @import { Vector3 } from '../../types/simulation' */
+
+  /**
+   * Array.map preserva as três coordenadas, mas o tipo padrão perde o tamanho da tupla.
+   * @param {Vector3} vector
+   * @param {(component:number, axis:number)=>number} transform
+   * @returns {Vector3}
+   */
+  function mapVector(vector, transform) {
+    return /** @type {Vector3} */ (vector.map(transform));
+  }
+
+  /** @param {readonly number[]} a
+   * @param {readonly number[]} b */
+  const dot = (a, b) => a.reduce((sum, component, axis) => sum + component * b[axis], 0);
+  /** @param {Vector3} a
+   * @param {Vector3} b
+   * @returns {Vector3} */
+  const cross = (a, b) => [
+    a[1] * b[2] - a[2] * b[1],
+    a[2] * b[0] - a[0] * b[2],
+    a[0] * b[1] - a[1] * b[0],
+  ];
+
+  /** @import {Vector3} from '../../types/simulation' */
+  /** @typedef {{position: Vector3, velocity: Vector3, solarDistance?: {a:number,e:number}}} OrbitStep */
+
+  /** @param {Vector3} position
+   * @param {Vector3} velocity
+   * @param {number} gravitationalParameter */
+  function instantaneousOrbit(position, velocity, gravitationalParameter) {
+    const distance = Math.hypot(...position);
+    const speedSquared = dot(velocity, velocity);
+    const angularMomentum = cross(position, velocity);
+    const angularMomentumMagnitude = Math.hypot(...angularMomentum);
+    if (gravitationalParameter <= 0 || distance < 1e-12 || angularMomentumMagnitude < 1e-14)
+      return null;
+    const eccentricityVector = mapVector(
+      cross(velocity, angularMomentum),
+      (component, axis) => component / gravitationalParameter - position[axis] / distance,
+    );
+    const eccentricity = Math.hypot(...eccentricityVector);
+    const inverseSemiMajorAxis = 2 / distance - speedSquared / gravitationalParameter;
+    if (Math.abs(inverseSemiMajorAxis) < 1e-12 || Math.abs(eccentricity - 1) < 1e-9) return null;
+    // The first axis points to periapsis. Circular orbits use the current radius.
+    const periapsisAxis =
+      eccentricity > 1e-9
+        ? mapVector(eccentricityVector, (component) => component / eccentricity)
+        : mapVector(position, (component) => component / distance);
+    const normal = mapVector(angularMomentum, (component) => component / angularMomentumMagnitude);
+    const transverseAxis = cross(normal, periapsisAxis);
+
+    return {
+      position,
+      gravitationalParameter,
+      inverseSemiMajorAxis,
+      eccentricity,
+      periapsisAxis,
+      transverseAxis,
+    };
+  }
+
+  function bodyLabel(body, selected) {
+    return !body.catalog || body.id === selected || (!body.radius_unknown && body.radius >= 100)
+      ? body.name
+      : null;
+  }
+  // Allocate labels after depth sorting, so even the farthest name avoids
+  // foreground bodies. Never move the actual projected position or hit target.
+  function placeBodyLabels(items, w, h, focus, measure) {
+    const boxes = items.map(({ x, y, r }) => ({
+      x: x - r - 2,
+      y: y - r - 2,
+      w: 2 * r + 4,
+      h: 2 * r + 4,
+    }));
+    const rank = (item) =>
+      item.id === focus
+        ? 0
+        : item.kind === 'star'
+          ? 1
+          : item.kind === 'planet'
+            ? 2
+            : item.kind === 'moon'
+              ? 3
+              : 4;
+    const result = [];
+    for (const item of items.slice().sort((a, b) => rank(a) - rank(b) || b.r - a.r)) {
+      if (!item.label) continue;
+      const { x, y, r } = item;
+      const bw = measure(item) + 8;
+      const bh = 17;
+      for (const [side, row] of [
+        ...(item.vertical ? [[0, item.vertical]] : []),
+        [1, 0],
+        [-1, 0],
+        [1, -1],
+        [1, 1],
+        [-1, -1],
+        [-1, 1],
+        [1, -2],
+        [1, 2],
+        [-1, -2],
+        [-1, 2],
+        [1, -3],
+        [-1, 3],
+      ]) {
+        const bx = x + (side === 0 ? -bw / 2 : side > 0 ? r + 5 : -r - 5 - bw);
+        const by = y + row * (side === 0 ? r + 15 : 19) - bh / 2;
+        if (bx < 3 || bx + bw > w - 3 || by < 3 || by + bh > h - 3) continue;
+        if (
+          boxes.some(
+            (b) => bx < b.x + b.w + 2 && bx + bw + 2 > b.x && by < b.y + b.h + 1 && by + bh + 1 > b.y,
+          )
+        )
+          continue;
+        const box = { x: bx, y: by, w: bw, h: bh };
+        boxes.push(box);
+        result.push({ ...box, item, side, row });
+        break;
+      }
+    }
+    return result;
+  }
+  function paintBodyLabels(ctx, items, sceneState, rgba, selected) {
+    const font = (item) => (item.id === selected ? '600 12px system-ui' : '11px system-ui');
+    const boxes = placeBodyLabels(items, sceneState.width, sceneState.height, selected, (item) => {
+      ctx.font = font(item);
+      return ctx.measureText(item.label)?.width ?? item.label.length * 7;
+    });
+    ctx.save();
+    for (const { x, y, w, h, item, side, row } of boxes) {
+      const focused = item.id === selected;
+      if (row) {
+        ctx.strokeStyle = rgba(item.color, focused ? 0.85 : 0.5);
+        ctx.lineWidth = 0.9;
+        ctx.beginPath();
+        ctx.moveTo(item.x + side * (item.r + 1), item.y);
+        ctx.lineTo(side > 0 ? x : x + w, y + h / 2);
+        ctx.stroke();
+      }
+      ctx.font = font(item);
+      ctx.fillStyle = focused ? '#ffe6ac' : '#d0dbea';
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#030711d9';
+      ctx.lineJoin = 'round';
+      ctx.strokeText(item.label, x + 4, y + 12);
+      ctx.fillText(item.label, x + 4, y + 12);
+    }
+    ctx.restore();
+  }
+
+  const orbitColors = ['#ffd28d', '#9ad4ff', '#f6a8d2', '#b5ee99', '#c6b5ff', '#ffac8a'];
+
+  function componentColor(index) {
+    return orbitColors[index % orbitColors.length];
+  }
+
+  // O cenário admite até 60 corpos dinâmicos. Depois de Z usar AA, AB...
+  function componentLabel(index) {
+    const prefix = index >= 26 ? String.fromCharCode(64 + Math.floor(index / 26)) : '';
+    return prefix + String.fromCharCode(65 + (index % 26));
+  }
+
+  // Uma elipse relativa dá as duas trajetórias no referencial do baricentro.
+  // Amostrar a anomalia excêntrica mantém resolução nas duas extremidades.
+  function binaryTracks(pair, index = 0) {
+    if (!pair.periodDays) return [];
+    const orbit = instantaneousOrbit(pair.separation, pair.relative, G * pair.center.mass);
+    if (!orbit) return [];
+    const { eccentricity, periapsisAxis, transverseAxis, inverseSemiMajorAxis } = orbit;
+    const axis = 1 / inverseSemiMajorAxis;
+    const minor = axis * Math.sqrt(1 - eccentricity ** 2);
+    const tracks = [
+      {
+        star: pair.primary,
+        weight: -pair.fraction,
+        color: index ? '#a4f5df' : componentColor(0),
+        group: index > 0,
+        points: [],
+      },
+      {
+        star: pair.companion,
+        weight: 1 - pair.fraction,
+        color: componentColor(index + 1),
+        points: [],
+      },
+    ];
+    for (let i = 0; i <= 160; i++) {
+      const angle = (2 * Math.PI * i) / 160;
+      const x = axis * (Math.cos(angle) - eccentricity);
+      const y = minor * Math.sin(angle);
+      for (const track of tracks)
+        track.points.push(
+          pair.center.position.map(
+            (v, k) => v + track.weight * (x * periapsisAxis[k] + y * transverseAxis[k]),
+          ),
+        );
+    }
+    return tracks;
+  }
+
+  function systemSpan(system) {
+    return Math.max(...system.orbits.map((orbit) => orbit.apoapsisAu ?? orbit.distanceAu));
+  }
+
+  function markBarycenter(ctx, x, y) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.strokeStyle = '#a4f5df';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(0, 0, 4, 0, 2 * Math.PI);
+    for (let i = 0; i < 4; i++) {
+      ctx.moveTo(6, 0);
+      ctx.lineTo(10, 0);
+      ctx.rotate(Math.PI / 2);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawStellarComponent(
+    ctx,
+    star,
+    position,
+    radius,
+    view,
+    time,
+    renderer,
+    rgba,
+    viewport,
+    activity,
+  ) {
+    const { x, y } = position;
+    function surface() {
+      if (renderer.available) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(x, y, radius * 1.38, 0, 2 * Math.PI);
+        ctx.clip();
+        const drawn = renderer.draw(ctx, star, x, y, radius, {
+          time,
+          now: time * 1000,
+          yaw: view.yaw,
+          pitch: view.pitch,
+          roll: 0,
+          zoom: 1,
+          cinematic: true,
+          viewport,
+          pixelRatio: Math.min(1.6, 160 / radius),
+        });
+        ctx.restore();
+        if (drawn) return true;
+      }
+      // Alternativa em Canvas 2D para a bancada sem WebGL.
+      const disk = ctx.createRadialGradient(x, y, 0, x, y, radius);
+      disk.addColorStop(0, star.brown_dwarf ? '#ffb677' : '#fffbe8');
+      disk.addColorStop(0.68, star.color);
+      disk.addColorStop(1, rgba(star.color, 0.85));
+      ctx.fillStyle = disk;
+      ctx.beginPath();
+      ctx.arc(x, y, radius, 0, 2 * Math.PI);
+      ctx.fill();
+      return true;
+    }
+    drawStellarFrame(ctx, star, rgba, x, y, radius, viewport, surface, activity, time);
+  }
+
+  function drawSystemLabels(ctx, discs, view, portrait, available, width, height, rgba) {
+    // Reservar a faixa entre a navegação e a bancada. O mesmo posicionador
+    // da cena principal evita que A, B e o baricentro disputem o mesmo espaço.
+    const { sx, sy } = view;
+    const left = portrait ? 0 : Math.max(0, sx - available * 0.75);
+    const right = portrait ? width : Math.min(width, sx + available * 0.55);
+    const top = portrait ? 128 : 64;
+    const bottom = height * (portrait ? 0.43 : 0.82);
+    const items = discs.map(({ id, star, point, radius, color }) => {
+      const name = star.name.length > 19 ? star.name.slice(0, 17) + '…' : star.name;
+      return {
+        id,
+        color,
+        label: id + ' · ' + name,
+        x: point.x - left,
+        y: point.y - top,
+        r: radius,
+        vertical: point.y < sy ? -1 : 1,
+      };
+    });
+    items.push({
+      id: 'center',
+      color: '#acf3e0',
+      label: 'Baricentro',
+      x: sx - left,
+      y: sy - top,
+      r: 10,
+      vertical: 1,
+    });
+    const font = (item) =>
+      item.id === 'center' ? '500 11px system-ui' : '600 ' + (portrait ? 11 : 13) + 'px system-ui';
+    const labels = placeBodyLabels(items, right - left, bottom - top, 'center', (item) => {
+      ctx.font = font(item);
+      return ctx.measureText(item.label).width;
+    });
+    ctx.translate(left, top);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    for (const { x, y, w, h, item, side, row } of labels) {
+      if (row && side) {
+        ctx.strokeStyle = rgba(item.color, 0.65);
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(item.x + side * (item.r + 1), item.y);
+        ctx.lineTo(side > 0 ? x : x + w, y + h / 2);
+        ctx.stroke();
+      }
+      ctx.font = font(item);
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = '#060d18c9';
+      ctx.strokeText(item.label, x + w / 2, y + h / 2);
+      ctx.fillStyle = item.color;
+      ctx.fillText(item.label, x + w / 2, y + h / 2);
+    }
+  }
+
+  // A bancada mostra a órbita no plano da câmera em projeção ortográfica. Só o
+  // diâmetro aparente é ampliado, sem alterar separações ou limites de contato.
+  function drawBinaryView(
+    ctx,
+    width,
+    height,
+    system,
+    tracks,
+    view,
+    state,
+    renderer,
+    rgba,
+    scene,
+  ) {
+    const { sx, sy, yaw, pitch, zoom } = view;
+    const portrait = width <= 760 && height > width;
+    const available = portrait
+      ? width
+      : height <= 600
+        ? Math.min(width * 0.5, height)
+        : view.focal / 1.98;
+    const { stars, orbits, center } = system;
+    const outer = orbits.at(-1);
+    const extent = Math.max(
+      Math.max(outer.fraction, 1 - outer.fraction) * (outer.apoapsisAu ?? outer.distanceAu),
+      ...stars.map((star) => Math.hypot(...star.position.map((x, k) => x - center.position[k]))),
+    );
+    const span = Math.min(available * 0.355, height * (portrait ? 0.122 : 0.22));
+    const scale = (span * zoom) / Math.max(1e-12, extent);
+    const cos = Math.cos(yaw);
+    const sin = Math.sin(yaw);
+    const tilt = Math.sin(pitch);
+    const depth = Math.cos(pitch);
+    function project(point) {
+      const [x, y, z] = point.map((v, k) => (v - center.position[k]) * scale);
+      const along = x * sin + y * cos;
+      return {
+        x: sx + x * cos - y * sin,
+        y: sy + along * tilt - z * depth,
+        z: along * depth + z * tilt,
+      };
+    }
+    const largest = Math.max(...stars.map((star) => star.radius));
+    const discs = stars.map((star, i) => {
+      const physical = (scale * star.radius) / KM_PER_AU;
+      // Limitar a ampliação pela vizinha mais próxima. Sem isso, uma órbita
+      // externa larga transforma o par interno em um único disco aparente.
+      const nearest = Math.min(
+        ...stars.map((other) =>
+          star === other
+            ? Infinity
+            : Math.hypot(...star.position.map((x, k) => x - other.position[k])),
+        ),
+      );
+      const enlarged =
+        Math.min(span * 0.29 * zoom, nearest * scale * (stars.length > 2 ? 0.32 : 0.19)) *
+        Math.sqrt(star.radius / largest);
+      return {
+        star,
+        point: project(star.position),
+        radius: Math.max(0.5, physical, scene.realScale ? 0 : enlarged),
+        color: componentColor(i),
+        id: componentLabel(i),
+      };
+    });
+    ctx.save();
+    if (scene.showOrbits) {
+      ctx.save();
+      ctx.setLineDash([3, 5]);
+      ctx.strokeStyle = '#bfd7ec70';
+      ctx.beginPath();
+      for (const orbit of orbits) {
+        const start = project(orbit.primary.position);
+        const end = project(orbit.companion.position);
+        ctx.moveTo(start.x, start.y);
+        ctx.lineTo(end.x, end.y);
+      }
+      ctx.stroke();
+      ctx.restore();
+      for (const { color, points, group } of tracks) {
+        ctx.setLineDash(group ? [4, 5] : []);
+        ctx.beginPath();
+        for (const point of points) {
+          const screen = project(point);
+          ctx.lineTo(screen.x, screen.y);
+        }
+        ctx.strokeStyle = rgba(color, 0.59);
+        ctx.lineWidth = 1.3;
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+    }
+    for (const { star, point, radius } of discs.sort((a, b) => a.point.z - b.point.z))
+      drawStellarComponent(
+        ctx,
+        star,
+        point,
+        radius,
+        view,
+        state.time,
+        renderer,
+        rgba,
+        [width, height],
+        star === stars[0] ? state.stellar_experiment?.activity : null,
+      );
+    markBarycenter(ctx, sx, sy);
+    if (scene.showLabels)
+      drawSystemLabels(ctx, discs, view, portrait, available, width, height, rgba);
+    ctx.restore();
+  }
+
+  // A cônica é relativa. Mostrar os dois movimentos no referencial do baricentro,
+  // com uma única escala para distâncias e raios, inclusive no primeiro contato.
+  function encounterFrame(scene, progress, contactFraction, width, height, camera, normal) {
+    const { star, companion, merger, path } = scene;
+    const { yaw, pitch } = camera ?? normal;
+    const fraction = companion.mass / (star.mass + companion.mass);
+    const lengthKm = star.radius + companion.radius;
+    const first = star.radius / lengthKm;
+    const second = companion.radius / lengthKm;
+    const flight = Math.min(1, (progress ?? 0) / (merger ? contactFraction : 1));
+    const sample = flight * (path.length - 1);
+    const start = path[Math.floor(sample)];
+    const end = path[Math.ceil(sample)];
+    const phase = merger ? Math.max(0, (progress - contactFraction) / (1 - contactFraction)) : 0;
+    const joined = ease(phase / 0.52);
+    const project = ({ r, theta }) => {
+      const distance = (r * KM_PER_AU) / lengthKm;
+      const along = Math.sin(theta + yaw) * distance;
+      return {
+        x: Math.cos(theta + yaw) * distance,
+        y: -along * Math.sin(pitch),
+        z: along * Math.cos(pitch),
+      };
+    };
+    const r = start.r + (end.r - start.r) * (sample % 1);
+    const theta = start.theta + (end.theta - start.theta) * (sample % 1);
+    const direction = project({ r, theta });
+    const relative = {
+      x: direction.x * (1 - joined),
+      y: direction.y * (1 - joined),
+      z: direction.z * (1 - joined),
+    };
+    // Alargar a fotosfera à medida que o volume da companheira se incorpora.
+    const radiusA = Math.cbrt(first ** 3 + second ** 3 * joined);
+    const radiusB = second * Math.cbrt(1 - joined);
+    const discs = [
+      { body: joined > 0.5 ? merger : star, weight: -fraction, radius: radiusA },
+      { body: companion, weight: 1 - fraction, radius: radiusB },
+    ];
+    const tracks = progress == null ? path.map(project) : null;
+    let left = Infinity,
+      right = -Infinity,
+      top = Infinity,
+      bottom = -Infinity;
+    for (const point of tracks ?? [relative]) {
+      for (const { weight, radius } of discs) {
+        left = Math.min(left, weight * point.x - radius);
+        right = Math.max(right, weight * point.x + radius);
+        top = Math.min(top, weight * point.y - radius);
+        bottom = Math.max(bottom, weight * point.y + radius);
+      }
+    }
+    const portrait = width <= 760 && height > width;
+    const space = camera || portrait ? width : Math.max(140, normal.focal / 1.98);
+    const size = camera ? height * 0.48 : height * (portrait ? 0.187 : 0.43);
+    const zoom = camera ? camera.radius / Math.min(width * 0.197, height * 0.251) : normal.zoom;
+    const scale = Math.min((space * 0.81) / (right - left), size / (bottom - top)) * zoom;
+    const x = (camera ? width * 0.5 : normal.sx) - ((left + right) * scale) / 2;
+    const y = (camera ? camera.y : normal.sy) - ((top + bottom) * scale) / 2;
+    const pointAt = (point, weight) => ({
+      x: x + point.x * weight * scale,
+      y: y + point.y * weight * scale,
+      z: point.z * weight,
+    });
+    const [a, b] = discs.map(({ body, weight, radius }) => ({
+      body,
+      ...pointAt(relative, weight),
+      radius: radius * scale,
+      track: tracks?.map((point) => pointAt(point, weight)),
+    }));
+    // O eixo do clarão permanece definido quando os centros coincidem.
+    const angle = Math.atan2(direction.y, direction.x);
+    return { a, b, phase, joined, scale, yaw, pitch, angle, distance: (r * KM_PER_AU) / lengthKm };
+  }
+
+  function drawTrack(ctx, disc, color) {
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.7;
+    ctx.setLineDash([6, 5]);
+    ctx.beginPath();
+    for (const point of disc.track) ctx.lineTo(point.x, point.y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    const nearest = disc.track[120];
+    ctx.beginPath();
+    ctx.arc(nearest.x, nearest.y, disc.radius, 0, Math.PI * 2);
+    ctx.lineWidth = 1;
+    ctx.globalAlpha = 0.6;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawName(ctx, disc, other, color, width) {
+    const name = disc.body.name;
+    const label = name.length > 20 ? name.slice(0, 18) + '…' : name;
+    ctx.save();
+    ctx.font = '600 ' + (width < 760 ? 11 : 13) + 'px system-ui';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const edge = 12 + ctx.measureText(label).width / 2;
+    const x = Math.max(edge, Math.min(width - edge, disc.x));
+    const y = disc.y + (disc.y < other.y ? -1 : 1) * (disc.radius + 16);
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = '#060d18da';
+    ctx.strokeText(label, x, y);
+    ctx.fillStyle = color;
+    ctx.fillText(label, x, y);
+    ctx.restore();
+  }
+
+  // Filamentos ilustrativos na direção do outro corpo. As duas famílias
+  // se curvam em sentidos opostos e desaparecem quando resta um único disco.
+  function plasmaBridge(ctx, frame, seconds) {
+    const { a, b, distance, joined } = frame;
+    const strength = ease((2.4 - distance) / 1.4) * (1 - joined);
+    if (strength <= 0) return;
+    const span = Math.hypot(b.x - a.x, b.y - a.y);
+    const reach = Math.min(a.radius, b.radius) * 0.68;
+    ctx.save();
+    ctx.translate(a.x, a.y);
+    ctx.rotate(frame.angle);
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 52; i++) {
+      const u = i / 52;
+      const side = i % 2 ? 1 : -1;
+      const loop = reach * side * (0.2 + u + 0.12 * Math.sin(seconds * 6 + i));
+      const twist = reach * (0.3 * Math.sin(i * 37) + 0.19 * Math.sin(4 * seconds + i * 0.32));
+      ctx.strokeStyle = i % 5 ? '#ff782a' : '#fff5af';
+      ctx.globalAlpha = strength * (0.24 - u * 0.15);
+      ctx.lineWidth = 0.6 + reach * 0.026 * (1 - u);
+      ctx.beginPath();
+      ctx.moveTo(a.radius * 0.78, loop * 0.52);
+      ctx.bezierCurveTo(
+        a.radius + twist,
+        loop * 1.45 + twist,
+        span - b.radius + twist,
+        -loop + twist,
+        span - b.radius * 0.8,
+        -loop * 0.5,
+      );
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function contactGlow(ctx, frame, dwarf) {
+    const { a, angle, phase, joined, scale } = frame;
+    if (phase <= 0 || phase >= 1) return;
+    const glow = ease(phase * 12) * (1 - ease(phase));
+    const radius = scale * (dwarf ? 0.51 : 0.91);
+    ctx.save();
+    ctx.translate(a.x, a.y);
+    ctx.rotate(angle);
+    ctx.translate(a.radius * (1 - joined) * 0.94, 0);
+    ctx.globalCompositeOperation = 'lighter';
+    const flash = ctx.createRadialGradient(0, 0, 0, 0, 0, radius * 1.5);
+    flash.addColorStop(0, '#fffce6');
+    flash.addColorStop(0.18, '#ffc161c9');
+    flash.addColorStop(0.51, '#ff742947');
+    flash.addColorStop(1, '#ed3d0000');
+    ctx.fillStyle = flash;
+    ctx.globalAlpha = glow;
+    ctx.fillRect(-2 * radius, -2 * radius, 4 * radius, 4 * radius);
+    // As frentes são mais extensas na direção perpendicular ao encontro.
+    // O gradiente suaviza a extremidade das fibras em expansão.
+    const reach = radius * (0.3 + 1.35 * Math.sqrt(phase));
+    const front = ctx.createRadialGradient(0, 0, 0, 0, 0, reach * 1.55);
+    front.addColorStop(0, '#fffbe8');
+    front.addColorStop(0.42, '#ffe399');
+    front.addColorStop(0.71, '#ff843376');
+    front.addColorStop(1, '#fd540000');
+    ctx.strokeStyle = front;
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 200; i++) {
+      const u = (i * 0.618034) % 1;
+      const spread = Math.sin(i * 37);
+      const direction = (dwarf ? 0 : i % 2 ? 1.55 : -1.55) + 0.82 * spread;
+      const length = reach * (0.56 + u);
+      const turn = (0.28 + 0.64 * phase) * Math.sin(13 * i);
+      ctx.lineWidth = 0.7 + radius * (i % 6 ? 0.005 : 0.05) * (1.1 - u);
+      ctx.globalAlpha = glow * (i % 6 ? 0.34 : 0.085);
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.bezierCurveTo(
+        length * 0.48 * Math.cos(direction - turn),
+        length * 0.48 * Math.sin(direction - turn),
+        length * 0.83 * Math.cos(direction + turn * 0.46),
+        length * 0.83 * Math.sin(direction + turn * 0.46),
+        length * Math.cos(direction + turn),
+        length * Math.sin(direction + turn),
+      );
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawCompanionEncounter(
+    ctx,
+    width,
+    height,
+    scene,
+    progress,
+    contactFraction,
+    duration,
+    renderer,
+    rgba,
+    camera,
+    normal,
+  ) {
+    const frame = encounterFrame(scene, progress, contactFraction, width, height, camera, normal);
+    const { a, b, yaw, pitch, phase } = frame;
+    const seconds = (progress ?? 0) * duration;
+    if (progress == null) {
+      drawTrack(ctx, a, '#ffd28d');
+      drawTrack(ctx, b, '#8afbf1');
+    }
+    for (const disc of a.z < b.z ? [a, b] : [b, a]) {
+      if (disc.radius < 0.4) continue;
+      drawStellarComponent(
+        ctx,
+        disc.body,
+        disc,
+        disc.radius,
+        { yaw, pitch },
+        seconds,
+        renderer,
+        rgba,
+        [width, height],
+        null,
+      );
+    }
+    if (progress == null) {
+      if (normal?.showLabels !== false) {
+        drawName(ctx, a, b, '#ffd28d', width);
+        drawName(ctx, b, a, '#8afbf1', width);
+      }
+      return 'Prévia do encontro';
+    }
+    plasmaBridge(ctx, frame, seconds);
+    contactGlow(ctx, frame, scene.companion.brown_dwarf);
+    if (!scene.merger)
+      return progress < 0.4 ? 'Aproximação' : progress < 0.6 ? 'Passagem próxima' : 'Afastamento';
+    if (!phase) return frame.distance < 2.1 ? 'Ponte de plasma' : 'Aproximação';
+    if (phase < 0.45) return 'Contato das fotosferas';
+    if (!scene.companion.brown_dwarf) return 'Fusão estelar';
+    const { beforeK, afterK } = scene.report.stellar;
+    return afterK > beforeK ? 'Aquecimento da estrela' : 'Expansão da estrela';
+  }
+
+  const encounterSeconds$1 = 8.2;
   const contactFraction = 0.64;
 
   function circle(ctx, x, y, r, color) {
@@ -575,6 +1310,20 @@
   }
 
   function drawEncounter(ctx, width, height, scene, progress, renderer, rgba, camera, normal) {
+    if (scene.companion)
+      return drawCompanionEncounter(
+        ctx,
+        width,
+        height,
+        scene,
+        progress,
+        contactFraction,
+        encounterSeconds$1,
+        renderer,
+        rgba,
+        camera,
+        normal,
+      );
     const { path, star, source, material, radius, mass, report, rocheKm } = scene;
 
     const aiming = progress === null;
@@ -586,8 +1335,8 @@
     const blend = sample % 1;
     const distance = a.r + (b.r - a.r) * blend;
     const starAU = star.radius / KM_PER_AU;
-    const yaw = camera?.yaw ?? 0;
-    const pitch = camera?.pitch ?? Math.PI / 2;
+    const yaw = camera?.yaw ?? normal.yaw;
+    const pitch = camera?.pitch ?? normal.pitch;
     const theta = a.theta + (b.theta - a.theta) * blend + yaw;
     const dx = Math.cos(theta),
       dy = -Math.sin(theta) * Math.sin(pitch);
@@ -620,6 +1369,8 @@
       );
       cx = normal.sx - ((left + right) / 2) * scale;
       cy = normal.sy + ((top + bottom) / 2) * scale;
+      // Manter a estrela no lugar ao ampliar ou girar a órbita.
+      scale *= normal.zoom;
     }
     const r = starAU * scale;
     const options = {
@@ -627,7 +1378,7 @@
       pitch,
       roll: 0,
       zoom: 1,
-      now: (progress ?? 0) * encounterSeconds * 1000,
+      now: (progress ?? 0) * encounterSeconds$1 * 1000,
       time: 0,
       cinematic: true,
       viewport: [width, height],
@@ -643,17 +1394,24 @@
       [width, height],
       () => renderer.available && renderer.draw(ctx, star, cx, cy, r, options),
       null,
-      (progress ?? 0) * encounterSeconds,
+      (progress ?? 0) * encounterSeconds$1,
     );
     if (aiming) {
+      function projectOrbit(point) {
+        const angle = point.theta + yaw;
+        return [
+          cx + point.r * scale * Math.cos(angle),
+          cy - point.r * scale * Math.sin(angle) * Math.sin(pitch),
+        ];
+      }
       ctx.beginPath();
-      for (const point of path) ctx.lineTo(cx + point.x * scale, cy - point.y * scale);
+      for (const point of path) ctx.lineTo(...projectOrbit(point));
       ctx.setLineDash([8, 7]);
       ctx.strokeStyle = '#8afbf1';
       ctx.lineWidth = 3;
       ctx.stroke();
       ctx.setLineDash([]);
-      circle(ctx, cx + path[120].x * scale, cy - path[120].y * scale, 6, '#ffffff');
+      circle(ctx, ...projectOrbit(path[120]), 6, '#ffffff');
     }
     ctx.save();
     ctx.translate(cx, cy);
@@ -748,7 +1506,1499 @@
     return caption;
   }
 
+  const turn$3 = Math.PI * 2;
+
+  // A lente amplia uma população fixa de pontos de fundo, alongando as imagens
+  // tangencialmente perto do anel. Não lemos pixels dos planetas ou da interface.
+  function lensedSky(ctx, radius, yaw) {
+    if (radius < 10) return;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const count = radius > 36 ? 220 : 84;
+    for (let i = 1; i <= count; i++) {
+      const source = (i * 0.75487766) % 1;
+      const distance = 1.025 + 1.9 * source ** 2;
+      const angle = i * 2.39996 + yaw * (1.4 - source);
+      const size = (0.48 + (i % 9) * 0.12) / radius;
+      const arc = (size * (0.7 + 21 / (1 + 180 * source ** 2))) / distance;
+      ctx.strokeStyle = i % 4 ? '#a9d9ff' : '#ffe9c9';
+      ctx.globalAlpha = 0.12 + 0.72 * ((i * 0.56984) % 1) ** 3;
+      ctx.lineWidth = size;
+      ctx.beginPath();
+      ctx.arc(0, 0, distance, angle, angle + arc);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function silhouette(ctx, radius, heat) {
+    const halo = ctx.createRadialGradient(0, 0, 0.98, 0, 0, 2.5);
+    halo.addColorStop(0, '#effaff');
+    halo.addColorStop(0.023, heat > 0.2 ? '#ffad6292' : '#9ac9fb88');
+    halo.addColorStop(0.09, heat > 0.2 ? '#fb71423b' : '#6992e537');
+    halo.addColorStop(0.32, heat > 0.2 ? '#ff664616' : '#5a7abe13');
+    halo.addColorStop(1, '#5369c000');
+    ctx.fillStyle = halo;
+    ctx.fillRect(-2.5, -2.5, 5, 5);
+    ctx.beginPath();
+    ctx.arc(0, 0, 1, 0, turn$3);
+    ctx.fillStyle = '#010209';
+    ctx.fill();
+    ctx.strokeStyle = heat > 0.2 ? '#fff1c6' : '#c8e9ff';
+    ctx.lineWidth = Math.max(0.011, 1.25 / radius);
+    ctx.stroke();
+  }
+
+  // A metade distante do disco forma um arco acima da silhueta. A metade
+  // próxima cruza a imagem à frente dela. As distâncias aqui são aparentes.
+  function drawDisk(ctx, radius, front, phase, heat, pitch) {
+    if (heat <= 0) return;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const opening = 0.09 + 0.28 * Math.sin(pitch) ** 2;
+    const extent = 1.2 + 2.15 * heat;
+    const high = radius >= 28;
+    const bands = high ? 16 : 8;
+    const light = ctx.createLinearGradient(-extent, 0, extent, 0);
+    light.addColorStop(0, '#f65723');
+    light.addColorStop(0.25, '#ffc978');
+    light.addColorStop(0.38, '#fff1db');
+    light.addColorStop(0.55, '#ffae57');
+    light.addColorStop(0.78, '#ee5927');
+    light.addColorStop(1, '#8e251b');
+    ctx.strokeStyle = light;
+    ctx.lineCap = 'round';
+    function trace(orbit, angle, span, steps, offset) {
+      for (let j = 0; j <= steps; j++) {
+        const a = angle + (span * j) / steps;
+        const sin = Math.sin(a);
+        const x = orbit * Math.cos(a);
+        const bend = front ? 0.16 : 1.08 + 0.1 * orbit;
+        const lens = bend * sin * Math.exp((-x * x) / 1.35) * (1 - opening);
+        ctx.lineTo(x, orbit * opening * sin + lens + offset);
+      }
+    }
+    const start = front ? 0 : Math.PI;
+    const opacity = ctx.globalAlpha * heat;
+    // Preencher faixas adjacentes evita repintar a largura do halo inteiro
+    // para cada órbita. Só os filamentos em rotação precisam de traços finos.
+    ctx.fillStyle = light;
+    const spacing = (extent - 0.76) / bands;
+    for (let i = 0; i < bands; i++) {
+      const u = i / bands;
+      const orbit = 1.18 + i * spacing;
+      const intensity = opacity * (1 - u) ** 1.5;
+      ctx.globalAlpha = intensity * (0.66 + 0.18 * Math.sin(i * 23 + phase * 0.7));
+      ctx.beginPath();
+      trace(orbit, start, Math.PI, high ? 56 : 22, 0);
+      trace(orbit + spacing * 1.32, start + Math.PI, -Math.PI, high ? 56 : 22, 0);
+      ctx.fill();
+    }
+    if (high) {
+      // Cada filamento acompanha uma órbita. Os internos giram mais depressa.
+      for (let i = 1; i <= 240; i++) {
+        const u = ((i * 0.75487766) % 1) ** 1.4;
+        const orbit = 1.22 + u * (extent - 0.55);
+        const angle = (i * 2.39996 + (phase * 3.5) / orbit ** 1.5) % turn$3;
+        const span = 0.04 + 0.81 * ((i * 0.438447) % 1) ** 2;
+        const wrapped = front && angle > Math.PI ? angle - turn$3 : angle;
+        const from = Math.max(wrapped, start),
+          to = Math.min(wrapped + span, start + Math.PI);
+        if (from >= to) continue;
+        ctx.strokeStyle = i % 4 ? light : '#fffad9';
+        ctx.lineWidth = (0.007 + 0.016 * ((i * 0.56984) % 1)) * (1 + u);
+        ctx.globalAlpha = opacity * (0.25 + 0.66 * (1 - u) ** 2);
+        ctx.beginPath();
+        trace(orbit, from, to - from, 9, 0.049 * Math.sin(i * 13) * (1 + 0.7 * u));
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  // Escala em raios visuais da silhueta. A massa em M☉ regula unicamente a
+  // extensão e o brilho da imagem. O horizonte físico é calculado no domínio.
+  function drawBlackHoleLight(ctx, radius, seconds, diskMass, yaw, pitch) {
+    // O primeiro termo deixa visível até um disco de massa planetária. O
+    // segundo mantém legível o crescimento quando uma estrela alimenta o disco.
+    const heat = clamp(0.067 * Math.log10(1 + diskMass * 1e10) + 0.33 * diskMass ** 0.27, 0, 1);
+    ctx.save();
+    ctx.rotate(-0.22 + 0.14 * Math.sin(yaw));
+    lensedSky(ctx, radius, yaw);
+    const phase = seconds + turn$3 + (yaw % turn$3);
+    drawDisk(ctx, radius, false, phase, heat, pitch);
+    silhouette(ctx, radius, heat);
+    if (heat > 0) {
+      ctx.save();
+      ctx.globalAlpha *= heat;
+      ctx.scale(1, 0.17 + 0.32 * Math.abs(Math.sin(pitch)));
+      const reach = 2 + 3 * heat;
+      const haze = ctx.createRadialGradient(0, 0, 0, 0, 0, reach);
+      haze.addColorStop(0, '#ffa55400');
+      haze.addColorStop(0.31, '#ff893834');
+      haze.addColorStop(0.62, '#f54e2219');
+      haze.addColorStop(1, '#f54e2200');
+      ctx.fillStyle = haze;
+      ctx.fillRect(-reach, -reach, reach * 2, reach * 2);
+      ctx.restore();
+      drawDisk(ctx, radius, true, phase, heat, pitch);
+    }
+    ctx.restore();
+  }
+
+  function createCompactBodyPainter(rgba) {
+    // Compact-object artwork uses the projected core radius as its unit.
+    function compactGlow(g, x, y, size, stops) {
+      const gradient = g.createRadialGradient(x, y, 0, x, y, size);
+      for (const [at, color] of stops) gradient.addColorStop(at, color);
+      g.fillStyle = gradient;
+      g.fillRect(x - size, y - size, size * 2, size * 2);
+    }
+    function drawCompactBody(g, b, x, y, r, seconds, time, yaw, pitch) {
+      g.save();
+      g.translate(x, y);
+      g.scale(r, r);
+      const color = b.color;
+      if (b.kind === 'black_hole') {
+        drawBlackHoleLight(g, r, seconds, accretionAt(b, time).disk, yaw, pitch);
+        g.restore();
+        return;
+      }
+      const pulsar = b.kind === 'pulsar';
+      const magnetar = b.kind === 'magnetar';
+      const phase = seconds * (pulsar ? 1.6 : 0.55);
+      g.rotate(pulsar ? -0.52 + 0.32 * Math.sin(phase) : magnetar ? -0.42 : -0.2);
+      compactGlow(g, 0, 0, 3.5, [
+        [0, rgba(color, 0.65)],
+        [0.3, rgba(color, 0.42)],
+        [0.53, rgba(color, 0.11)],
+        [1, rgba(color, 0)],
+      ]);
+      if (pulsar) {
+        const length = 4.7 + 1.1 * Math.cos(phase);
+        for (const side of [-1, 1]) {
+          for (const spread of [0.76, 0.37, 0.11]) {
+            const beam = g.createLinearGradient(0, side * 0.72, 0, side * length);
+            beam.addColorStop(0, '#effaff');
+            beam.addColorStop(0.21, rgba(color, 0.66));
+            beam.addColorStop(1, rgba(color, 0));
+            g.fillStyle = beam;
+            g.beginPath();
+            g.moveTo(-0.09, side * 0.72);
+            g.lineTo(-spread, side * length);
+            g.lineTo(spread, side * length);
+            g.lineTo(0.09, side * 0.72);
+            g.closePath();
+            g.fill();
+          }
+        }
+      }
+      if (magnetar) {
+        for (const side of [-1, 1]) {
+          for (let i = 0; i < 5; i++) {
+            const span = 1.3 + i * 0.49;
+            const lift = 1.35 + i * 0.25 + 0.09 * Math.sin(phase + i * 0.6);
+            g.lineWidth = 0.045 + 0.014 * (4 - i);
+            g.strokeStyle = rgba(color, 0.68 - i * 0.095);
+            g.beginPath();
+            g.moveTo(side * 0.18, -0.88);
+            g.bezierCurveTo(side * span, -lift * 1.7, side * span, lift * 1.5, side * 0.16, 0.9);
+            g.stroke();
+          }
+        }
+      }
+      const surface = g.createRadialGradient(-0.22, -0.33, 0.05, 0, 0, 1);
+      surface.addColorStop(0, '#fffdfa');
+      surface.addColorStop(0.47, '#e7f5ff');
+      surface.addColorStop(0.82, color);
+      surface.addColorStop(1, magnetar ? '#785699' : '#5781a6');
+      g.fillStyle = surface;
+      g.beginPath();
+      g.arc(0, 0, 1, 0, Math.PI * 2);
+      g.fill();
+      g.clip();
+      for (const side of [-1, 1]) {
+        const spotX = side * (pulsar ? 0.08 : 0.3 * Math.cos(phase));
+        const spotY = side * 0.8;
+        compactGlow(g, spotX, spotY, 0.53, [
+          [0, '#ffffff'],
+          [0.27, '#fff6dd'],
+          [1, rgba(color, 0)],
+        ]);
+      }
+      if (magnetar) {
+        g.strokeStyle = '#fff4e6';
+        g.lineWidth = 0.052;
+        g.beginPath();
+        g.moveTo(-0.4, -0.92);
+        g.quadraticCurveTo(0.48, -0.36, -0.03, -0.08);
+        g.quadraticCurveTo(-0.36, 0.17, 0.38, 0.54);
+        g.stroke();
+      }
+      g.restore();
+    }
+
+    return drawCompactBody;
+  }
+
+  // Ruído contínuo e periódico. A mesma semente mantém os filamentos imóveis
+  // no gás durante a pausa, a expansão e a repetição do filme.
+  function createNoise() {
+    const grid = new Float32Array(256 * 256);
+    let seed = 34819;
+    for (let i = 0; i < grid.length; i++) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      grid[i] = seed / 2147483648 - 1;
+    }
+    return function noise(x, y) {
+      const i = Math.floor(x);
+      const j = Math.floor(y);
+      const u = x - i;
+      const v = y - j;
+      const a = u * u * (3 - 2 * u);
+      const b = v * v * (3 - 2 * v);
+      const top = (j & 255) << 8;
+      const bottom = ((j + 1) & 255) << 8;
+      const left = i & 255;
+      const right = (i + 1) & 255;
+      return (
+        (1 - b) * ((1 - a) * grid[top + left] + a * grid[top + right]) +
+        b * ((1 - a) * grid[bottom + left] + a * grid[bottom + right])
+      );
+    };
+  }
+
+  function turbulence(noise, x, y) {
+    let sum = 0;
+    let amplitude = 0.6;
+    for (let i = 0; i < 6; i++) {
+      sum += noise(x, y) * amplitude;
+      // Girar o domínio entre oitavas evita alinhar as estrias à grade.
+      const nextX = 1.68 * x - 1.25 * y;
+      y = 1.25 * x + 1.68 * y;
+      x = nextX;
+      amplitude *= 0.55;
+    }
+    return sum;
+  }
+
+  function ridge(distance) {
+    return 1 / (1 + distance * distance);
+  }
+
+  // Calculamos as três camadas juntas para que os mesmos redemoinhos
+  // deformem a frente azul e os filamentos quentes atrás dela.
+  function paintGasRows({ outer, inner, shock }, size, firstRow, endRow, noise) {
+    for (let row = firstRow; row < endRow; row++) {
+      const y = (2 * row + 1) / size - 1;
+      for (let col = 0; col < size; col++) {
+        const x = (2 * col + 1) / size - 1;
+        const radius = Math.sqrt(x * x + y * y);
+        if (radius >= 1 || radius < 0.04) continue;
+        const index = 4 * (row * size + col);
+        const edge = Math.min(1, (1 - radius) * 12, (radius - 0.04) * 6);
+        const dx = x / radius;
+        const dy = y / radius;
+        const warp = turbulence(noise, 4 * x + 9, 4 * y);
+        const curl = turbulence(noise, 5 * x, 5 * y + 5);
+        const u = x + 0.12 * curl;
+        const v = y + 0.12 * warp;
+        const folds = turbulence(noise, 13 * u, 13 * v);
+        const fine = turbulence(noise, 36 * u + folds, 36 * v + warp);
+        const plume = noise(3 * dx, 3 * dy) + 0.46 * noise(6 * dx, 6 * dy);
+        const strands = turbulence(noise, 21 * dx + 3 * u, 21 * dy + 3 * v);
+        const rim = radius - 0.76 + 0.053 * plume + 0.17 * warp + 0.048 * folds;
+        const lace = ridge(56 * rim) + 0.46 * ridge(102 * (rim + 0.046 + fine * 0.024));
+        const mist = ridge(9 * rim);
+        const light = edge * Math.max(0, 0.83 + curl + 0.52 * fine);
+        const blue = light * (lace * 1.25 + mist * (0.48 + 0.39 * folds));
+        const violet = edge * ridge(6 * (rim + 0.17)) * Math.max(0, 0.58 - folds + fine);
+        outer[index] = 60 * blue + 99 * violet;
+        outer[index + 1] = 169 * blue + 34 * violet;
+        outer[index + 2] = 240 * blue + 99 * violet;
+        outer[index + 3] = 255;
+
+        const front = radius - 0.55 + 0.105 * plume + 0.205 * curl + 0.11 * folds + 0.071 * strands;
+        const density = edge * Math.max(0, 0.69 - warp + 0.66 * fine + 0.34 * strands);
+        const fire =
+          density * (ridge(10 * front) + ridge(64 * front) + 0.58 * ridge(14 * (front + 0.15)));
+        const veins = ridge(18 * (folds + 0.18 * fine)) * ridge(6 * front);
+        const hot = fire * (0.33 + veins + 0.55 * ridge(44 * front));
+        inner[index] = 222 * fire + 128 * hot;
+        inner[index + 1] = 58 * fire + 132 * hot;
+        inner[index + 2] = 12 * fire + 88 * hot;
+        inner[index + 3] = 255;
+
+        if (radius > 0.68) {
+          // A crista se divide em arcos mais estreitos onde o gás se acumula.
+          const boundary = radius - 0.89 + 0.014 * warp + 0.007 * folds;
+          const crest = ridge(215 * boundary);
+          const echo = ridge(130 * (boundary + 0.025 + 0.028 * curl));
+          const halo = ridge(23 * (boundary + 0.019));
+          const emission = edge * Math.max(0, 0.86 + warp + 0.6 * fine - 0.32 * plume);
+          const line = emission * (crest + 0.38 * echo);
+          const haze = emission * halo;
+          shock[index] = 157 * line + 9 * haze;
+          shock[index + 1] = 212 * line + 65 * haze;
+          shock[index + 2] = 250 * line + 151 * haze;
+          shock[index + 3] = 255;
+        }
+      }
+    }
+  }
+
+  let cachedGas;
+
+  function createGasLayers(size) {
+    if (cachedGas?.size >= size) return cachedGas;
+    const noise = createNoise();
+    function layer() {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = size;
+      const context = canvas.getContext('2d');
+      return { canvas, context, pixels: context.createImageData(size, size) };
+    }
+    const layers = { outer: layer(), inner: layer(), shock: layer() };
+    let row = 0;
+
+    // Preparar em intervalos curtos durante os três segundos anteriores ao
+    // clarão, mesmo em máquinas que desenham poucos quadros nesse intervalo.
+    function prepare(endRow) {
+      if (row === size) return;
+      paintGasRows(
+        {
+          outer: layers.outer.pixels.data,
+          inner: layers.inner.pixels.data,
+          shock: layers.shock.pixels.data,
+        },
+        size,
+        row,
+        endRow,
+        noise,
+      );
+      row = endRow;
+      if (row < size) {
+        setTimeout(() => prepare(Math.min(size, row + 5)), 4);
+        return;
+      }
+      for (const sheet of Object.values(layers)) {
+        sheet.context.putImageData(sheet.pixels, 0, 0);
+        sheet.pixels = null;
+      }
+    }
+
+    // Só a textura de maior resolução fica em memória para novos disparos.
+    cachedGas = {
+      size,
+      outer: layers.outer.canvas,
+      inner: layers.inner.canvas,
+      shock: layers.shock.canvas,
+      finish: () => prepare(size),
+    };
+    setTimeout(() => prepare(5), 0);
+    return cachedGas;
+  }
+
+  function radiance(ctx, radius, stops) {
+    const gradient = ctx.createRadialGradient(0, 0, 0, 0, 0, radius);
+    for (const [position, color] of stops) gradient.addColorStop(position, color);
+    ctx.fillStyle = gradient;
+    ctx.fillRect(-radius, -radius, 2 * radius, 2 * radius);
+  }
+
+  // A luz se concentra pouco antes do ressalto. O brilho horizontal decai
+  // mais depressa que o halo, sem pulsos de tela inteira.
+  function drawBurst(ctx, base, elapsed, strength) {
+    const luminosity = (0.7 + strength * 0.42) * Math.exp(-Math.max(0, elapsed) * 1.35);
+    const rise = ease((elapsed + 0.52) / 0.52);
+    if (!rise || elapsed > 6) return;
+    const flash = elapsed < 0 ? 0.22 * rise : 1;
+    const spread = elapsed < 0 ? 0.7 : 1 + 0.4 * ease(elapsed);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = Math.min(1, luminosity * flash);
+    radiance(ctx, base * (3.1 + strength) * spread, [
+      [0, '#fffded'],
+      [0.08, '#fff9dc'],
+      [0.2, '#ffc15ec0'],
+      [0.47, '#ff641547'],
+      [1, '#f5350300'],
+    ]);
+    ctx.globalAlpha = rise * (elapsed < 0 ? 0.65 : Math.exp(-elapsed * 1.65));
+    ctx.scale(base, base);
+    ctx.save();
+    ctx.scale(1, 0.037);
+    radiance(ctx, 5.5, [
+      [0, '#ffffff'],
+      [0.34, '#81cdff80'],
+      [0.72, '#479cff29'],
+      [1, '#296eff00'],
+    ]);
+    ctx.scale(1, 0.14);
+    radiance(ctx, 4, [
+      [0, '#ffffff'],
+      [0.46, '#fff9ccaa'],
+      [1, '#fff9cc00'],
+    ]);
+    ctx.restore();
+    ctx.globalAlpha = rise * (elapsed < 0 ? 0.6 : 1 - ease(elapsed / 3.3));
+    radiance(ctx, elapsed < 0 ? 0.38 : 1.36 - 0.94 * ease(elapsed / 1.9), [
+      [0, '#ffffff'],
+      [0.13, '#ffffff'],
+      [0.31, '#fff7cdaa'],
+      [0.63, '#ff8b1848'],
+      [1, '#ff611000'],
+    ]);
+    if (elapsed > 0) {
+      ctx.globalAlpha = ease(elapsed / 1.9) * (1 - ease((elapsed - 2.2) / 3.8));
+      radiance(ctx, 1.34, [
+        [0, '#e5fcff'],
+        [0.07, '#90dbffab'],
+        [0.24, '#508eff53'],
+        [0.57, '#7434be20'],
+        [1, '#6a48c800'],
+      ]);
+    }
+    ctx.restore();
+  }
+
+  // Raios finos atravessam o gás enquanto o núcleo ainda está exposto.
+  function drawRays(ctx, radius, elapsed, yaw) {
+    const fade = 1 - ease((elapsed - 0.35) / 2.7);
+    if (!fade) return;
+    ctx.save();
+    ctx.rotate(yaw);
+    ctx.scale(radius, radius);
+    const beam = ctx.createLinearGradient(0, 0, 1, 0);
+    beam.addColorStop(0, '#ffecd6a0');
+    beam.addColorStop(0.36, '#ffc67a4a');
+    beam.addColorStop(0.75, '#ffb06420');
+    beam.addColorStop(1, '#ffb06400');
+    ctx.fillStyle = beam;
+    for (let i = 0; i < 168; i++) {
+      ctx.rotate(2.399963);
+      const length = 0.52 + 0.62 * ((i * 0.754877666) % 1);
+      const width = 0.002 + 0.031 * ((i * 0.56984) % 1) ** 4;
+      ctx.globalAlpha = fade * (0.23 + 0.73 * ((i * 0.41421) % 1));
+      ctx.save();
+      ctx.scale(length, width);
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(1, -1);
+      ctx.lineTo(1, 1);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  // Direções em uma esfera, com velocidades e rastros independentes.
+  // O tempo absoluto preserva a trajetória ao pausar e rever o filme.
+  function createEjecta() {
+    const particles = Array.from({ length: 1050 }, (_, i) => {
+      const z = 2 * ((i * 0.56984029) % 1) - 1;
+      const angle = i * 2.399963;
+      const speed = 0.44 + 0.66 * ((i * 0.754877666) % 1) ** 2;
+      return {
+        x: Math.sqrt(1 - z * z) * Math.cos(angle) * speed,
+        y: Math.sqrt(1 - z * z) * Math.sin(angle) * speed,
+        z: z * speed,
+        tail: 0.035 + 0.34 * ((i * 0.32517) % 1) ** 3,
+        size: 0.4 + 1.5 * ((i * 0.41421) % 1) ** 4,
+        color: ['#ffe6b3', '#ff8839', '#fff8e9', '#83dcff'][i % 4],
+      };
+    });
+
+    return function drawEjecta(ctx, radius, elapsed, yaw, pitch, strength) {
+      const sinYaw = Math.sin(yaw);
+      const cosYaw = Math.cos(yaw);
+      const sinPitch = Math.sin(pitch);
+      const cosPitch = Math.cos(pitch);
+      const fade = ease(1 + elapsed) * (1 - ease((elapsed - 3.4) / 5.6)) * (0.5 + strength * 0.5);
+      const blur = 1 - ease(elapsed / 3.8);
+      const expanding = elapsed >= 0;
+      const count = expanding ? particles.length : 240;
+      const pixelScale = Math.min(1.6, Math.max(0.6, radius / 250));
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.lineCap = 'round';
+      for (let i = 0; i < count; i++) {
+        const p = particles[i];
+        const lateral = p.x * sinYaw + p.y * cosYaw;
+        const depth = lateral * cosPitch - p.z * sinPitch;
+        const scale = radius / (1 - depth * 0.19);
+        const x = (p.x * cosYaw - p.y * sinYaw) * scale;
+        const y = (lateral * sinPitch + p.z * cosPitch) * scale;
+        const tail = p.tail * blur + 0.001;
+        ctx.globalAlpha = fade * (0.56 + depth * 0.34);
+        ctx.lineWidth = p.size * pixelScale;
+        ctx.strokeStyle = p.color;
+        ctx.beginPath();
+        ctx.moveTo(x * (1 - tail), y * (1 - tail));
+        ctx.lineTo(x, y);
+        ctx.stroke();
+        if (p.size > 1.3) {
+          ctx.globalAlpha *= 0.1;
+          ctx.lineWidth *= 2.6;
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    };
+  }
+
+  const flashSeconds = 3;
+  const novaSeconds = 12;
+
+  function drawLayer(ctx, image, radius, angle, tilt, opacity) {
+    ctx.save();
+    ctx.globalAlpha = opacity;
+    ctx.scale(1, tilt);
+    ctx.rotate(angle);
+    ctx.drawImage(image, -radius, -radius, 2 * radius, 2 * radius);
+    ctx.restore();
+  }
+
+  function createSupernovaFrame(star, explosion, renderer, rgba, planets) {
+    const compact = createCompactBodyPainter(rgba);
+    const strength = explosion.report.intensity / 100;
+    // Escala comprimida para mostrar a frente cruzando as órbitas em poucos segundos.
+    const markers = planets.map((body) => {
+      const [x, y, z] = body.position.map((value, i) => value - star.position[i]);
+      return { angle: Math.atan2(y, x), distance: Math.hypot(x, y, z), color: body.color };
+    });
+    const outer = Math.max(1e-9, ...markers.map((point) => point.distance));
+    const drawEjecta = createEjecta();
+    let gas;
+
+    function drawCollapse(ctx, base, seconds, yaw, pitch, width, height) {
+      const elapsed = seconds - flashSeconds;
+      const contraction = Math.max(0, elapsed + 1);
+      const radius =
+        base *
+        (1 + 0.07 * Math.sin(seconds * (7 + seconds * 1.4))) *
+        (1 - 0.94 * ease(contraction ** 2));
+      if (contraction)
+        drawEjecta(ctx, base * (2.7 - contraction * 2.6), elapsed, yaw, pitch, strength);
+      drawStellarFrame(
+        ctx,
+        star,
+        rgba,
+        0,
+        0,
+        radius,
+        [width, height],
+        () => {
+          if (!renderer.available) return false;
+          // A textura WebGL pode manter pixels da resolução anterior nas
+          // bordas do recorte durante a contração rápida da estrela.
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(0, 0, radius * 1.32, 0, 2 * Math.PI);
+          ctx.clip();
+          const drawn = renderer.draw(ctx, star, 0, 0, radius, {
+            yaw,
+            pitch,
+            roll: 0,
+            zoom: 1,
+            now: seconds * 1000,
+            time: 0,
+            cinematic: true,
+            viewport: [width, height],
+          });
+          ctx.restore();
+          return drawn;
+        },
+        'arc',
+        seconds,
+      );
+      ctx.fillStyle = '#92341790';
+      for (let i = 0; i < 12; i++) {
+        const angle = i * 2.4 + seconds * 0.16 + yaw;
+        const distance = radius * (0.3 + 0.05 * i);
+        ctx.beginPath();
+        ctx.ellipse(
+          distance * Math.cos(angle),
+          distance * Math.sin(angle),
+          radius * 0.046,
+          radius * 0.022,
+          angle,
+          0,
+          2 * Math.PI,
+        );
+        ctx.fill();
+      }
+      drawBurst(ctx, base, elapsed, strength);
+      return contraction ? 'Colapso' : 'Instabilidade';
+    }
+
+    function drawOrbits(ctx, scale, elapsed, yaw, pitch) {
+      if (elapsed >= 4) return;
+      ctx.save();
+      ctx.globalAlpha = ease(elapsed / 0.65) * (1 - ease((elapsed - 2.4) / 1.6));
+      for (const marker of markers) {
+        const orbit = scale * (1.8 + 2.5 * (marker.distance / outer) ** 0.35);
+        ctx.strokeStyle = '#c1dbff23';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, orbit, orbit * Math.abs(Math.sin(pitch)), 0, 0, 2 * Math.PI);
+        ctx.stroke();
+        ctx.fillStyle = marker.color;
+        ctx.beginPath();
+        ctx.arc(
+          orbit * Math.cos(marker.angle + yaw),
+          orbit * Math.sin(marker.angle + yaw) * Math.sin(pitch),
+          3,
+          0,
+          2 * Math.PI,
+        );
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    return function draw(ctx, width, height, seconds, camera, normal) {
+      const { yaw, pitch } = camera ?? normal;
+      const base =
+        camera?.radius ??
+        Math.max(
+          30,
+          Math.min(
+            width <= 760 ? width * 0.23 : normal.focal * 0.085,
+            height * (width <= 760 ? 0.083 : 0.18),
+          ),
+        ) * normal.zoom;
+      ctx.save();
+      ctx.translate(camera?.x ?? normal.sx, camera?.y ?? normal.sy);
+      const elapsed = seconds - flashSeconds;
+      if (seconds < novaSeconds) {
+        gas ??= createGasLayers(width <= 760 ? 384 : camera ? 768 : 640);
+        if (elapsed >= 0) gas.finish();
+      }
+      if (elapsed < 0) {
+        const phase = drawCollapse(ctx, base, seconds, yaw, pitch, width, height);
+        ctx.restore();
+        return phase;
+      }
+      // Recuo gradual da câmera, independente das coordenadas orbitais.
+      // No celular, o painel inferior reduz a área livre para a nebulosa.
+      const retreat = camera ? 1.12 : width <= 760 ? 1.24 : 0.56;
+      const scale = base / (1 + elapsed * retreat);
+      const reach = scale * (0.1 + elapsed * (1.61 + strength * 0.88));
+      drawOrbits(ctx, scale, elapsed, yaw, pitch);
+      ctx.globalCompositeOperation = 'lighter';
+      const fade = ease((novaSeconds - seconds) / 3.2);
+      const tilt = Math.abs(Math.sin(pitch));
+      const expansion = ease(elapsed / 5);
+      const intensity = fade * (0.67 + 0.33 * strength);
+      if (fade > 0) {
+        // A face distante da nuvem permanece visível no interior da cavidade.
+        drawLayer(
+          ctx,
+          gas.outer,
+          reach * (0.32 + expansion * 0.36),
+          yaw + 2.1,
+          0.8 + 0.2 * tilt,
+          intensity * 0.18 * expansion,
+        );
+        drawLayer(
+          ctx,
+          gas.outer,
+          reach * (0.94 + 0.18 * expansion),
+          yaw + 0.08 * expansion,
+          0.84 + 0.16 * tilt,
+          intensity * ease(elapsed / 2.2),
+        );
+        drawLayer(
+          ctx,
+          gas.inner,
+          reach * (0.94 + 0.29 * expansion),
+          yaw - 0.06 * expansion,
+          0.91 + 0.09 * tilt,
+          intensity,
+        );
+        const shock = 1 - ease((elapsed - 1.3) / 3.2);
+        if (shock) drawLayer(ctx, gas.shock, reach * 1.25, yaw, 1, shock * (0.66 + 0.4 * strength));
+        drawRays(ctx, reach * 1.94, elapsed, yaw);
+        drawEjecta(ctx, reach * (1.01 + expansion * 0.31), elapsed, yaw, pitch, strength);
+      }
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = ease((elapsed - 1.8) / 2.2);
+      if (ctx.globalAlpha > 0)
+        compact(ctx, explosion.result, 0, 0, Math.max(3, base * (0.05 + 0.14 * (1 - fade))), seconds);
+      drawBurst(ctx, base / (1 + elapsed * 0.22), elapsed, strength);
+      ctx.restore();
+      return elapsed < 1.4
+        ? 'Explosão'
+        : elapsed < 4
+          ? 'Onda de choque'
+          : elapsed < 7
+            ? 'Nebulosa'
+            : 'Remanescente';
+    };
+  }
+
+  function setupSupernova({ $, state, api, player, format, renderer, rgba }) {
+    const field = (name) => $('nova-' + name);
+    const settings = () => ({
+      kind: field('kind').value,
+      intensity: Number(field('intensity').value),
+    });
+    const star = () => state().bodies.find((body) => body.id === 'sun');
+    const summary = (report) =>
+      'Ejetada ' + format(report.ejected) + ' M☉ · Restante ' + format(report.remaining) + ' M☉';
+    function preview() {
+      field('aim').hidden = !field('armed').checked;
+      try {
+        field('preview').textContent = summary(predictSupernova(star(), settings()).report);
+        field('fire').disabled = false;
+      } catch (error) {
+        field('preview').textContent = error.message;
+        field('fire').disabled = true;
+      }
+    }
+    field('action').ontoggle = () => {
+      if (!field('action').open) return;
+      preview();
+      field('action').scrollIntoView?.({ block: 'nearest' });
+    };
+    field('fields').oninput = preview;
+    field('aim').onclick = () => {
+      $('shot-action').open = true;
+    };
+    function armed() {
+      return field('armed').checked;
+    }
+    function play(encounter, data, cinema) {
+      const input = settings();
+      const original = encounter?.result ?? star();
+      const explosion = predictSupernova(original, input);
+      const planets = state().bodies.filter(
+        (body) =>
+          body.kind === 'planet' &&
+          body.id !== encounter?.source?.id &&
+          !encounter?.captured.includes(body),
+      );
+      const draw = createSupernovaFrame(original, explosion, renderer, rgba, planets);
+      const arrival = encounter ? encounterSeconds$1 * contactFraction + 0.45 : 0;
+      const duration = arrival + novaSeconds;
+      const kind = field('kind').selectedOptions[0].textContent;
+      player.play({
+        title: (encounter ? encounter.report.name + ' → ' : '') + original.name + ' · Supernova',
+        yaw: encounter ? -encounter.path[0].theta + 0.15 : 0,
+        view: { yaw: 0, pitch: Math.PI / 2, zoom: 1 },
+        cinema,
+        duration,
+        contactAt: arrival,
+        commitAt: arrival + flashSeconds,
+        commit: () =>
+          encounter ? api('stellar-launch', { ...data, supernova: input }) : api('supernova', input),
+        draw: (ctx, width, height, seconds, camera, normal) =>
+          seconds < arrival
+            ? drawEncounter(
+                ctx,
+                width,
+                height,
+                encounter,
+                seconds / encounterSeconds$1,
+                renderer,
+                rgba,
+                camera,
+                normal,
+              )
+            : draw(ctx, width, height, seconds - arrival, camera, normal),
+        describe: (seconds, done) => ({
+          stage:
+            seconds < arrival
+              ? 1
+              : seconds < arrival + 2
+                ? 2
+                : seconds < arrival + flashSeconds
+                  ? 3
+                  : done
+                    ? 5
+                    : 4,
+          description: done
+            ? kind + ' · ' + summary(explosion.report)
+            : 'Supernova no impacto · ' + kind,
+          speed: 'Intensidade ' + input.intensity + '%',
+          material: format(seconds >= arrival + flashSeconds ? explosion.report.ejected : 0) + ' M☉',
+          resultLabel: 'Incorporado',
+          result: format(encounter && seconds >= arrival ? encounter.report.incorporated : 0) + ' M☉',
+        }),
+        replayLabel: 'Rever supernova',
+        finishedLabel: 'Supernova concluída',
+      });
+    }
+    field('fire').onclick = () => play(null, null, false);
+    return { armed, play, settings };
+  }
+
+  /** @import {CelestialBody} from '../../types/simulation' */
+
+  /** Faixa aproximada adotada pelo perfil. A massa sozinha não classifica um corpo do catálogo.
+   * @param {number} massSolar */
+  function brownDwarfMass(massSolar) {
+    return massSolar >= 0.012 && massSolar <= 0.08;
+  }
+
+  /** Fusão inelástica, sem ejeção. A velocidade é resolvida no referencial de cada encontro.
+   * @param {CelestialBody} first
+   * @param {CelestialBody} second
+   * @param {number} energyJ */
+  function stellarMerger(first, second, energyJ) {
+    const mass = first.mass + second.mass;
+    const radius = Math.cbrt(first.radius ** 3 + second.radius ** 3);
+    let luminosity = luminositySolar(first) + luminositySolar(second);
+    if (first.brown_dwarf || second.brown_dwarf) {
+      // A razão entre o choque e a escala gravitacional GM²/R controla o
+      // aquecimento ilustrativo. Limitar o ganho de potência a 50% evita
+      // extrapolar impactos rápidos. Não há curva de resfriamento estelar.
+      const bindingJ = (GRAVITATIONAL_CONSTANT_SI * (mass * SOLAR_MASS_KG) ** 2) / (radius * 1000);
+      const gain = Math.min(0.5, (2 * energyJ) / bindingJ);
+      luminosity = Math.min(1e8, luminosity * (1 + gain));
+    }
+    return {
+      mass,
+      radius,
+      luminosity_solar: luminosity,
+      color: stellarColor('', luminosity, radius / SOLAR_RADIUS_KM, first.color),
+    };
+  }
+
+  /** @import {CelestialBody} from '../../types/simulation' */
+
+  /** @typedef {Pick<CelestialBody, 'mass'|'position'|'velocity'>} Barycenter */
+
+  /** @template {CelestialBody | Barycenter} T
+   * @param {T} primary
+   * @param {CelestialBody} companion */
+  function describePair(primary, companion) {
+    const mass = primary.mass + companion.mass;
+    const fraction = companion.mass / mass;
+    const separation = mapVector(companion.position, (x, k) => x - primary.position[k]);
+    const relative = mapVector(companion.velocity, (v, k) => v - primary.velocity[k]);
+    const center = {
+      mass,
+      position: mapVector(primary.position, (x, k) => x + fraction * separation[k]),
+      velocity: mapVector(primary.velocity, (v, k) => v + fraction * relative[k]),
+    };
+    const distanceAu = Math.hypot(...separation);
+    // O centro de um grupo não tem superfície. O contato real é sempre
+    // verificado entre duas estrelas, inclusive nas órbitas externas.
+    const contactAu = 'radius' in primary ? (primary.radius + companion.radius) / KM_PER_AU : 0;
+    const mu = G * mass;
+    const speed = Math.hypot(...relative);
+    const angular = cross(separation, relative);
+    const parameter = dot(angular, angular) / mu;
+    const inverseAxis = distanceAu > 0 ? 2 / distanceAu - speed ** 2 / mu : 0;
+    // O vetor de excentricidade evita subtrair números quase iguais no caso circular.
+    const eccentricity = distanceAu
+      ? Math.hypot(...cross(relative, angular).map((x, k) => x / mu - separation[k] / distanceAu))
+      : 1;
+    const periapsisAu = parameter / (1 + eccentricity);
+    const bound = inverseAxis > 0 && periapsisAu > contactAu;
+    const periodDays = bound ? (2 * Math.PI) / Math.sqrt(mu * inverseAxis ** 3) : null;
+    const apoapsisAu = bound ? (1 + eccentricity) / inverseAxis : null;
+    return {
+      primary,
+      companion,
+      center,
+      fraction,
+      separation,
+      relative,
+      distanceAu,
+      contactAu,
+      speed,
+      eccentricity,
+      periapsisAu,
+      apoapsisAu,
+      periodDays,
+    };
+  }
+
+  /** Preservar o referencial de arquivos antigos com mais de uma fonte luminosa.
+   * Retornar na ordem do motor de gravidade, mesmo se a companheira vier primeiro.
+   * @param {CelestialBody[]} bodies */
+  function stellarMembers(bodies) {
+    if (!bodies.some((body) => body.binary_companion)) return null;
+    const members = bodies.filter(
+      (b) => (b.id === 'sun' || b.binary_companion) && b.kind === 'star' && !b.catalog && b.mass > 0,
+    );
+    return members.length >= 2 && members.some((b) => b.id === 'sun') ? members : null;
+  }
+
+  /** @param {string} id */
+  function companionNumber(id) {
+    const number = Number(/^stellar-companion-(\d+)$/.exec(id)?.[1] ?? 0);
+    return Number.isSafeInteger(number) ? number : 0;
+  }
+
+  /** Uma companheira removida pode ter emitido energia até o último passo.
+   * Não reutilizar sua identidade enquanto essa exposição estiver registrada.
+   * @param {CelestialBody[]} bodies */
+  function nextCompanionId(bodies) {
+    let last = 0;
+    for (const body of bodies) {
+      last = Math.max(last, companionNumber(body.id));
+      for (const source of body.environment?.stellar_exposure?.sources ?? [])
+        last = Math.max(last, companionNumber(source.id));
+    }
+    if (!Number.isSafeInteger(last + 1)) throw new Error('Identificador de companheira inválido.');
+    return 'stellar-companion-' + (last + 1);
+  }
+
+  /** Coordenadas de Jacobi. Cada órbita descreve uma estrela em relação
+   * ao baricentro das anteriores. A ordem é a de inclusão, mesmo quando
+   * o arquivo vem reordenado ou uma companheira foi removida.
+   * @param {CelestialBody[]} stars */
+  function describeSystem(stars) {
+    const inner = describePair(stars[0], stars[1]);
+    /** @type {Array<ReturnType<typeof describePair>>} */
+    const orbits = [inner];
+    let center = inner.center;
+    for (let i = 2; i < stars.length; i++) {
+      const orbit = describePair(center, stars[i]);
+      orbits.push(orbit);
+      center = orbit.center;
+    }
+    return { stars, orbits, inner, center };
+  }
+
+  /** @param {CelestialBody[]} bodies */
+  function stellarSystem(bodies) {
+    const members = stellarMembers(bodies);
+    if (!members) return null;
+    members.sort((a, b) => {
+      if (a.id === 'sun') return -1;
+      if (b.id === 'sun') return 1;
+      return companionNumber(a.id) - companionNumber(b.id) || a.id.localeCompare(b.id);
+    });
+    return describeSystem(members);
+  }
+
+  /** Referência osculante para diagnósticos e saltos keplerianos. Percorrer
+   * de fora para dentro até encontrar a estrela ou o grupo mais próximo.
+   * A integração em dias usa todas as atrações separadamente.
+   * @param {ReturnType<typeof describePair> | ReturnType<typeof describeSystem>} system
+   * @param {CelestialBody} body */
+  function orbitalReference(system, body) {
+    const orbits = 'orbits' in system ? system.orbits : [system];
+    for (let i = orbits.length - 1; i >= 0; i--) {
+      const { primary, companion, distanceAu, center } = orbits[i];
+      const outer = Math.hypot(...body.position.map((x, k) => x - companion.position[k]));
+      if (outer < distanceAu / 2) return companion;
+      const inner = Math.hypot(...body.position.map((x, k) => x - primary.position[k]));
+      if (inner >= distanceAu / 2) return center;
+      if (i === 0) return primary;
+    }
+    return system.center;
+  }
+
+  /** Verificar a fusão de todas as componentes para que até um encontro
+   * em sequência produza um corpo que caiba no arquivo do cenário.
+   * @param {CelestialBody[]} stars */
+  function checkMergerLimits(stars) {
+    if (stars.reduce((sum, star) => sum + star.mass, 0) > 600)
+      throw new Error('A massa combinada não pode ultrapassar 600 M☉.');
+    if (stars.reduce((sum, star) => sum + luminositySolar(star), 0) > 1e8)
+      throw new Error('A luminosidade combinada ultrapassa 100 milhões de L☉.');
+    if (Math.cbrt(stars.reduce((sum, star) => sum + star.radius ** 3, 0)) > 1e9)
+      throw new Error('O raio da fusão ultrapassaria o limite do cenário.');
+  }
+
+  /** @param {CelestialBody[]} bodies
+   * @param {string} base */
+  function availableCompanionName(bodies, base) {
+    let name = base;
+    let serial = 2;
+    while (bodies.some((body) => body.name.toLowerCase() === name.toLowerCase()))
+      name = base + ' ' + serial++;
+    return name;
+  }
+
+  /** @param {CelestialBody[]} bodies
+   * @param {import('../../types/commands').StellarCompanionInput} input */
+  function newCompanion(bodies, input) {
+    const name = typeof input.name === 'string' ? input.name.trim() : '';
+    if (!name || name.length > 40) throw new Error('Use um nome de 1 a 40 caracteres.');
+    const duplicate = bodies.find((b) => b.name.toLowerCase() === name.toLowerCase());
+    if (duplicate)
+      throw new Error(
+        duplicate.kind === 'star'
+          ? 'Já existe outra estrela com esse nome.'
+          : 'Escolha um nome diferente dos outros corpos.',
+      );
+    const mass = validateNumber(input.mass, 'Massa solar', 0.001, 600);
+    if (input.brownDwarf != null && (input.brownDwarf !== true || !brownDwarfMass(mass)))
+      throw new Error('Use de 0,012 a 0,08 M☉ para uma anã marrom.');
+    // Usar o modelo da bancada sem copiar atividade, composição ou reservas da primária.
+    return predictStar(
+      {
+        id: nextCompanionId(bodies),
+        name,
+        kind: 'star',
+        color: '#ffdf9d',
+        binary_companion: true,
+        ...(input.brownDwarf ? { brown_dwarf: true } : {}),
+        mass: 1,
+        radius: SOLAR_RADIUS_KM,
+        position: [0, 0, 0],
+        velocity: [0, 0, 0],
+      },
+      {
+        kind: 'star',
+        mode: 'free',
+        mass,
+        radius: input.radius,
+        temperature: input.temperature,
+        period: 25.05,
+      },
+      0,
+    );
+  }
+
+  /** @param {CelestialBody[]} bodies
+   * @param {import('../../types/commands').CommandData['stellar-binary']} input */
+  function predictBinary(bodies, input) {
+    const host = bodies.find((body) => body.id === 'sun');
+    if (!host || host.kind !== 'star' || !(host.mass > 0))
+      throw new Error('Escolha um sistema com uma estrela central.');
+    const system = stellarSystem(bodies);
+    const members = system?.stars ?? [host];
+    if (bodies.some((body) => body.kind === 'star' && !members.includes(body)))
+      throw new Error('Já existe outra estrela fora do grupo criado na bancada.');
+    if (bodies.length >= 1000 || bodies.filter((b) => !b.catalog).length >= 60)
+      throw new Error('Sem espaço para mais um corpo dinâmico.');
+    const companion = newCompanion(bodies, input);
+    checkMergerLimits([...members, companion]);
+    const distance = validateNumber(input.separationAu, 'Separação em UA', 0.0001, 1000);
+    if (!system && distance <= (host.radius + companion.radius) / KM_PER_AU)
+      throw new Error('As superfícies se tocam. Aumente a separação ou reduza os raios.');
+    const phase = degreesToRadians(validateNumber(input.phaseDegrees, 'Fase em graus', -360, 360));
+    const ratio = validateNumber(input.speedRatio, 'Velocidade relativa à circular', 0.01, 1.4);
+    const center = system?.center ?? host;
+    const mass = center.mass + companion.mass;
+    const speed = ratio * Math.sqrt((G * mass) / distance);
+    const direction = [Math.cos(phase), Math.sin(phase), 0];
+    const tangent = [-Math.sin(phase), Math.cos(phase), 0];
+    // Aplicar o mesmo recuo a todas as estrelas internas preserva os vetores
+    // relativos e o movimento do baricentro, sem deslocar planetas nem luas.
+    const stars = [...members, companion].map((star) => {
+      const adding = star === companion;
+      const origin = adding ? center : star;
+      const weight = (adding ? center.mass : -companion.mass) / mass;
+      return {
+        ...star,
+        position: mapVector(origin.position, (x, k) => x + weight * distance * direction[k]),
+        velocity: mapVector(origin.velocity, (v, k) => v + weight * speed * tangent[k]),
+      };
+    });
+    const others = bodies.filter((body) => !members.includes(body));
+    for (const star of stars) {
+      for (const body of others) {
+        const gap = Math.hypot(...star.position.map((x, k) => x - body.position[k]));
+        if (gap <= (star.radius + body.radius) / KM_PER_AU)
+          throw new Error(star.name + ' atingiria ' + body.name + '. Mude a separação ou a fase.');
+      }
+      others.push(star);
+    }
+    const preview = describeSystem(stars);
+    const outer = preview.orbits[preview.orbits.length - 1];
+    if (!system && outer.periapsisAu <= outer.contactAu)
+      throw new Error('Haveria contato no periastro. Aumente a velocidade em direção a 1×.');
+    // Manter os campos da prévia binária na órbita que acaba de ser configurada.
+    return { ...outer, ...preview };
+  }
+
+  /** Queda radial com a velocidade de escape, mantendo o momento do par.
+   * A duração é a integral de dr / sqrt(2GM/r) até o toque das fotosferas.
+   * Serve para enquadrar o avanço, o contato é resolvido pelo motor de colisões.
+   * @param {NonNullable<ReturnType<typeof stellarPair>>} pair */
+  function headOnApproach(pair) {
+    const { primary, companion, center, fraction, separation, distanceAu, contactAu } = pair;
+    checkMergerLimits([primary, companion]);
+    if (distanceAu <= contactAu) throw new Error('As estrelas já estão em contato.');
+    const escapeSpeed = Math.sqrt((2 * G * center.mass) / distanceAu);
+    const speeds = [-fraction, 1 - fraction].map((weight) =>
+      mapVector(center.velocity, (v, k) => v - (weight * escapeSpeed * separation[k]) / distanceAu),
+    );
+    const days = (2 * (distanceAu ** 1.5 - contactAu ** 1.5)) / (3 * Math.sqrt(2 * G * center.mass));
+    return { speeds, days };
+  }
+
+  /** @import {CelestialBody,Vector3} from '../../types/simulation' */
+
+  /** @param {CelestialBody} body */
+  function launchable(body) {
+    return (
+      ['planet', 'moon', 'asteroid', 'comet'].includes(body.kind) &&
+      !body.debris &&
+      !body.stream &&
+      body.mass > 0
+    );
+  }
+
+  /** @typedef {import('../../types/commands').CommandData['stellar-launch']} Launch */
+
+  /** As entradas planetárias usam M⊕ e km. Os perfis da bancada usam M☉ e R☉.
+   * @param {CelestialBody[]} bodies
+   * @param {Launch} input */
+  function prepareProjectile(bodies, input) {
+    if ('companion' in input) {
+      if (input.source !== '' || input.mode !== 'free' || !input.companion)
+        throw new Error('Escolha uma nova companheira no modo livre.');
+      const companion = newCompanion(bodies, input.companion);
+      checkMergerLimits([...bodies.filter((body) => body.kind === 'star'), companion]);
+      return {
+        source: undefined,
+        companion,
+        mass: companion.mass,
+        radius: companion.radius,
+        material: 'star',
+      };
+    }
+    const source = bodies.find((b) => b.id === input.source);
+    if (input.source !== '' && (!source || !launchable(source)))
+      throw new Error('Projétil indisponível.');
+    if (
+      !['physical', 'free'].includes(input.mode) ||
+      !['rock', 'air', 'gas'].includes(input.material)
+    )
+      throw new Error('Modo ou material inválido.');
+    const mass =
+      validateNumber(input.mass, 'Massa terrestre', 1e-15, 4000) * EARTH_MASS_IN_SOLAR_MASSES;
+    const radius = validateNumber(input.radius, 'Raio em km', 0.001, 200000);
+    return { source, companion: undefined, mass, radius, material: input.material };
+  }
+
+  /** @param {CelestialBody[]} bodies
+   * @param {Launch} input */
+  function predictEncounter(bodies, input) {
+    const star = bodies.find((b) => b.id === 'sun');
+    if (!star || star.kind !== 'star')
+      throw new Error('O lançamento exige uma estrela com fotosfera.');
+    const { source, companion, mass, radius, material } = prepareProjectile(bodies, input);
+    const speed = kmPerSecondToAuPerDay(validateNumber(input.speed, 'Velocidade em km/s', 1, 10000));
+    const direction = degreesToRadians(validateNumber(input.direction, 'Direção', -360, 360));
+    const angle = degreesToRadians(validateNumber(input.angle, 'Incidência', 0, 90));
+    const clearance = validateNumber(input.clearance, 'Folga em raios estelares', 0, 4);
+    const hit = clearance === 0;
+    const distanceKm = star.radius * (1 + clearance) + radius;
+    const closest = distanceKm / KM_PER_AU;
+    const start = (6 * (star.radius + radius)) / KM_PER_AU;
+    const mu = G * (star.mass + mass);
+    // Energia específica e momento angular fixam o primeiro contato na perna
+    // de entrada, inclusive na tangência. Na passagem, a mira fixa o periastro.
+    const terminalSpeed = Math.sqrt(speed ** 2 + 2 * mu * (1 / closest - 1 / start));
+    const momentum = closest * terminalSpeed * (hit ? Math.sin(angle) : 1);
+    const { path, incoming, outgoing } = encounterArc({
+      start,
+      closest,
+      speed,
+      direction,
+      mu,
+      momentum,
+      hit,
+    });
+    // O limite de Roche e a ejeção de fragmentos valem só para projéteis planetários.
+    const rocheKm = companion
+      ? 0
+      : (material === 'gas' ? 2.44 : 1.26) * radius * Math.cbrt(star.mass / mass);
+    const fragmented = rocheKm > distanceKm;
+    const energy = hit
+      ? ((0.5 * SOLAR_MASS_KG * mass * star.mass) / (star.mass + mass)) *
+        auPerDayToMetersPerSecond(terminalSpeed) ** 2
+      : 0;
+    // Fração ilustrativa limitada, crescente com a energia e a incidência rasante.
+    const bindingEnergy =
+      mass * SOLAR_MASS_KG * auPerDayToMetersPerSecond(Math.sqrt(mu / closest)) ** 2;
+    const ejected = companion
+      ? 0
+      : mass * Math.min(0.45, (energy / bindingEnergy) * (0.05 + 0.1 * Math.sin(angle) ** 2));
+    const incorporated = hit ? mass - ejected : 0;
+    if (star.mass + incorporated > 600) throw new Error('Massa final acima de 600 M☉.');
+    if (
+      !hit &&
+      ((!source && bodies.length >= 1000) ||
+        ((!source || source.catalog) && bodies.filter((b) => !b.catalog).length >= 60))
+    )
+      throw new Error('Sem espaço para mais um corpo dinâmico.');
+    // A ejeção é isotrópica no referencial do centro de massa. Na passagem
+    // o recuo compensa a deflexão do projétil na bancada.
+    const velocity = mapVector(
+      star.velocity,
+      (v, k) => v + (mass / (star.mass + mass)) * (incoming[k] - (hit ? 0 : outgoing[k])),
+    );
+    const properties =
+      companion && hit ? stellarMerger(star, companion, energy) : { mass: star.mass + incorporated };
+    const { result, captured } = predictExpansion(star, bodies, { ...star, ...properties, velocity });
+    /** @type {NonNullable<import('../../types/simulation').Scenario['stellar_experiment']>['encounter']} */
+    const report = {
+      name: companion?.name ?? source?.name ?? 'Projétil estelar',
+      fragmented,
+      distanceKm,
+      incorporated,
+      ejected,
+      energy,
+    };
+    if (companion) {
+      const beforeK = stellarValues(star).temperature;
+      report.stellar = {
+        kind: companion.brown_dwarf ? 'brown-dwarf' : 'star',
+        speedKms: auPerDayToKmPerSecond(terminalSpeed),
+        beforeK,
+        afterK: stellarValues(result).temperature,
+      };
+    }
+    return {
+      star,
+      source,
+      companion,
+      result,
+      captured,
+      merger: companion && hit ? result : undefined,
+      mass,
+      radius,
+      path,
+      report,
+      rocheKm,
+      material,
+      incoming,
+      outgoing,
+    };
+  }
+
+  /** @param {{start:number,closest:number,speed:number,direction:number,mu:number,momentum:number,hit:boolean}} orbit */
+  function encounterArc({ start, closest, speed, direction, mu, momentum, hit }) {
+    if (momentum >= start * speed)
+      throw new Error('Aumente a velocidade ou reduza a folga ou o ângulo.');
+    const parameter = momentum ** 2 / mu;
+    const eccentricity = Math.hypot(
+      parameter / start - 1,
+      (momentum * Math.sqrt(speed ** 2 - (momentum / start) ** 2)) / mu,
+    );
+    /** @param {number} r */
+    const anomaly = (r) => Math.acos(Math.max(-1, Math.min(1, (parameter / r - 1) / eccentricity)));
+    const initial = anomaly(start);
+    // Amostrar em raio concentra pontos no periastro sem singularidade no tiro radial.
+    const path = [];
+    for (let i = 0; i <= (hit ? 120 : 240); i++) {
+      const u = Math.abs(i - 120) / 120;
+      // Entre dois horizontes a faixa de distâncias pode cobrir muitas ordens de grandeza.
+      const r =
+        start > closest * 100
+          ? closest * (start / closest) ** u
+          : closest + (start - closest) * u ** 2;
+      const theta = direction + initial + (i > 120 ? 1 : -1) * anomaly(r);
+      path.push({ x: r * Math.cos(theta), y: r * Math.sin(theta), r, theta });
+    }
+    /** @param {number} theta @param {number} sign @returns {Vector3} */
+    function velocity(theta, sign) {
+      const tangent = momentum / start;
+      const radial = sign * Math.sqrt(speed ** 2 - tangent ** 2);
+      return [
+        radial * Math.cos(theta) - tangent * Math.sin(theta),
+        radial * Math.sin(theta) + tangent * Math.cos(theta),
+        0,
+      ];
+    }
+    return {
+      path,
+      incoming: velocity(direction, -1),
+      outgoing: velocity(path[path.length - 1].theta, 1),
+    };
+  }
+
+  // These scripts are loaded in stages. Resolve them on demand so late assets
+  // and optional services work in the offline launcher and isolated render tests.
+  const getComets = () => window.ORBITA_COMETS;
+  const getExoplanets = () => window.OrbitaExoplanets;
+  const getGalaxyRenderer = () => window.OrbitaGalaxyRenderer;
+  const getInitial = () => window.ORBITA_INITIAL;
+  const getInterstellar = () => window.OrbitaInterstellar;
+  const getLab = () => window.OrbitaLab;
+  const getBinaryProfiles = () => window.ORBITA_BINARY_PROFILES;
+  const getPlanetRenderer = () => window.OrbitaPlanetRenderer;
+  const getStarCatalog = () => window.ORBITA_STAR_CATALOG;
+  const getTimeWorker = () => window.ORBITA_TIME_WORKER;
+  const createOrbitComparison = (before, onResult, tideSettings = undefined) =>
+    new window.OrbitaComparison(before, onResult, tideSettings);
+  const createTimePlayback = (...args) => new window.OrbitaTimePlayback(...args);
+  const createLocalSimulation = () => new window.OrbitaLocalSimulation();
+  const createPlanetRenderer = (options) => new window.OrbitaPlanetRenderer(options);
+  const createGalaxyRenderer = () => new window.OrbitaGalaxyRenderer();
+  const createGlobeControls = (canvas, options) =>
+    new window.OrbitaPlanetRenderer.GlobeControls(canvas, options);
+  const createLab = (options) => window.createOrbitaLabUI(options);
+  const createGenesis = (options) => window.createOrbitaGenesis(options);
+
+  function companionText(report, format) {
+    const { kind, speedKms, beforeK, afterK } = report.stellar;
+    const speed = format(speedKms) + ' km/s';
+    if (!report.incorporated)
+      return [
+        report.name,
+        'Passagem próxima',
+        'Periastro a ' +
+          report.distanceKm.toLocaleString('pt-BR', { maximumFractionDigits: 1 }) +
+          ' km',
+        speed,
+        'Sem transferência de massa',
+      ].join(' · ');
+    return [
+      report.name,
+      kind === 'brown-dwarf'
+        ? afterK > beforeK
+          ? 'Absorção e aquecimento ilustrativo'
+          : 'Absorção'
+        : 'Fusão estelar',
+      speed + ' no contato',
+      'Massa incorporada de ' + format(report.incorporated) + ' M☉',
+      format(beforeK) + ' → ' + format(afterK) + ' K',
+      format(report.energy) + ' J',
+    ].join(' · ');
+  }
+
+  function setupStellarScenarios({
+    $,
+    field,
+    state,
+    aim,
+    api,
+    player,
+    format,
+    renderer,
+    rgba,
+  }) {
+    const buttons = field('scenarios').querySelectorAll('button');
+    const trajectory = ['speed', 'angle', 'clearance'];
+    let projectileSettings;
+    let companion;
+
+    function select(id) {
+      const profile = getBinaryProfiles().profiles.find((item) => item.encounter?.id === id);
+      for (const button of buttons)
+        button.setAttribute('aria-pressed', String(button.dataset.scenario === id));
+      field('source-field').hidden = field('projectile').hidden = field('model').hidden = !!profile;
+      field('profile').hidden = !profile;
+      field('more-title').textContent = profile
+        ? 'Direção do encontro'
+        : 'Material, massa, raio e direção';
+      if (profile) {
+        if (!companion)
+          projectileSettings = Object.fromEntries(trajectory.map((key) => [key, field(key).value]));
+        const { label, mass, radius, temperature, brownDwarf } = profile;
+        const name = availableCompanionName(state().bodies, label);
+        companion = { name, mass, radius, temperature, ...(brownDwarf ? { brownDwarf: true } : {}) };
+        field('pair').textContent = name;
+        field('properties').textContent =
+          format(mass) + ' M☉ · ' + format(radius) + ' R☉ · ' + format(temperature) + ' K';
+        for (const key of trajectory) field(key).value = profile.encounter[key];
+        field('more').open = false;
+        field('fire').before(field('status'));
+      } else {
+        if (companion) for (const key of trajectory) field(key).value = projectileSettings[key];
+        companion = undefined;
+        field('more').open = !field('source').value;
+        field('cancel').after(field('status'));
+      }
+      aim();
+    }
+    for (const button of buttons) button.onclick = () => select(button.dataset.scenario);
+    for (const [name, clearance] of [
+      ['contact', 0],
+      ['pass', 2],
+    ]) {
+      field(name).onclick = () => {
+        field('clearance').value = clearance;
+        aim();
+      };
+    }
+
+    function update(passing) {
+      field('contact').setAttribute('aria-pressed', String(!passing));
+      field('pass').setAttribute('aria-pressed', String(passing));
+      field('hint').hidden = !!companion && !passing;
+      field('hint').textContent = companion
+        ? 'Após a passagem, a companheira segue em movimento e contribui para o fluxo nos mundos.'
+        : 'Folga 0 para atingir a estrela ou 2 para passar ao lado.';
+    }
+
+    function play(encounter, data, view, cinema) {
+      const { report, star, path, merger } = encounter;
+      const contactAt = merger ? encounterSeconds$1 * contactFraction : null;
+      const summary = companionText(report, format);
+      const heating = report.stellar.afterK > report.stellar.beforeK;
+      const dwarfExplanation = heating
+        ? 'A absorção da anã marrom aquece a estrela. O ganho térmico é ilustrativo.'
+        : 'A luminosidade aumenta. Com a expansão da superfície emissora, a temperatura efetiva pode cair.';
+      player.play({
+        title: star.name + ' + ' + report.name,
+        yaw: -path[0].theta + 0.15,
+        view,
+        cinema,
+        duration: encounterSeconds$1,
+        contactAt,
+        commitAt: contactAt ?? encounterSeconds$1,
+        disarm: !!merger,
+        commit: () => api('stellar-launch', data),
+        onFinish() {
+          const panel = $(merger ? 'stellar-settings' : 'binary-action');
+          panel.open = true;
+          // Durante leaveCinema a bancada ainda está oculta. Esperar o retorno
+          // da cena para posicionar a leitura abaixo da aba fixa.
+          requestAnimationFrame(() => {
+            if (panel.open) (merger ? $('stellar-report') : panel).scrollIntoView({ block: 'start' });
+          });
+        },
+        draw: (ctx, width, height, seconds, camera, normal) =>
+          drawEncounter(
+            ctx,
+            width,
+            height,
+            encounter,
+            seconds / encounterSeconds$1,
+            renderer,
+            rgba,
+            camera,
+            normal,
+          ),
+        describe(seconds, done) {
+          const merged = merger && seconds >= contactAt;
+          return {
+            stage: done ? 5 : seconds < 2 ? 1 : seconds < 4 ? 2 : seconds < 6 ? 3 : 4,
+            description: done
+              ? summary
+              : !merger
+                ? 'A trajetória se curva com a atração mútua. As superfícies ficam separadas.'
+                : report.stellar.kind === 'brown-dwarf'
+                  ? dwarfExplanation
+                  : 'As fotosferas se unem. A fusão conserva a massa e o momento do par.',
+            speed:
+              format(report.stellar.speedKms) + (merger ? ' km/s · contato' : ' km/s · periastro'),
+            material: '0 M☉',
+            resultLabel: 'Massa central',
+            result: format(merged ? merger.mass : star.mass) + ' M☉',
+          };
+        },
+        replayLabel: merger ? 'Rever impacto' : 'Rever passagem',
+        finishedLabel: 'Encontro concluído',
+      });
+    }
+
+    return {
+      select,
+      update,
+      play,
+      get companion() {
+        return companion;
+      },
+    };
+  }
+
   function encounterText(report, format) {
+    if (report.stellar) return companionText(report, format);
     const outcome = report.incorporated ? 'Contato e absorção' : 'Passagem próxima';
     return [
       report.name,
@@ -771,28 +3021,76 @@
     rgba,
     sceneState,
     genesis,
+    player,
   }) {
+    const nova = setupSupernova({
+      $,
+      state,
+      api,
+      player,
+      format,
+      renderer,
+      rgba,
+    });
     const field = (name) => $('shot-' + name);
     const action = field('action');
     let encounter;
-    function close() {
-      action.open = false;
-      sceneState.stellarShot = null;
-    }
+    // A distância orbital do laboratório controla também quando o painel fecha.
+    // A mira e o voo compartilham um enquadramento independente.
+    let view;
+    const { close } = player;
+    const scenarios = setupStellarScenarios({
+      $,
+      field,
+      state,
+      aim,
+      api,
+      player,
+      format,
+      renderer,
+      rgba,
+    });
+    /** @returns {import('../../types/commands').CommandData['stellar-launch']} */
     function inputs() {
-      return Object.fromEntries(
-        ['source', 'material', 'mass', 'radius', 'speed', 'direction', 'angle', 'clearance']
-          .map((key) => [key, field(key).value])
-          .concat([['mode', $('stellar-mode').value]]),
-      );
+      const trajectory = {
+        mode: /** @type {const} */ ('free'),
+        speed: field('speed').value,
+        direction: field('direction').value,
+        angle: field('angle').value,
+        clearance: field('clearance').value,
+      };
+      if (scenarios.companion) return { ...trajectory, source: '', companion: scenarios.companion };
+      return {
+        ...trajectory,
+        source: field('source').value,
+        material: field('material').value,
+        mass: field('mass').value,
+        radius: field('radius').value,
+      };
     }
     function aim() {
       field('angle').disabled = Number(field('clearance').value) > 0;
+      scenarios.update(field('angle').disabled);
       try {
         encounter = predictEncounter(state().bodies, inputs());
         field('status').textContent = 'Previsão · ' + encounterText(encounter.report, format);
+        if (encounter.captured.length) {
+          const names = encounter.captured.slice(0, 4).map((body) => body.name);
+          field('status').textContent +=
+            ' · A expansão também absorverá ' +
+            names.join(', ') +
+            (encounter.captured.length > 4 ? '…' : '');
+        }
+        if (nova.armed()) {
+          if (encounter.report.incorporated) {
+            const { report } = predictSupernova(encounter.result, nova.settings());
+            field('status').textContent +=
+              ' · Supernova no contato · ' + format(report.ejected) + ' M☉ ejetadas';
+          } else field('status').textContent += ' · Sem disparo da supernova';
+        }
         field('fire').disabled = field('normal').disabled = false;
         sceneState.stellarShot = {
+          view,
           render(ctx, width, height, now, cinema, camera) {
             drawEncounter(ctx, width, height, encounter, null, renderer, rgba, cinema, camera);
           },
@@ -816,9 +3114,11 @@
     }
     action.ontoggle = () => {
       if (!action.open) {
-        sceneState.stellarShot = null;
+        if (sceneState.stellarShot?.view === view && !sceneState.stellarShot?.sequence)
+          sceneState.stellarShot = null;
         return;
       }
+      view = { yaw: 0, pitch: Math.PI / 2, zoom: 1 };
       field('fields').hidden = field('fire').hidden = field('normal').hidden = false;
       field('cancel').textContent = 'Cancelar mira';
       const bodies = state().bodies.filter(launchable);
@@ -827,14 +3127,10 @@
         ...bodies.map((b) => new Option(b.name, b.id)),
       );
       field('source').value = bodies.find((b) => b.name === 'Júpiter')?.id ?? '';
-      field('mode').textContent =
-        'Alvo · ' +
-        state().bodies.find((body) => body.id === 'sun').name +
-        ' · Modo ' +
-        ($('stellar-mode').value === 'free' ? 'livre' : 'físico');
+      field('target').textContent = 'Alvo · ' + state().bodies.find((body) => body.id === 'sun').name;
       choose();
-      field('more').open = !field('source').value;
-      aim();
+      scenarios.select('');
+      action.scrollIntoView?.({ block: 'start' });
     };
     field('fields').oninput = (event) => {
       if (event.target === field('source')) {
@@ -848,7 +3144,9 @@
       const data = inputs();
       const { report, star, path } = encounter;
       const hit = report.incorporated > 0;
-      const duration = encounterSeconds;
+      if (hit && nova.armed()) return nova.play(encounter, data, cinema);
+      if (encounter.companion) return scenarios.play(encounter, data, view, cinema);
+      const duration = encounterSeconds$1;
       const arrival = hit ? duration * contactFraction : duration;
       let seconds = renderer.reducedMotion ? duration : 0;
       field('status').textContent = 'Em aproximação';
@@ -861,16 +3159,18 @@
       field('fields').hidden = field('fire').hidden = field('normal').hidden = true;
       field('cancel').textContent = 'Cancelar lançamento';
       const flight = {
+        view,
         title: report.name + ' → ' + star.name,
         yaw: -path[0].theta + 0.15,
         get playing() {
           return seconds < duration;
         },
         advance(now) {
+          // Uma pausa longa na renderização não deve consumir toda a aproximação.
           if (previous !== null && !paused)
             seconds = Math.min(
               duration,
-              seconds + (Math.max(0, now - previous) / 1000) * (slow ? 0.25 : 1),
+              seconds + (Math.min(500, Math.max(0, now - previous)) / 1000) * (slow ? 0.25 : 1),
             );
           previous = now;
           // A câmera pode rever o encontro. Apenas o primeiro contato ou a
@@ -979,7 +3279,2753 @@
     }
     field('fire').onclick = () => launch(true);
     field('normal').onclick = () => launch(false);
-    return { close };
+  }
+
+  /** @import {CelestialBody, BlackHoleEncounter} from '../../types/simulation' */
+  /** @typedef {import('../../types/commands').CommandData['black-hole-encounter']} EncounterInput */
+
+  /** @param {CelestialBody} center
+   * @param {CelestialBody} body */
+  function canApproach(center, body) {
+    if (center.id === body.id || !(body.mass > 0)) return false;
+    if (body.kind === 'black_hole') return body.mass >= 0.001;
+    return center.kind === 'black_hole' && (body.kind === 'star' || launchable(body));
+  }
+
+  /** @param {CelestialBody} center
+   * @param {CelestialBody[]} bodies
+   * @param {EncounterInput} input
+   * @returns {CelestialBody} */
+  function companion(center, bodies, input) {
+    if (input.projectile === 'existing') {
+      const source = bodies.find((body) => body.id === input.source);
+      if (!source || !canApproach(center, source))
+        throw new Error('Corpo indisponível para o encontro.');
+      return source;
+    }
+    const location = { id: '', position: center.position, velocity: center.velocity };
+    if (input.projectile === 'star' && center.kind === 'black_hole')
+      return {
+        ...location,
+        kind: 'star',
+        name: 'Estrela solar',
+        mass: 1,
+        radius: SOLAR_RADIUS_KM,
+        luminosity_solar: 1,
+        color: '#ffdf9d',
+      };
+    if (input.projectile !== 'black_hole') throw new Error('O encontro exige um buraco negro.');
+    const mass = validateNumber(input.mass, 'Massa do buraco negro', 0.001, 600);
+    return {
+      ...location,
+      kind: 'black_hole',
+      name: 'Buraco negro',
+      mass,
+      radius: schwarzschildKm(mass),
+      luminosity_solar: 0,
+      color: '#ffb653',
+    };
+  }
+
+  /** @param {CelestialBody[]} bodies
+   * @param {EncounterInput} input
+   * @param {number} time */
+  function predictBlackHoleEncounter(bodies, input, time) {
+    const center = bodies.find((body) => body.id === 'sun');
+    if (!center || !['star', 'black_hole'].includes(center.kind))
+      throw new Error('Escolha uma estrela ou um buraco negro central.');
+    const projectile = companion(center, bodies, input);
+    const limits = encounterLimits(center, projectile);
+    const { other, binary, contactKm, thresholdKm } = limits;
+    const periapsisKm = thresholdKm * validateNumber(input.periapsis, 'Periastro', 0, 4);
+    const speedRatio = validateNumber(input.speedRatio, 'Velocidade relativa à de escape', 0.65, 2);
+    const direction = degreesToRadians(validateNumber(input.direction, 'Direção', -360, 360));
+    const total = center.mass + projectile.mass;
+    const mu = G * total;
+    // A distância inicial mínima evita inserir um par de buracos negros na
+    // órbita comum a poucos km do periastro. O trecho próximo é analítico.
+    const start = Math.max((8 * thresholdKm) / KM_PER_AU, 0.08 * Math.cbrt(total));
+    const speed = speedRatio * Math.sqrt((2 * mu) / start);
+    const specificEnergy = ((speedRatio ** 2 - 1) * mu) / start;
+    const periapsis = periapsisKm / KM_PER_AU;
+    const momentum = Math.sqrt(2 * periapsis * (mu + specificEnergy * periapsis));
+    const hit = periapsisKm <= thresholdKm;
+    const closest = Math.max(periapsisKm, thresholdKm) / KM_PER_AU;
+    const arc = encounterArc({ start, closest, speed, direction, mu, momentum, hit });
+    const captured = hit ? massTransfer(limits, periapsisKm, specificEnergy) : 0;
+    const remnant = hit ? accretingRemnant(limits, captured, time) : null;
+    if (remnant && remnant.mass > 600) throw new Error('Massa final acima de 600 M☉.');
+    if (
+      !hit &&
+      ((!projectile.id && bodies.length >= 1000) ||
+        ((!projectile.id || projectile.catalog) && bodies.filter((b) => !b.catalog).length >= 60))
+    )
+      throw new Error('Sem espaço para mais um corpo dinâmico.');
+
+    /** @type {BlackHoleEncounter} */
+    const report = {
+      name: hit ? other.name : projectile.name,
+      outcome: !hit
+        ? speedRatio >= 1
+          ? 'escape'
+          : 'flyby'
+        : binary
+          ? 'merger'
+          : periapsisKm <= contactKm
+            ? 'capture'
+            : 'disruption',
+      periapsisKm,
+      thresholdKm,
+      speedKms: auPerDayToKmPerSecond(speed),
+      captured,
+      ejected: hit ? other.mass - captured : 0,
+    };
+    return { center, projectile, limits, report, remnant, ...arc };
+  }
+
+  function ringExtent(profile) {
+    if (profile.belt && !profile.ringCount) return 2.6;
+    if (profile.ringsDispersed) return 1;
+    return profile.ringCount
+      ? profile.extent
+      : profile.type === 4
+        ? 2.34
+        : profile.type === 7
+          ? 1.82
+          : 1;
+  }
+
+  function projectedBodyRadius(body, projection, navigationState, sceneState) {
+    const exotic = ['neutron_star', 'black_hole', 'pulsar', 'magnetar'].includes(body.kind);
+    const fakeRadius = exotic
+      ? 9
+      : body.kind === 'star'
+        ? Math.max(6, Math.min(65, 17 * Math.pow(body.radius / SOLAR_RADIUS_KM, 0.4)))
+        : Math.max(2.2, Math.pow(body.radius / EARTH_RADIUS_KM, 0.37) * 3.4);
+    // Physical projection takes over continuously as we approach a planet or moon.
+    const physical = (body.radius / KM_PER_AU) * projection.scale;
+    const overview = Math.min(65, fakeRadius * Math.pow(Math.max(0.2, projection.scale / 24), 0.15));
+    const close =
+      body.kind === 'star' ||
+      (navigationState.systemRoot && (body.kind === 'planet' || body.kind === 'moon'))
+        ? Math.min(Math.min(sceneState.width, sceneState.height) * 1.5, physical)
+        : 0;
+    const radius = sceneState.realScale ? Math.max(0.08, physical) : Math.max(overview, close);
+    return radius;
+  }
+
+  // Ao enquadrar uma órbita externa, os marcadores ampliados do par interno
+  // podem esconder um ao outro. Respeitar o tamanho físico e o centro de cada
+  // estrela, reduzindo somente a ampliação e a área extra de seleção.
+  function separateStellarMarkers(items) {
+    const stars = items.filter(
+      ({ body }) => body.kind === 'star' && (body.id === 'sun' || body.binary_companion),
+    );
+    if (stars.length < 2) return;
+    for (const item of stars) {
+      const { x, y, scale } = item.projection;
+      let nearest = Infinity;
+      for (const other of stars)
+        if (other !== item)
+          nearest = Math.min(nearest, Math.hypot(x - other.projection.x, y - other.projection.y));
+      const physical = (item.body.radius / KM_PER_AU) * scale;
+      item.radius = Math.min(item.radius, Math.max(physical, 2, nearest * 0.36));
+      item.hitLimit = Math.max(item.radius, nearest / 2);
+    }
+  }
+
+  const collapseSeconds = 8;
+  const encounterSeconds = 9;
+  const turn$2 = 2 * Math.PI;
+
+  // A prévia sem WebGL conserva a cor do globo e os dois lados dos anéis.
+  function drawFallback(ctx, body, radius, pitch) {
+    const profile = getPlanetRenderer().profile(body);
+    const outer = ringExtent(profile);
+    const rings = (front) => {
+      if (outer <= 1) return;
+      const count = profile.ringCount ?? 9;
+      const width = (outer - 1.18) / count;
+      ctx.save();
+      ctx.rotate((-profile.tilt * Math.PI) / 180);
+      ctx.scale(radius, radius * (0.23 + 0.65 * Math.abs(Math.sin(pitch))));
+      ctx.lineWidth = width * 0.77;
+      for (let i = 0; i < count; i++) {
+        ctx.strokeStyle = i % 3 ? '#ead7bcd9' : '#fff5e6';
+        ctx.beginPath();
+        ctx.arc(0, 0, outer - (i + 0.5) * width, front ? 0 : Math.PI, front ? Math.PI : turn$2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    };
+    rings(false);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(0, 0, radius, 0, turn$2);
+    ctx.fillStyle = body.color;
+    ctx.fill();
+    if (profile.type === 3 || profile.type === 4) {
+      ctx.clip();
+      ctx.rotate((-profile.tilt * Math.PI) / 180);
+      ctx.scale(radius, radius);
+      for (let i = -9; i <= 9; i++) {
+        ctx.fillStyle = i % 3 ? '#fff3d944' : '#fffff099';
+        ctx.fillRect(-1, i / 10, 2, 0.045 + 0.025 * Math.cos(i * 2.3));
+      }
+    }
+    ctx.restore();
+    rings(true);
+  }
+
+  function drawMatter(ctx, body, radius, seconds, view, renderer, rgba, width, height) {
+    if (radius < 0.5) return;
+    const stellar = body.kind === 'star';
+    const pitch = stellar ? view.pitch : view.pitch - Math.PI / 2 + 0.15;
+    function surface() {
+      if (!renderer.available && stellar) return false;
+      ctx.save();
+      if (stellar) {
+        ctx.beginPath();
+        ctx.arc(0, 0, radius * 1.35, 0, turn$2);
+        ctx.clip();
+      }
+      const drawn = renderer.draw(ctx, body, 0, 0, radius, {
+        yaw: view.yaw + seconds * 0.18,
+        pitch,
+        roll: 0,
+        zoom: 1,
+        now: seconds * 1000,
+        time: 0,
+        cinematic: true,
+        viewport: [width, height],
+      });
+      ctx.restore();
+      return drawn;
+    }
+    if (body.kind === 'star') {
+      drawStellarFrame(ctx, body, rgba, 0, 0, radius, [width, height], surface, null, seconds);
+      if (!renderer.available) {
+        const gas = ctx.createRadialGradient(0, 0, 0, 0, 0, radius);
+        gas.addColorStop(0, '#fffde4de');
+        gas.addColorStop(0.78, '#ffb449aa');
+        gas.addColorStop(1, '#fe6c29a8');
+        ctx.fillStyle = gas;
+        ctx.beginPath();
+        ctx.arc(0, 0, radius, 0, turn$2);
+        ctx.fill();
+      }
+    } else if (!surface()) drawFallback(ctx, body, radius, pitch);
+  }
+
+  // Trajetórias paramétricas em espiral. O tempo é o do filme, inclusive ao
+  // rever o evento. A projeção da matéria não participa do teste de captura.
+  function swirl(ctx, radius, seconds, yaw, pitch, amount) {
+    if (amount <= 0) return;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.rotate(-0.22);
+    ctx.scale(radius, radius * (0.43 + 0.48 * Math.abs(Math.sin(pitch))));
+    const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, 2.15);
+    glow.addColorStop(0, '#ffe39dc4');
+    glow.addColorStop(0.28, '#ff862063');
+    glow.addColorStop(0.55, '#eb47211e');
+    glow.addColorStop(1, '#f73f0000');
+    ctx.globalAlpha = amount;
+    ctx.fillStyle = glow;
+    ctx.fillRect(-2.15, -2.15, 4.3, 4.3);
+    // O raio diminui enquanto o plasma gira. A dispersão angular independente
+    // do raio mantém a espiral contínua ao girar a câmera.
+    for (let i = 1; i <= 410; i++) {
+      const u = (i * 0.754877666 + 2 - seconds * 0.19) % 1;
+      const orbit = 0.38 + u * 1.85;
+      const scatter = Math.sin(i * 17.58) * 0.66 + Math.sin(i * 13.277) * 0.33;
+      const angle = ((i % 3) * turn$2) / 3 + scatter + yaw + seconds * 1.4 - 5.8 * Math.log(orbit);
+      const slope = 1 + 0.14 * Math.sin(i * 23);
+      const haze = i % 5 === 0;
+      ctx.strokeStyle = i % 4 ? '#ff661b' : '#ffe6b2';
+      ctx.lineWidth = haze ? 0.087 : 0.003 + (i % 9) * 0.0017;
+      ctx.globalAlpha = amount * ease(u / 0.16) * (1 - u) ** 1.6 * (haze ? 0.11 : 0.95);
+      if (ctx.globalAlpha < 0.004) continue;
+      const arc = 0.96 - u * 0.75;
+      const end = orbit * (0.84 + u * 0.125);
+      const mid = ((orbit + end) * 0.5) / Math.cos(arc * 0.5);
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(angle) * orbit, Math.sin(angle) * orbit * slope);
+      ctx.quadraticCurveTo(
+        Math.cos(angle + arc * 0.5) * mid,
+        Math.sin(angle + arc * 0.5) * mid * slope,
+        Math.cos(angle + arc) * end,
+        Math.sin(angle + arc) * end * slope,
+      );
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawCollapse(ctx, width, height, seconds, camera, star, renderer, rgba) {
+    const { y, radius: base, yaw, pitch } = camera;
+    const shrink = ease((seconds - 0.6) / 4.6);
+    const reveal = ease((seconds - 4.1) / 1.6);
+    const plasma = ease(seconds / 2.9) * (1 - ease((seconds - 5.1) / 2.9));
+    ctx.save();
+    ctx.translate(width / 2, y);
+    const radius = base * (1 - 0.98 * shrink);
+    if (reveal < 1) {
+      ctx.save();
+      ctx.rotate(-shrink * seconds * 0.4);
+      drawMatter(ctx, star, radius, seconds, camera, renderer, rgba, width, height);
+      ctx.restore();
+    }
+    swirl(ctx, base * (1 - 0.29 * shrink), seconds, yaw, pitch, plasma);
+    if (reveal > 0) {
+      const core = base * 0.51 * reveal;
+      ctx.save();
+      ctx.scale(core, core);
+      // O anel transitório usa plasma da própria estrela. Ao fim, não sobra disco.
+      drawBlackHoleLight(ctx, core, seconds, star.mass * 0.02 * plasma ** 8, yaw, pitch);
+      ctx.restore();
+    }
+    ctx.restore();
+    return seconds < 2
+      ? 'Contração da estrela'
+      : seconds < 4
+        ? 'Rotação do plasma'
+        : seconds < 6
+          ? 'Distorção da luz'
+          : seconds < collapseSeconds
+            ? 'Formação do horizonte'
+            : 'Buraco negro';
+  }
+
+  function drawStream(ctx, dx, dy, radius, seconds, strength, report) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    // Curvar o jato de matéria entre a estrela e a borda interna do disco.
+    const length = Math.max(1, Math.hypot(dx, dy));
+    ctx.rotate(Math.atan2(dy, dx));
+    const ejectedFraction = report.ejected / (report.captured + report.ejected);
+    for (let i = 1; i <= 410; i++) {
+      const u = (i * 0.618034 + seconds * 0.37) % 1;
+      const spread = Math.sin(i * 32.41) * Math.cos(i * 1.11);
+      const escape = (i * 0.75487766) % 1 < ejectedFraction;
+      ctx.strokeStyle = escape ? '#a6dfff' : i % 4 ? '#ff842b' : '#fff6c3';
+      ctx.lineWidth = radius * (0.006 + 0.004 * (i % 6));
+      ctx.globalAlpha = strength * Math.sin(u * Math.PI) ** 0.5 * (i % 3 ? 0.23 : 0.6);
+      ctx.beginPath();
+      for (let j = 0; j <= 7; j++) {
+        const t = Math.min(1, u + j * 0.012);
+        const r = length * (1 - t) + radius * t * 1.23;
+        const angle = t * t * 3.7;
+        const width = radius * (0.44 * (1 - t) ** 2 + 0.06);
+        if (escape) ctx.lineTo(length + t * radius * 3, spread * radius * (0.3 + t) + radius * t * t);
+        else ctx.lineTo(r * Math.cos(angle), r * Math.sin(angle) * 0.85 + spread * width);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // A faixa logarítmica mantém visíveis a entrada em UA e o periastro em km,
+  // mesmo no encontro de dois horizontes com poucos quilômetros de raio.
+  function projectOrbit(scene, view, unit, fraction) {
+    const { path, center, limits } = scene;
+    const index = fraction * (path.length - 1);
+    const a = path[Math.floor(index)],
+      b = path[Math.ceil(index)];
+    const theta =
+      a.theta + (b.theta - a.theta) * (index % 1) + view.yaw + (center === limits.hole ? 0 : Math.PI);
+    const distance = a.r + (b.r - a.r) * (index % 1);
+    const limit = limits.thresholdKm / KM_PER_AU;
+    const span = Math.log(path[0].r / limit);
+    const projected = unit * (1 + (1.09 * Math.log(distance / limit)) / span);
+    return [Math.cos(theta) * projected, -Math.sin(theta) * projected * Math.sin(view.pitch)];
+  }
+
+  function drawTrajectory(ctx, scene, view, unit, partial) {
+    ctx.save();
+    ctx.setLineDash([6, 6]);
+    ctx.strokeStyle = partial === null ? '#8afbf1' : '#93e5ff88';
+    ctx.lineWidth = partial === null ? 2 : 1.2;
+    ctx.beginPath();
+    const n = scene.path.length - 1;
+    const end = partial === null ? n : Math.floor(n * partial);
+    for (let i = 0; i <= end; i++) ctx.lineTo(...projectOrbit(scene, view, unit, i / n));
+    ctx.stroke();
+    if (partial === null) {
+      ctx.fillStyle = '#ffce8e';
+      ctx.beginPath();
+      ctx.arc(...projectOrbit(scene, view, unit, 120 / n), 4, 0, turn$2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawLimit(ctx, unit, pitch) {
+    ctx.save();
+    ctx.strokeStyle = '#ffce8e90';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([3, 5]);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, unit, unit * Math.abs(Math.sin(pitch)), 0, 0, turn$2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawHole(ctx, radius, seconds, disk, view) {
+    if (radius < 0.5) return;
+    ctx.save();
+    ctx.scale(radius, radius);
+    drawBlackHoleLight(ctx, radius, seconds, disk, view.yaw, view.pitch);
+    ctx.restore();
+  }
+
+  function drawBlackHoleEncounter(
+    ctx,
+    width,
+    height,
+    seconds,
+    camera,
+    normal,
+    scene,
+    time,
+    renderer,
+    rgba,
+  ) {
+    const { limits, remnant, report } = scene;
+    const { hole, other, binary } = limits;
+    const view = camera ?? normal;
+    const aiming = seconds === null;
+    const clock = seconds ?? 0;
+    const phase = clock / encounterSeconds;
+    const approach = remnant ? Math.min(1, phase / 0.46) : phase;
+    const feeding = remnant ? ease((phase - 0.32) / 0.56) : 0;
+    const mobile = width <= 760 && height > width;
+    const unit = camera
+      ? camera.radius * (mobile ? 1.32 : 1)
+      : Math.min(mobile ? width * 0.21 : normal.focal * 0.115, height * (mobile ? 0.084 : 0.17)) *
+        normal.zoom;
+    const [x, y] = projectOrbit(scene, view, unit, approach);
+    const merger = binary && remnant ? ease((phase - 0.46) / 0.39) : 0;
+    const compression = binary ? 1 - merger : 1 - feeding ** 3;
+    // Espiral ilustrativa até a união das silhuetas. A decisão de fundir é
+    // sempre a do encontro físico, inclusive quando a câmera vê uma sobreposição.
+    const angle = turn$2 * 1.35 * merger ** 1.4;
+    const dx = (x * Math.cos(angle) - y * Math.sin(angle)) * compression,
+      dy = (x * Math.sin(angle) + y * Math.cos(angle)) * compression;
+    const centerX = camera ? width / 2 : normal.sx;
+    const centerY = camera?.y ?? normal.sy;
+    const radius = unit * (0.28 + 0.21 * (binary ? merger ** 2 : feeding));
+    const disk = accretionAt(hole, time).disk;
+    const finalDisk = remnant ? accretionAt(remnant, time).disk : disk;
+    ctx.save();
+    ctx.translate(centerX - dx * 0.43, centerY - dy * 0.43);
+    if (aiming) drawLimit(ctx, unit, view.pitch);
+    if (aiming || !remnant) drawTrajectory(ctx, scene, view, unit, aiming ? null : approach);
+    const outer = other.kind === 'planet' ? ringExtent(getPlanetRenderer().profile(other)) : 1;
+    const initialRadius = binary ? 0.24 : other.kind === 'star' ? 0.42 : Math.min(0.3, 0.56 / outer);
+    const size = unit * initialRadius * (1 - (binary ? merger ** 5 : feeding ** 1.18));
+    if (size > 0.5) {
+      ctx.save();
+      ctx.translate(dx, dy);
+      if (binary) drawHole(ctx, size, clock, accretionAt(other, time).disk, view);
+      else {
+        const stretch = 0.46 * ease((phase - 0.22) / 0.36) * (remnant ? 1 : 0);
+        const bearing = Math.atan2(dy, dx);
+        ctx.rotate(bearing);
+        ctx.scale(1 + stretch, 1 - stretch * 0.56);
+        ctx.rotate(-bearing);
+        drawMatter(ctx, other, size, clock, view, renderer, rgba, width, height);
+      }
+      ctx.restore();
+    }
+    if (remnant && !binary) {
+      const strength = ease((phase - 0.24) / 0.27) * (1 - ease((phase - 0.73) / 0.21));
+      if (strength > 0) drawStream(ctx, dx, dy, radius, clock, strength, report);
+    }
+    drawHole(ctx, radius, clock, disk + (finalDisk - disk) * (binary ? merger : feeding ** 3), view);
+    ctx.restore();
+    if (aiming) return 'Mira';
+    if (phase < 0.22) return 'Aproximação';
+    if (!remnant)
+      return phase < 0.64
+        ? 'Passagem próxima'
+        : report.outcome === 'escape'
+          ? 'Ejeção'
+          : 'Órbita ligada';
+    if (binary)
+      return phase < 0.55
+        ? 'Aproximação dos horizontes'
+        : phase < 0.9
+          ? 'Fusão aproximada'
+          : 'Buraco negro resultante';
+    if (phase < 0.46) return 'Deformação por marés';
+    if (phase < 0.68)
+      return report.outcome === 'disruption' ? 'Fragmentação por marés' : 'Captura de matéria';
+    return report.captured > 0 ? 'Disco de acreção' : 'Dispersão dos fragmentos';
+  }
+
+  const outcomes = {
+    capture: 'Captura direta',
+    disruption: 'Fragmentação por marés',
+    merger: 'Fusão de buracos negros',
+    flyby: 'Passagem próxima · órbita ligada',
+    escape: 'Ejeção · trajetória de escape',
+  };
+  const mergerModel =
+    'Fusão aproximada ao toque dos horizontes. Somamos as massas e o momento, sem perdas por ondas gravitacionais.';
+
+  function massText(value, format) {
+    return value > 0 && value < 0.01
+      ? format(value / EARTH_MASS_IN_SOLAR_MASSES) + ' M⊕'
+      : format(value) + ' M☉';
+  }
+
+  function distanceKm(value) {
+    return value.toLocaleString('pt-BR', { maximumFractionDigits: value < 10 ? 5 : 2 }) + ' km';
+  }
+
+  function blackHoleText(report, format) {
+    const label = report.name + ' · ' + outcomes[report.outcome];
+    if (report.outcome === 'merger') return label + ' · ' + mergerModel;
+    if (!report.captured && !report.ejected) return label + ' · Sem transferência de massa';
+    return (
+      label +
+      ' · Capturada ' +
+      massText(report.captured, format) +
+      ' · Ejetada ' +
+      massText(report.ejected, format)
+    );
+  }
+
+  function setupBlackHoleLab({
+    $,
+    state,
+    api,
+    format,
+    player,
+    renderer,
+    rgba,
+    sceneState,
+    inputs,
+    advance,
+  }) {
+    const field = (name) => $('hole-' + name);
+    const center = () => state().bodies.find((body) => body.id === 'sun');
+    const action = field('action');
+    const source = field('source-body');
+    let view;
+
+    function inventory(body) {
+      const collapse = field('collapse');
+      collapse.hidden = body.kind !== 'black_hole' || center().kind !== 'star';
+      collapse.disabled = $('stellar-apply').disabled;
+      $('stellar-apply').textContent = collapse.hidden
+        ? 'Aplicar experimento'
+        : 'Aplicar instantaneamente';
+      field('inventory').hidden = body.kind !== 'black_hole' || body !== center();
+      if (field('inventory').hidden) return;
+      const { core, stream, disk } = accretionAt(body, state().time);
+      field('source').textContent = body.accretion
+        ? 'Última captura · ' + body.accretion.source
+        : 'Sem matéria no disco';
+      field('core').textContent = format(core) + ' M☉';
+      field('disk').textContent = massText(disk, format);
+      field('stream').textContent = massText(stream, format);
+      field('radius').textContent = format(body.radius) + ' km';
+      field('steps').hidden = !body.accretion;
+    }
+    field('step').onclick = () => advance(10, field('steps'));
+    field('drain').onclick = () => advance(60, field('steps'));
+
+    field('collapse').onclick = () => {
+      try {
+        const data = inputs();
+        const star = center();
+        const { result } = predictExperiment(star, state().bodies, data, state().time);
+        const mass = format(result.mass) + ' M☉';
+        player.play({
+          title: star.name + ' · Colapso em buraco negro',
+          yaw: 0,
+          view: { yaw: 0, pitch: 0.88, zoom: 1 },
+          cinema: true,
+          duration: collapseSeconds,
+          contactAt: null,
+          commitAt: collapseSeconds,
+          commit: () => api('stellar', data),
+          draw: (ctx, width, height, seconds, camera) =>
+            drawCollapse(ctx, width, height, seconds, camera, star, renderer, rgba),
+          describe: (seconds, done) => ({
+            stage: done ? 5 : seconds < 2 ? 1 : seconds < 4 ? 2 : seconds < 6 ? 3 : 4,
+            description: done
+              ? 'Horizonte de ' +
+                format(result.radius) +
+                ' km · Emissão estelar nula. A posição e a velocidade foram preservadas.'
+              : 'O plasma acompanha a contração. A luz de fundo se curva junto ao horizonte.',
+            speed: 'Massa final · ' + mass,
+            material: '0 M☉',
+            resultLabel: 'Horizonte',
+            result: format(result.radius) + ' km',
+          }),
+          replayLabel: 'Rever colapso',
+          finishedLabel: 'Colapso concluído',
+        });
+      } catch (error) {
+        $('stellar-warning').textContent = error.message;
+      }
+    };
+
+    function settings() {
+      const projectile = source.value.startsWith('body:') ? 'existing' : source.value;
+      return {
+        projectile,
+        ...(projectile === 'existing' ? { source: source.value.slice(5) } : {}),
+        ...(projectile === 'black_hole' ? { mass: field('mass').value } : {}),
+        periapsis: field('periapsis').value,
+        speedRatio: field('speed').value,
+        direction: field('direction').value,
+      };
+    }
+    function aim() {
+      const data = settings();
+      field('mass-field').hidden = data.projectile !== 'black_hole';
+      try {
+        const scene = predictBlackHoleEncounter(state().bodies, data, state().time);
+        const { report, limits } = scene;
+        field('deep').textContent = limits.binary ? 'Fusão' : 'Captura';
+        field('tidal').hidden = limits.tidalKm <= limits.contactKm;
+        field('tidal').onclick = () => {
+          // No meio da faixa de ruptura e à velocidade de escape, metade
+          // da distribuição ilustrativa de energia permanece ligada.
+          field('periapsis').value = (1 + limits.contactKm / limits.tidalKm) / 2;
+          field('speed').value = 1;
+          aim();
+        };
+        field('outcome').textContent = outcomes[report.outcome];
+        field('balance').textContent = scene.remnant
+          ? limits.binary
+            ? 'Massa final · ' + format(scene.remnant.mass) + ' M☉'
+            : 'Capturada ' +
+              massText(report.captured, format) +
+              ' · Ejetada ' +
+              massText(report.ejected, format)
+          : report.outcome === 'escape'
+            ? 'O participante deixa o par sem transferir massa.'
+            : 'Os dois corpos seguem ligados pela gravidade.';
+        const threshold = limits.binary
+          ? 'Soma dos horizontes'
+          : limits.tidalKm > limits.contactKm
+            ? 'Limite de maré'
+            : 'Contato';
+        field('scale').textContent =
+          threshold +
+          ' · ' +
+          distanceKm(report.thresholdKm) +
+          ' · Periastro ' +
+          distanceKm(report.periapsisKm) +
+          ' · Entrada ' +
+          format(report.speedKms) +
+          ' km/s';
+        field('guide').textContent = limits.binary
+          ? mergerModel
+          : 'O círculo pontilhado marca o limite de contato ou ruptura. Fora dele, o corpo escapa a partir de 1× a velocidade de escape. A mira usa distâncias em escala logarítmica e tamanhos ilustrativos.';
+        field('fire').disabled = field('normal').disabled = false;
+        const time = state().time;
+        sceneState.stellarShot = {
+          view,
+          cancel: player.close,
+          render(ctx, width, height, now, camera, normal) {
+            drawBlackHoleEncounter(
+              ctx,
+              width,
+              height,
+              null,
+              camera,
+              normal,
+              scene,
+              time,
+              renderer,
+              rgba,
+            );
+          },
+        };
+        return { scene, data, time };
+      } catch (error) {
+        field('outcome').textContent = error.message;
+        field('balance').textContent = field('scale').textContent = field('guide').textContent = '';
+        field('fire').disabled = field('normal').disabled = true;
+        sceneState.stellarShot = null;
+        return null;
+      }
+    }
+    action.ontoggle = () => {
+      if (!action.open) {
+        if (sceneState.stellarShot?.view === view && !sceneState.stellarShot?.sequence)
+          sceneState.stellarShot = null;
+        return;
+      }
+      view = { yaw: 0, pitch: Math.PI / 2, zoom: 1 };
+      const primary = center();
+      const bodies = state().bodies.filter((body) => canApproach(primary, body));
+      const options = [new Option('Novo buraco negro', 'black_hole')];
+      if (primary.kind === 'black_hole') options.push(new Option('Estrela solar', 'star'));
+      source.replaceChildren(
+        ...options,
+        ...bodies.map((body) => new Option(body.name, 'body:' + body.id)),
+      );
+      if (primary.kind === 'black_hole') {
+        const planet =
+          bodies.find((body) => body.name === 'Júpiter') ??
+          bodies.find((body) => body.kind === 'planet');
+        source.value = planet ? 'body:' + planet.id : 'star';
+      }
+      aim();
+      action.scrollIntoView?.({ block: 'start' });
+    };
+    field('fields').oninput = aim;
+    for (const [name, periapsis, speed] of [
+      ['deep', 0, 0.85],
+      ['pass', 1.6, 0.85],
+      ['escape', 1.6, 1.25],
+    ]) {
+      field(name).onclick = () => {
+        field('periapsis').value = periapsis;
+        field('speed').value = speed;
+        aim();
+      };
+    }
+    function launch(cinema) {
+      const preview = aim();
+      if (!preview) return;
+      const { scene, data, time } = preview;
+      const { report, projectile, center: primary, limits, remnant } = scene;
+      const summary = blackHoleText(report, format);
+      player.play({
+        title: projectile.name + ' → ' + primary.name,
+        yaw: -scene.path[0].theta + 0.2,
+        view,
+        cinema,
+        duration: encounterSeconds,
+        contactAt: null,
+        commitAt: encounterSeconds,
+        commit: () => api('black-hole-encounter', data),
+        onFinish() {
+          $('stellar-settings').open = true;
+          $('stellar-report').scrollIntoView?.({ block: 'start' });
+        },
+        draw: (ctx, width, height, seconds, camera, normal) =>
+          drawBlackHoleEncounter(
+            ctx,
+            width,
+            height,
+            seconds,
+            camera,
+            normal,
+            scene,
+            time,
+            renderer,
+            rgba,
+          ),
+        describe: (seconds, done) => ({
+          stage: done ? 5 : seconds < 2 ? 1 : seconds < 4 ? 2 : seconds < 6 ? 3 : 4,
+          description: done
+            ? summary
+            : limits.binary
+              ? mergerModel
+              : remnant
+                ? 'A matéria ligada alimenta o disco. Avance os dias na bancada para acompanhar a acreção.'
+                : 'A gravidade desvia o movimento. Os dois corpos sobrevivem ao encontro.',
+          speed: format(report.speedKms) + ' km/s · entrada',
+          material: massText(report.ejected, format),
+          resultLabel: limits.binary ? 'Massa central' : 'Capturada',
+          result: massText(limits.binary ? (remnant?.mass ?? primary.mass) : report.captured, format),
+        }),
+        replayLabel: 'Rever encontro',
+        finishedLabel: 'Encontro concluído',
+      });
+    }
+    field('fire').onclick = () => launch(true);
+    field('normal').onclick = () => launch(false);
+    field('cancel').onclick = player.close;
+    return { inventory };
+  }
+
+  // O cinema e a bancada compartilham o relógio de apresentação. A câmera e
+  // o replay nunca enviam um segundo comando para o motor da simulação.
+  function createStellarPlayer({ $, state, sceneState, genesis, renderer, refresh }) {
+    const field = (name) => $('nova-' + name);
+    function showActions() {
+      const kind = state()?.bodies.find((body) => body.id === 'sun')?.kind;
+      const playing = sceneState.stellarShot?.sequence;
+      $('stellar-settings').hidden = !!playing;
+      $('binary-action').hidden = !!playing || kind !== 'star';
+      $('nova-action').hidden = $('shot-action').hidden = playing || kind !== 'star';
+      $('hole-action').hidden = playing || !['star', 'black_hole'].includes(kind);
+    }
+    function close() {
+      field('player').hidden = true;
+      for (const name of ['pause', 'slow', 'skip', 'back']) field(name).onclick = null;
+      field('action').open = $('shot-action').open = $('hole-action').open = false;
+      $('binary-action').open = $('kilo-action').open = false;
+      sceneState.stellarShot = null;
+      showActions();
+    }
+    function play({
+      title,
+      yaw,
+      view,
+      cinema,
+      duration,
+      contactAt,
+      commitAt,
+      commit,
+      disarm = true,
+      replayOnly = false,
+      draw,
+      describe,
+      onFinish,
+      replayLabel,
+      finishedLabel,
+    }) {
+      // Com movimento reduzido, só iniciar o filme por pedido de repetição.
+      let seconds = renderer.reducedMotion && !replayOnly ? duration : 0;
+      let previous = null,
+        paused = false,
+        slow = false,
+        committed = replayOnly,
+        caption = '',
+        error = '';
+      function commitIfReady() {
+        if (seconds < commitAt || committed || sceneState.stellarShot !== flight) return;
+        committed = true;
+        commit()
+          .then(() => {
+            if (disarm) field('armed').checked = false;
+            if (sceneState.stellarPreview) refresh();
+          })
+          .catch((reason) => {
+            error = reason.message;
+            seconds = duration;
+          });
+      }
+      function returnToLab() {
+        close();
+        if (committed && !error) onFinish?.();
+      }
+      const flight = {
+        sequence: true,
+        view,
+        title,
+        yaw,
+        playing: true,
+        advance(now) {
+          if (previous !== null && !paused)
+            seconds = Math.min(
+              duration,
+              seconds + (Math.max(0, now - previous) / 1000) * (slow ? 0.25 : 1),
+            );
+          previous = now;
+          commitIfReady();
+          return {
+            seconds,
+            contact: contactAt == null || seconds < contactAt ? null : seconds - contactAt,
+          };
+        },
+        render(ctx, width, height, now, camera, normal) {
+          if (!camera) flight.advance(now);
+          caption = draw(ctx, width, height, seconds, camera, normal);
+          if (!camera) flight.panel(false);
+        },
+        leaveCinema: returnToLab,
+        cancel: close,
+        pause() {
+          if (seconds < duration) paused = !paused;
+        },
+        changeSpeed() {
+          if (seconds === duration) genesis.close();
+          else slow = !slow;
+        },
+        replay() {
+          if (seconds < duration) {
+            seconds = duration;
+            commitIfReady();
+            return;
+          }
+          seconds = 0;
+          previous = null;
+          paused = false;
+        },
+        panel(manual) {
+          const done = seconds === duration;
+          const info = describe(seconds, done);
+          const pause = paused ? '▶ Continuar' : 'Ⅱ Pausar';
+          const speed = slow ? 'Velocidade normal' : 'Câmera lenta · 0,25×';
+          const skip = done ? '↺ ' + replayLabel : 'Pular ao resultado';
+          function put(id, text) {
+            if ($(id).textContent !== text) $(id).textContent = text;
+          }
+          if (!cinema) {
+            const detail = done ? info.description : info.clock;
+            put('nova-status', error || caption + (detail ? ' · ' + detail : ''));
+            field('pause').hidden = field('slow').hidden = done;
+            put('nova-pause', pause);
+            put('nova-slow', speed);
+            put('nova-skip', skip);
+            put('nova-back', committed ? 'Voltar aos experimentos' : 'Cancelar');
+            return;
+          }
+          const stage = info.stage;
+          $('genesis').setAttribute('data-phase', '0' + stage);
+          $('genesis').setAttribute('data-replay', 'false');
+          for (let i = 1; i <= 5; i++)
+            $('genesis-step-' + i).setAttribute('data-active', String(i <= stage));
+          put('genesis-number', '0' + stage + ' / 05');
+          put('genesis-clock', info.clock ?? seconds.toFixed(1).replace('.', ',') + ' s');
+          put('genesis-phase', caption);
+          put('genesis-description', error || info.description);
+          put('genesis-speed', info.speed);
+          put('genesis-material', info.material);
+          put('genesis-result-label', info.resultLabel);
+          put('genesis-moons', info.result);
+          put('genesis-camera', manual ? 'Câmera livre' : 'Câmera de cinema');
+          $('genesis-camera').setAttribute('aria-pressed', String(!manual));
+          put('genesis-pause', done ? 'Concluído' : pause);
+          $('genesis-pause').disabled = done;
+          $('genesis-evolve').hidden = $('genesis-evolve').disabled = false;
+          put('genesis-evolve', done ? 'Voltar ao laboratório' : speed);
+          put(
+            'genesis-timescale',
+            done ? finishedLabel : slow ? 'Câmera lenta' : 'Tempo cinematográfico',
+          );
+          $('genesis-replay').hidden = false;
+          put('genesis-replay', skip);
+        },
+      };
+      sceneState.stellarShot = flight;
+      showActions();
+      field('player').hidden = cinema;
+      field('pause').onclick = flight.pause;
+      field('slow').onclick = flight.changeSpeed;
+      field('skip').onclick = flight.replay;
+      field('back').onclick = returnToLab;
+      commitIfReady();
+      if (cinema) genesis.startStellar(flight);
+      else field('player').scrollIntoView?.({ block: 'nearest' });
+    }
+    return { play, close, showActions };
+  }
+
+  /** @import {CelestialBody, StellarExposure} from '../../types/simulation' */
+
+  /** @param {CelestialBody} body */
+  function stellarSource(body) {
+    return body.kind === 'star' || compactKinds.includes(body.kind);
+  }
+
+  /** Fluxo incidente numa área perpendicular aos raios, em W/m².
+   * @param {CelestialBody} world
+   * @param {CelestialBody[]} sources
+   * @param {{sourceId:string, byWorld:Record<string, number>}} [orbitalMean]
+   * @param {Map<string, number[]>} [startPositions]
+   */
+  function incidentRadiation(world, sources, orbitalMean, startPositions) {
+    let total = 0;
+    const contributions = sources.map((source) => {
+      // O salto fornece a média orbital apenas para o primário. As outras
+      // fontes continuam nas posições da amostra, sem duplicar o primário.
+      const mean = orbitalMean?.sourceId === source.id ? orbitalMean.byWorld[world.id] : undefined;
+      let flux = Number.isFinite(mean) ? mean : irradiance(source, world);
+      total += flux;
+      return { source, flux };
+    });
+    return { total, contributions };
+  }
+
+  /** @import {StellarFront} from '../../types/simulation' */
+
+  // Duas componentes inspiradas em GW170817. Os máximos e a forma da curva
+  // são aproximações bolométricas, não filtros fotométricos. A largura cresce
+  // com a raiz da massa, a integral com a massa. Ver docs/astronomia/quilonova.md.
+  const referenceEjecta = 0.05;
+  const blueComponent = { peakDays: 0.55, peakWatts: 4.7e34 };
+  const redComponent = { peakDays: 3.5, peakWatts: 6e33 };
+  /** @param {number} ejected Massa total ejetada em M☉. */
+  const kilonovaScale = (ejected) => Math.sqrt(ejected / referenceEjecta);
+  /** @param {number} ejected */
+  const lightDurationDays = (ejected) => 60 * kilonovaScale(ejected);
+
+  /** @param {number} ejected
+   * @param {number} days Idade da emissão em dias. */
+  function kilonovaPower(ejected, days) {
+    const scale = kilonovaScale(ejected);
+    /** @param {typeof blueComponent} component */
+    const power = ({ peakDays, peakWatts }) => {
+      const x = days / (peakDays * scale);
+      return peakWatts * scale * x * Math.exp(1 - x);
+    };
+    if (days <= 0 || days >= lightDurationDays(ejected)) return { blue: 0, red: 0, total: 0 };
+    const blueW = power(blueComponent);
+    const redW = power(redComponent);
+    return { blue: blueW, red: redW, total: blueW + redW };
+  }
+
+  /** @param {StellarFront} front */
+  const area = (front) => 4 * Math.PI * (front.distance_au * METERS_PER_AU) ** 2;
+
+  /** Fluxo instantâneo em W/m² com atraso de propagação até o mundo.
+   * @param {StellarFront[] | undefined} fronts
+   * @param {number} time */
+  function kilonovaFlux(fronts, time) {
+    let flux = 0;
+    for (const front of fronts ?? []) {
+      if (front.kind === 'kilonova')
+        flux += kilonovaPower(front.ejected, time - front.radiation_at).total / area(front);
+    }
+    return flux;
+  }
+
+  const events = {
+    source: 'Alteração da fonte',
+    supernova: 'Supernova',
+    kilonova: 'Fusão de estrelas de nêutrons',
+    radiation: 'Chegada da radiação',
+    matter: 'Frente de matéria',
+    escape: 'Expulsão da órbita',
+    capture: 'Retorno à órbita',
+    orbit: 'Mudança orbital',
+    freeze: 'Água congelada',
+    thaw: 'Degelo',
+    evaporation: 'Evaporação da água',
+    condensation: 'Condensação da água',
+    melting: 'Fusão da crosta',
+    solidification: 'Solidificação da crosta',
+    gasEscape: 'Início da perda de gases',
+    airLoss: 'Perda do ar seco',
+    extinction: 'Extinção da civilização',
+    rings: 'Anéis dispersos',
+    belt: 'Cinturão de detritos',
+    fragmentation: 'Lua fragmentada',
+  };
+  const labels = {
+    temperature_k: 'Temperatura',
+    pressure_bar: 'Pressão total',
+    dry_pressure_bar: 'Pressão seca',
+    liquid_liters: 'Líquido',
+    ice_liters: 'Gelo',
+    vapor_liters: 'Vapor',
+    melt_fraction: 'Rocha fundida',
+    habitability: 'Habitabilidade',
+    population: 'População',
+    distance_au: 'Distância',
+    central_mass: 'Massa central',
+    ejected: 'Massa ejetada',
+    light_received: 'Luz da quilonova',
+    flux: 'Fluxo',
+    eccentricity: 'Excentricidade',
+    energy_km2_s2: 'Energia orbital por massa',
+    unbound: 'Órbita',
+    rings: 'Anéis',
+    lost_dry_kg: 'Gás perdido',
+    lost_water_kg: 'Água perdida',
+    radiation_j_m2: 'Radiação',
+    matter_j_m2: 'Energia da frente',
+    debris_kg: 'Detritos',
+    moon_kg: 'Massa da lua',
+  };
+  const units = {
+    pressure_bar: 'bar',
+    dry_pressure_bar: 'bar',
+    liquid_liters: 'L',
+    ice_liters: 'L',
+    vapor_liters: 'L',
+    distance_au: 'UA',
+    central_mass: 'M☉',
+    ejected: 'M☉',
+    flux: 'W/m²',
+    energy_km2_s2: 'km²/s²',
+    radiation_j_m2: 'J/m²',
+    matter_j_m2: 'J/m²',
+    lost_dry_kg: 'kg',
+    lost_water_kg: 'kg',
+    debris_kg: 'kg',
+    moon_kg: 'kg',
+  };
+  function item(tag, text) {
+    const element = document.createElement(tag);
+    element.textContent = text;
+    return element;
+  }
+
+  function surfaceState(reading) {
+    const { climate, effects } = reading;
+    if (climate.model === 'giant') return climate.phase;
+    if (climate.melt_fraction >= 1) return 'Oceano de magma';
+    if (climate.melt_fraction > 0) return 'Fusão parcial';
+    if (climate.ice_liters) return 'Água congelada';
+    if (climate.liquid_liters) return 'Água líquida';
+    if (climate.vapor_liters) return 'Água em vapor';
+    if (effects.lost_water_kg) return 'Água perdida';
+    return effects.resurfaced ? 'Crosta solidificada' : 'Superfície seca';
+  }
+
+  const population = new Intl.NumberFormat('pt-BR', {
+    notation: 'compact',
+    maximumFractionDigits: 2,
+  });
+
+  function setupStellarEffects({ field, update, measure, temperature }) {
+    const modes = ['climate', 'effects', 'history'];
+    let mode = 'climate';
+    const archive = field('history-world');
+    let archiveKey;
+    let timelineKey;
+    const duration = (days) => {
+      const seconds = days * SECONDS_PER_DAY;
+      if (seconds < 60) return measure(seconds) + ' s';
+      if (seconds < 3600) return measure(seconds / 60) + ' min';
+      if (days < 1) return measure(seconds / 3600) + ' h';
+      return measure(days) + ' d';
+    };
+    function value(key, n) {
+      if (key === 'temperature_k') return temperature(n);
+      if (key === 'unbound') return n ? 'Em fuga' : 'Ligada';
+      if (key === 'light_received') return n ? 'Chegou' : 'Em trânsito';
+      if (key === 'rings') return n ? 'Intactos' : 'Dispersos';
+      if (key === 'melt_fraction') return measure(n * 100) + '%';
+      if (key === 'habitability') return measure(n) + '%';
+      if (key === 'population') return population.format(Math.floor(n));
+      return measure(n) + (units[key] ? ' ' + units[key] : '');
+    }
+
+    for (const name of modes)
+      field(name + '-tab').onclick = () => {
+        mode = name;
+        update();
+        field('measurement').scrollIntoView({ block: 'start' });
+      };
+    archive.onchange = update;
+
+    function showHistory(world, reading) {
+      const { effects, exposure } = reading;
+      const { fragments } = effects;
+      field('archive').hidden = !fragments.length;
+      const key = JSON.stringify([world.id, ...fragments.map((moon) => moon.id)]);
+      if (key !== archiveKey) {
+        const chosen = archive.value;
+        archiveKey = key;
+        archive.replaceChildren(
+          new Option(world.name, world.id),
+          ...fragments.map((moon) => new Option(moon.name + ' · fragmentada', moon.id)),
+        );
+        if (fragments.some((moon) => moon.id === chosen)) archive.value = chosen;
+      }
+      const target = fragments.find((moon) => moon.id === archive.value) ?? effects;
+      // Não fechar uma comparação expandida enquanto o relógio atualiza o painel.
+      const since = target.since ?? exposure.since;
+      const nextKey = JSON.stringify([archive.value, since, target.history]);
+      if (timelineKey === nextKey) return;
+      timelineKey = nextKey;
+      field('history-hint').textContent = target.history.length
+        ? 'Tempo desde o início da medição. Abra um evento para comparar os valores.'
+        : 'Ainda não houve mudanças registradas.';
+      const open = new Set(
+        Array.from(field('events').querySelectorAll('details[open]'), (entry) => entry.dataset.key),
+      );
+      const entries = target.history.map((event) => {
+        const li = document.createElement('li');
+        li.dataset.event = event.type;
+        const details = document.createElement('details');
+        details.dataset.key = JSON.stringify([archive.value, event.time, event.type, event.source]);
+        details.open = open.has(details.dataset.key);
+        const summary = document.createElement('summary');
+        summary.append(
+          item('strong', events[event.type] + (event.source ? ' · ' + event.source : '')),
+          item('span', '+' + duration(Math.max(0, event.time - since))),
+        );
+        details.append(summary);
+        for (const [key, [before, after]] of Object.entries(event.changes)) {
+          const change = document.createElement('div');
+          change.append(
+            item('span', labels[key]),
+            item('span', value(key, before) + ' → ' + value(key, after)),
+          );
+          details.append(change);
+        }
+        li.append(details);
+        return li;
+      });
+      field('events').replaceChildren(...entries);
+    }
+
+    function showFronts(world, reading, snapshot) {
+      const front = reading.effects.fronts.at(-1);
+      field('arrivals').hidden = field('quarter-hour').hidden = !front;
+      field('front-detail').textContent = '';
+      if (!front) return;
+      const kilonova = front.kind === 'kilonova';
+      field('arrival-title').textContent = kilonova
+        ? 'Chegadas da quilonova'
+        : 'Chegadas da supernova';
+      field('arrival-matter').textContent = kilonova ? 'Rápida' : 'Matéria';
+      field('arrival-slow').hidden = !kilonova;
+      const time = snapshot.time;
+      const phase = (at, passed) =>
+        passed ? '✓ há ' + duration(Math.max(0, time - at)) : 'em ' + duration(at - time);
+      field('front-detail').textContent =
+        'Luz ' +
+        phase(front.radiation_at, front.stage >= 1) +
+        (kilonova ? ' · Rápida ' : ' · Matéria ') +
+        phase(front.matter_at, front.stage >= 2) +
+        (kilonova ? ' · Lenta ' + phase(front.slow_at, front.stage === 3) : '');
+      const rows = snapshot.bodies
+        .filter((body) => body.kind === 'planet' || body === world)
+        .map((body) => ({ body, arrival: body.environment?.stellar_effects?.fronts.at(-1) }))
+        .filter(({ arrival }) => arrival?.emitted === front.emitted && arrival.kind === front.kind)
+        .sort((a, b) => a.arrival.matter_at - b.arrival.matter_at)
+        .map(({ body, arrival }) => {
+          const row = document.createElement('tr');
+          row.append(item('td', body.name));
+          const times = [arrival.radiation_at, arrival.matter_at];
+          if (kilonova) times.push(arrival.slow_at);
+          for (const at of times) {
+            const cell = item('td', (at <= time ? '✓ ' : '') + duration(at - arrival.emitted));
+            if (at <= time) cell.dataset.arrived = 'true';
+            row.append(cell);
+          }
+          return row;
+        });
+      field('arrival-note').textContent = kilonova
+        ? 'Tempo desde a fusão. A matéria viaja a 30% e 10% da velocidade da luz. ✓ indica que já chegou.'
+        : 'Tempo desde a explosão, pela distância na emissão. ✓ indica que já chegou.';
+      field('fronts').replaceChildren(...rows);
+    }
+
+    function showWorld(world, reading, time) {
+      const { climate, orbit, effects, values } = reading;
+      const giant = climate.model === 'giant';
+      field('surface-state').textContent = surfaceState(reading);
+      field('world-temp').textContent = temperature(values.temperature_k);
+      const orbitDescription =
+        world.kind === 'moon'
+          ? 'Lua'
+          : effects.unbound_since !== null
+            ? 'Mundo errante há ' + duration(time - effects.unbound_since)
+            : 'Órbita ligada';
+      const reference = reading.orbitalReference;
+      const origin = !reference
+        ? 'do centro'
+        : reference === 'baricentro'
+          ? 'do baricentro'
+          : 'de ' + reference;
+      field('orbit-state').textContent =
+        orbitDescription + (orbit ? ' · ' + measure(orbit.distance_au) + ' UA ' + origin : '');
+      field('water').hidden = !climate.water_liters;
+      if (climate.water_liters) {
+        const shares = [values.liquid_liters, values.ice_liters, values.vapor_liters].map(
+          (amount) => (100 * amount) / climate.water_liters,
+        );
+        shares.forEach(
+          (percent, index) => (field('water-bar').children[index].style.width = percent + '%'),
+        );
+        field('water-key').replaceChildren(
+          ...['Líquido', 'Gelo', 'Vapor'].map((label, i) =>
+            item('span', label + ' ' + Math.round(shares[i]) + '%'),
+          ),
+        );
+      }
+      const life =
+        values.population >= 1
+          ? 'População · ' + value('population', values.population)
+          : effects.initial.population >= 1 ||
+              effects.history.some((event) => event.type === 'extinction')
+            ? 'Civilização extinta'
+            : 'Sem civilização';
+      field('life').textContent =
+        life + ' · Habitabilidade ' + value('habitability', values.habitability);
+      const count = effects.fragments.length;
+      const mass = effects.fragments.reduce((sum, moon) => sum + moon.mass_kg, 0);
+      field('belt').textContent = [
+        effects.rings_dispersed ? 'Anéis dispersos' : '',
+        count
+          ? 'Cinturão de ' + count + (count === 1 ? ' lua' : ' luas') + ' · ' + measure(mass) + ' kg'
+          : '',
+      ]
+        .filter(Boolean)
+        .join(' · ');
+      if (mode === 'history') return;
+      field('limits').hidden = !climate.outside;
+      const fields = ['temperature_k'];
+      if (!giant) fields.push('dry_pressure_bar', 'pressure_bar', 'melt_fraction');
+      if (!giant && (climate.water_liters || effects.lost_water_kg))
+        fields.push('liquid_liters', 'ice_liters', 'vapor_liters');
+      fields.push('habitability', 'population');
+      if (orbit) fields.push('distance_au');
+      if (orbit?.eccentricity != null) fields.push('eccentricity', 'energy_km2_s2');
+      const rows = fields.map((key) => {
+        const row = document.createElement('tr');
+        const current = values[key] ?? orbit?.[key];
+        row.append(
+          item('td', labels[key]),
+          item('td', value(key, effects.initial[key])),
+          item('td', value(key, current)),
+        );
+        return row;
+      });
+      field('world-values').replaceChildren(...rows);
+      field('escape').textContent =
+        effects.lost_dry_kg || effects.lost_water_kg
+          ? 'Perda para o espaço · ' +
+            measure(effects.lost_dry_kg) +
+            ' kg de ar seco e ' +
+            measure(effects.lost_water_kg) +
+            ' kg de água.'
+          : '';
+    }
+
+    return function show(world, reading, snapshot, editing) {
+      if (!snapshot.stellar_experiment && !reading?.effects) mode = 'climate';
+      const available = !editing && !!reading?.effects;
+      const selected = available ? mode : 'climate';
+      field('views').hidden = !available;
+      for (const name of modes)
+        field(name + '-tab').setAttribute('aria-pressed', String(selected === name));
+      const focused = selected !== 'climate';
+      field('temperature-card').hidden = focused;
+      field('world-report').hidden = !focused;
+      field('effects').hidden = selected !== 'effects';
+      field('history').hidden = selected !== 'history';
+      field('planet-table').hidden = focused;
+      if (available) showFronts(world, reading, snapshot);
+      else field('arrivals').hidden = field('quarter-hour').hidden = true;
+      if (focused) showWorld(world, reading, snapshot.time);
+      if (selected === 'history') showHistory(world, reading);
+      return focused;
+    };
+  }
+
+  const decimal = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 });
+  const signed = new Intl.NumberFormat('pt-BR', {
+    maximumFractionDigits: 2,
+    signDisplay: 'exceptZero',
+  });
+  const compact = new Intl.NumberFormat('pt-BR', {
+    notation: 'scientific',
+    maximumFractionDigits: 2,
+  });
+
+  function measure(value) {
+    return Math.abs(value) >= 1e5 || (value && Math.abs(value) < 0.01)
+      ? compact.format(value)
+      : decimal.format(value);
+  }
+  const temperature = (kelvin) => measure(kelvin - 273.15) + ' °C';
+  const duration = (days) => {
+    const value = measure(days);
+    return value + (value === '1' ? ' dia' : ' dias');
+  };
+
+  function drawHistory(field, reading, time) {
+    const { history, exposure, climate } = reading;
+    const since = exposure?.since ?? history[0]?.time ?? time;
+    const samples = history.filter((sample) => sample.time >= since && sample.time < time);
+    // O histórico climático é circular. Evitar uma reta entre o início do
+    // experimento e o primeiro ponto que sobreviveu à janela de 180 amostras.
+    if (
+      exposure &&
+      since < time &&
+      (!samples.length || samples[0].time > since) &&
+      (history.length < 180 || history[0].time < since)
+    )
+      samples.unshift({ time: since, temperature_k: exposure.initial_temperature_k });
+    const chart = field('curve');
+    chart.toggleAttribute('hidden', !samples.length);
+    if (!samples.length) return;
+    samples.push({ time, temperature_k: climate.temperature_k });
+    const span = time - samples[0].time;
+    const values = samples.map((sample) => sample.temperature_k);
+    const maximum = Math.max(...values);
+    const minimum = Math.min(...values);
+    // Manter pelo menos um décimo de grau no eixo para que o arredondamento
+    // não transforme uma variação imperceptível numa diagonal de ponta a ponta.
+    const padding = Math.max(0, 0.1 - (maximum - minimum)) / 2;
+    const high = maximum + padding;
+    const low = minimum - padding;
+    const y = (value) => 8 + (50 * (high - value)) / (high - low);
+    const line = samples
+      .map((sample) => {
+        const x = 4 + (177 * (sample.time - samples[0].time)) / span;
+        return x.toFixed(2) + ' ' + y(sample.temperature_k).toFixed(2);
+      })
+      .join(' L');
+    field('line').setAttribute('d', 'M' + line);
+    field('area').setAttribute('d', 'M' + line + ' V63 H4 Z');
+    field('last').setAttribute('cy', y(climate.temperature_k));
+    field('high').textContent = temperature(high);
+    field('low').textContent = temperature(low);
+    field('window').textContent = 'Há ' + duration(span);
+    chart.setAttribute(
+      'aria-label',
+      'Temperatura em ' +
+        duration(span) +
+        ', de ' +
+        temperature(values[0]) +
+        ' a ' +
+        temperature(climate.temperature_k) +
+        '. Mínima de ' +
+        temperature(minimum) +
+        ' e máxima de ' +
+        temperature(maximum) +
+        '.',
+    );
+  }
+
+  function showTemperature(field, reading, time, editing) {
+    const { climate, exposure } = reading;
+    const current = climate.temperature_k;
+    const difference = climate.equilibrium_k - current;
+    const steady = Math.abs(difference) < 0.01;
+    field('temperature-card').dataset.trend = steady ? 'steady' : difference > 0 ? 'hot' : 'cold';
+    field('current').textContent = temperature(current);
+    field('trend').textContent = steady
+      ? 'Estável'
+      : difference > 0
+        ? editing
+          ? 'Vai aquecer'
+          : 'Aquecendo'
+        : editing
+          ? 'Vai resfriar'
+          : 'Resfriando';
+    field('change').textContent = exposure
+      ? temperature(exposure.initial_temperature_k) +
+        ' no início · ' +
+        signed.format(current - exposure.initial_temperature_k) +
+        ' °C em ' +
+        duration(time - exposure.since)
+      : climate.model === 'giant'
+        ? 'Temperatura atual a 1 bar'
+        : 'Temperatura média atual';
+    field('target-label').textContent = editing ? 'Equilíbrio previsto' : 'Equilíbrio';
+    field('equilibrium').textContent = temperature(climate.equilibrium_k);
+    field('absorbed').textContent = measure(climate.absorbed_flux_w_m2) + ' W/m²';
+    field('interior').hidden = climate.model !== 'giant';
+    if (climate.model === 'giant')
+      field('internal').textContent = measure(climate.internal_flux_w_m2) + ' W/m²';
+    drawHistory(field, reading, time);
+  }
+
+  function setupStellarEnergy({ field, state, row, update, advance, kinds }) {
+    const panel = field('energy');
+    const select = field('world');
+    const lab = getLab();
+    const showEffects = setupStellarEffects({ field, update, measure, temperature });
+    let optionsKey;
+    let worldView;
+    panel.ontoggle = () => {
+      if (!panel.open) return;
+      update();
+      panel.scrollIntoView({ block: 'start' });
+    };
+    field('follow').onclick = () => {
+      field('settings').open = panel.open = true;
+      field('effects-tab').click();
+    };
+    select.onchange = update;
+    field('quarter-hour').onclick = () => advance(15 / (24 * 60));
+    field('day').onclick = () => advance(1);
+    field('month').onclick = () => advance(30);
+
+    function chooseWorld(bodies) {
+      const worlds = bodies.filter(
+        (b) => b.kind === 'planet' || (b.kind === 'moon' && lab.supported(b)),
+      );
+      const key = JSON.stringify(worlds.map((b) => [b.id, b.name, b.parent]));
+      // Conservar o foco e a seleção nas atualizações periódicas da bancada.
+      if (key !== optionsKey) {
+        optionsKey = key;
+        const chosen =
+          worlds.find((b) => b.id === select.value) ??
+          worlds.find((b) =>
+            b.environment?.stellar_effects?.fragments.some((moon) => moon.id === select.value),
+          ) ??
+          worlds.find((b) => b.name === 'Terra') ??
+          worlds[0];
+        const names = new Map(bodies.map((b) => [b.id, b.name]));
+        select.replaceChildren(
+          ...worlds.map((b) => {
+            const parent = b.kind === 'moon' && names.get(b.parent);
+            return new Option(parent ? b.name + ' · ' + parent : b.name, b.id);
+          }),
+        );
+        if (chosen) select.value = chosen.id;
+      }
+      return worlds.find((b) => b.id === select.value);
+    }
+
+    function showSources(reading, editing) {
+      const { rows, past, total, exposure } = reading;
+      const measuring = exposure && !editing;
+      const energy = (joules) => (measuring ? joules / 1e6 : null);
+      const lines = rows.map(({ source, flux, energy_j_m2 }) =>
+        row(
+          source.kind === 'star' ? source.name : source.name + ' · ' + kinds[source.kind],
+          flux,
+          energy(energy_j_m2),
+        ),
+      );
+      const transientEnergy = reading.effects?.kilonova_j_m2 ?? 0;
+      if (
+        reading.transient ||
+        transientEnergy ||
+        reading.effects?.fronts.some((f) => f.kind === 'kilonova')
+      )
+        lines.push(row('Quilonova', reading.transient, energy(transientEnergy)));
+      if (measuring && past) lines.push(row('Fontes anteriores', null, energy(past)));
+      if (lines.length > 1)
+        lines.push(
+          row(
+            'Total',
+            total,
+            energy(rows.reduce((sum, entry) => sum + entry.energy_j_m2, past + transientEnergy)),
+          ),
+        );
+      field('source-caption').textContent = editing ? 'Fluxo previsto' : 'Radiação incidente';
+      field('contributions').replaceChildren(...lines);
+      field('energy-hint').textContent = editing
+        ? 'Aplique a mudança para medir seus efeitos.'
+        : measuring
+          ? 'W/m² agora · MJ/m² acumulados desde o início da medição.'
+          : 'A energia começa a acumular ao aplicar o experimento.';
+    }
+
+    return function showEnergy(preview, captured, editing) {
+      if (!panel.open) return;
+      const snapshot = state();
+      const baseline = snapshot.stellar_experiment?.before ?? snapshot;
+      const originals = new Map(baseline.bodies.map((b) => [b.id, b]));
+      const before = baseline.bodies.filter(stellarSource);
+      const sources = snapshot.bodies
+        .filter((b) => stellarSource(b) && !captured.includes(b))
+        .map((b) => (b.id === preview.id ? preview : b));
+      field('flux-column').textContent = editing ? 'Previsão' : 'Agora';
+      field('flux').replaceChildren(
+        ...snapshot.bodies
+          .filter((b) => b.kind === 'planet')
+          .map((planet) => {
+            const previous = originals.get(planet.id);
+            return row(
+              planet.name,
+              previous
+                ? incidentRadiation(previous, before).total +
+                    kilonovaFlux(previous.environment?.stellar_effects?.fronts, baseline.time)
+                : null,
+              captured.includes(planet)
+                ? null
+                : incidentRadiation(planet, sources).total +
+                    kilonovaFlux(planet.environment?.stellar_effects?.fronts, snapshot.time),
+            );
+          }),
+      );
+      const world = chooseWorld(snapshot.bodies);
+      const absorbed = captured.includes(world);
+      const reading = world && !absorbed ? lab.stellarReading(world, snapshot, sources) : null;
+      const available = reading?.climate.supported;
+      field('energy-note').textContent = !world
+        ? 'Nenhum mundo disponível.'
+        : absorbed
+          ? 'A expansão absorverá este mundo.'
+          : !available
+            ? 'Sem modelo térmico para este corpo.'
+            : editing
+              ? 'Prévia do fluxo e do equilíbrio. A curva mostra as temperaturas já medidas.'
+              : '';
+      select.disabled = !world;
+      field('thermal').hidden = !available;
+      field('steps').hidden = editing || (!snapshot.stellar_experiment && !reading?.effects);
+      const focused = showEffects(world, reading, snapshot, editing);
+      field('sources').hidden = field('energy-hint').hidden = !reading || focused;
+      if (available) showTemperature(field, reading, snapshot.time, editing);
+      if (reading) showSources(reading, editing);
+      if (!focused) return;
+      if (worldView?.id !== world.id)
+        worldView = { id: world.id, ...getPlanetRenderer().homeView(world, snapshot.time) };
+      return worldView;
+    };
+  }
+
+  function orbitLabel(index) {
+    const inner =
+      index < 4
+        ? Array.from({ length: index + 1 }, (_, i) => componentLabel(i)).join('')
+        : 'A…' + componentLabel(index);
+    return inner + ' + ' + componentLabel(index + 1);
+  }
+
+  function setupStellarBinary({
+    $,
+    state,
+    api,
+    refresh,
+    format,
+    renderer,
+    rgba,
+    sceneState,
+    advance,
+    frameSystem,
+  }) {
+    const field = (name) => $('binary-' + name);
+    const action = field('action');
+    const world = field('world');
+    const model = field('profile');
+    const orbitSelect = field('orbit');
+    const shot = {
+      binary: true,
+      draft: true,
+      view: { yaw: 0, pitch: 0.84, zoom: 1 },
+      render(ctx, width, height, now, cinema, view) {
+        const current = state();
+        if (!shot.draft && (current.time !== lastTime || current.revision !== lastRevision))
+          setSystem(stellarSystem(current.bodies));
+        if (focused)
+          drawBinaryView(
+            ctx,
+            width,
+            height,
+            focused,
+            tracks,
+            view,
+            current,
+            renderer,
+            rgba,
+            sceneState,
+          );
+      },
+    };
+    let system, focused, tracks, lastTime, lastRevision, worldOptions, configuredFor;
+    let focusId = null;
+    let adding = false;
+    let busy = false;
+
+    function setSystem(next) {
+      system = next;
+      focused = null;
+      if (!system) return;
+      const index = shot.draft ? -1 : system.orbits.findIndex((o) => o.companion.id === focusId);
+      const orbits = index < 0 ? system.orbits : system.orbits.slice(0, index + 1);
+      focused = {
+        orbits,
+        center: orbits.at(-1).center,
+        stars: system.stars.slice(0, orbits.length + 1),
+      };
+      tracks = orbits.flatMap(binaryTracks);
+      lastTime = state().time;
+      lastRevision = state().revision;
+    }
+    /** @returns {import('../../types/commands').CommandData['stellar-binary']} */
+    function inputs() {
+      return {
+        name: field('name').value,
+        ...(getBinaryProfiles().profiles[model.value]?.brownDwarf ? { brownDwarf: true } : {}),
+        mass: field('mass').value,
+        radius: field('radius').value,
+        temperature: field('temperature').value,
+        separationAu: field('separation').value,
+        speedRatio: field('speed').value,
+        phaseDegrees: field('phase').value,
+      };
+    }
+    function chooseProfile() {
+      const profile = getBinaryProfiles().profiles[model.value];
+      if (!profile) return;
+      for (const key of ['mass', 'radius', 'temperature']) field(key).value = profile[key];
+    }
+    function initialize(active) {
+      const presets = getBinaryProfiles();
+      const count = active?.stars.length ?? 1;
+      const suggestion = active && presets.outer[(count - 2) % presets.outer.length];
+      model.replaceChildren(
+        ...presets.profiles.map((profile, i) => new Option(profile.label, String(i))),
+        new Option('Personalizada', 'custom'),
+      );
+      model.value = String(suggestion?.profile ?? 0);
+      chooseProfile();
+      field('name').value = availableCompanionName(state().bodies, suggestion?.name ?? 'Companheira');
+      field('separation').value = active
+        ? Number(Math.min(1000, systemSpan(active) * presets.separationFactor).toPrecision(6))
+        : presets.separationAu;
+      field('speed').value = presets.speedRatio;
+      field('phase').value = suggestion?.phaseDegrees ?? presets.phaseDegrees;
+      field('reference').textContent = active
+        ? 'Separação e velocidade em relação ao baricentro das ' +
+          count +
+          ' estrelas atuais. A gravidade mútua pode alterar as órbitas.'
+        : 'Use 1× para uma órbita circular. A separação é medida entre os centros das estrelas.';
+      field('create').textContent = active
+        ? 'Adicionar ' + (count + 1) + 'ª estrela'
+        : 'Criar sistema binário';
+      configuredFor = [state().system_id, count].join('/');
+    }
+    function showFlux() {
+      const planets = state().bodies.filter((body) => body.kind === 'planet');
+      field('radiation').hidden = field('energy').hidden = !planets.length;
+      if (!planets.length) return;
+      const options = JSON.stringify(planets.map((body) => [body.id, body.name]));
+      if (worldOptions !== options) {
+        const choice =
+          planets.find((b) => b.id === world.value) ??
+          planets.find((b) => b.name === 'Terra') ??
+          planets[0];
+        world.replaceChildren(...planets.map((body) => new Option(body.name, body.id)));
+        world.value = choice.id;
+        worldOptions = options;
+      }
+      const planet = planets.find((b) => b.id === world.value);
+      const { total, contributions } = incidentRadiation(planet, system.stars);
+      const bar = field('flux-bar');
+      const split = field('flux-split');
+      if (bar.childElementCount !== contributions.length) {
+        bar.replaceChildren(...contributions.map(() => document.createElement('span')));
+        split.replaceChildren(...contributions.map(() => document.createElement('span')));
+      }
+      contributions.forEach(({ source, flux }, index) => {
+        const segment = bar.children[index];
+        const label = split.children[index];
+        segment.style.background = label.style.color = componentColor(index);
+        segment.style.width = (total ? (100 * flux) / total : 0) + '%';
+        label.title = source.name;
+        label.textContent = componentLabel(index) + ' · ' + format(flux) + ' W/m²';
+      });
+      field('total').textContent =
+        (system.stars.length === 2 ? 'Soma do par' : 'Soma das estrelas') +
+        ' · ' +
+        format(total) +
+        ' W/m²';
+    }
+    function showFocus() {
+      const multiple = system.stars.length > 2;
+      field('focus').hidden = !multiple || shot.draft;
+      if (!field('focus').hidden) {
+        if (
+          orbitSelect.length !== system.orbits.length ||
+          system.orbits.some((o, i) => orbitSelect.options[i].value !== o.companion.id)
+        )
+          orbitSelect.replaceChildren(
+            ...system.orbits.map((o, i) => new Option(orbitLabel(i), o.companion.id)),
+          );
+        orbitSelect.value = focused.orbits.at(-1).companion.id;
+      }
+      if (shot.draft) field('mode').textContent = 'Prévia da órbita';
+      else if (focused.stars.length < system.stars.length)
+        field('mode').textContent =
+          focused.stars.length + ' de ' + system.stars.length + ' estrelas em foco';
+      else if (multiple)
+        field('mode').textContent = system.stars.length + ' estrelas · gravidade mútua';
+      else
+        field('mode').textContent = system.inner.periodDays
+          ? 'Sistema em órbita'
+          : 'Encontro estelar';
+      field('guide').textContent = multiple
+        ? 'O alvo marca o baricentro em foco. A linha tracejada acompanha o grupo interno. As curvas e os saltos em anos são aproximados. Avance em dias para observar as perturbações.'
+        : 'O alvo marca o centro de massa. Os discos são ampliados. Arraste para girar e use a roda ou a pinça para aproximar.';
+    }
+    function describe() {
+      const { distanceAu, periodDays, speed, eccentricity } = focused.orbits.at(-1);
+      showFocus();
+      field('title').textContent = system.stars
+        .map((star, i) => componentLabel(i) + ' · ' + star.name)
+        .join('  +  ');
+      field('distance').textContent = format(distanceAu) + ' UA';
+      field('period').textContent = periodDays ? format(periodDays) + ' dias' : 'Sem volta fechada';
+      field('velocity').textContent = format(auPerDayToKmPerSecond(speed)) + ' km/s';
+      field('eccentricity').textContent = format(eccentricity < 1e-6 ? 0 : eccentricity);
+      field('total-mass').textContent = format(system.center.mass) + ' M☉';
+      field('luminosity').textContent =
+        format(system.stars.reduce((sum, star) => sum + luminositySolar(star), 0)) + ' L☉';
+      showFlux();
+    }
+    function showActions(impact) {
+      const multiple = system.stars.length > 2;
+      const { periodDays } = focused.orbits.at(-1);
+      const canOrbit = periodDays && periodDays >= 0.04 && periodDays <= 365;
+      field('quarter').textContent = canOrbit ? '+¼ volta' : '+7 dias';
+      field('turn').textContent = canOrbit ? '+1 volta' : '+30 dias';
+      field('quarter').onclick = () => advance(canOrbit ? periodDays / 4 : 7, field('steps'));
+      field('turn').onclick = () => advance(canOrbit ? periodDays : 30, field('steps'));
+      field('frame').textContent = multiple
+        ? 'Enquadrar sistema na vista orbital'
+        : 'Enquadrar par na vista orbital';
+      field('impact').textContent = multiple ? 'Provocar colisão de A e B' : 'Provocar colisão';
+      field('impact').hidden = !!state().stellar_experiment?.beforeBinaryImpact;
+      field('add').hidden = field('impact').hidden && !impact;
+      field('impact-hint').hidden = !!impact;
+      field('impact-hint').textContent = field('impact').hidden
+        ? 'Aproximação iniciada. Avance em dias para acompanhar o encontro ou desfaça para retomar a órbita.'
+        : 'Queda frontal em cerca de ' +
+          format(headOnApproach(system.inner).days) +
+          ' dias. O comando avança até 30 dias e permite desfazer.';
+    }
+    function showMerger(impact) {
+      const survivor = state().bodies.find((body) => body.id === impact.survivor);
+      const before = state().stellar_experiment.beforeBinaryImpact.bodies;
+      const primary = before.find((body) => body.id === impact.survivor);
+      const dwarf = before.find((body) => body.id === impact.removed)?.brown_dwarf;
+      let temperature = '';
+      if (dwarf && primary && survivor) {
+        const beforeK = stellarValues(primary).temperature;
+        const afterK = stellarValues(survivor).temperature;
+        const label = afterK > beforeK ? 'Aquecimento ilustrativo' : 'Temperatura efetiva';
+        temperature = ' · ' + label + ' de ' + format(beforeK) + ' K para ' + format(afterK) + ' K';
+      }
+      field('result').textContent =
+        impact.names.join(' + ') +
+        ' · ' +
+        format(impact.speed_kms) +
+        ' km/s no contato · ' +
+        format(impact.energy_j) +
+        ' J' +
+        (survivor ? ' · Massa final de ' + format(survivor.mass) + ' M☉' : '') +
+        temperature +
+        '.';
+    }
+    function update() {
+      if (!action.open || action.hidden) return;
+      const snapshot = state();
+      const active = stellarSystem(snapshot.bodies);
+      const prior = snapshot.stellar_experiment?.beforeBinaryImpact;
+      const impact =
+        prior &&
+        snapshot.events.findLast(
+          (event) =>
+            event.time >= prior.time &&
+            event.pre_contact?.target.kind === 'star' &&
+            event.pre_contact?.projectile.kind === 'star',
+        );
+      if (!active || (prior && !impact)) adding = false;
+      shot.draft = adding || !active;
+      field('fields').hidden = field('create').hidden = !adding && (!!active || !!impact);
+      field('cancel').hidden = !adding;
+      field('live').hidden = shot.draft;
+      field('outcome').hidden = !impact || adding;
+      field('warning').textContent = '';
+      field('readings').hidden = field('guide').hidden = true;
+      if (sceneState.stellarShot === shot) sceneState.stellarShot = null;
+      if (impact && !adding) {
+        showMerger(impact);
+        field('restore').textContent = active
+          ? '↶ Restaurar o sistema anterior'
+          : '↶ Restaurar as duas estrelas';
+        if (!active) return;
+      }
+      try {
+        if (shot.draft && configuredFor !== [snapshot.system_id, active?.stars.length ?? 1].join('/'))
+          initialize(active);
+        setSystem(shot.draft ? predictBinary(snapshot.bodies, inputs()) : active);
+        describe();
+        sceneState.stellarShot = shot;
+        field('readings').hidden = field('guide').hidden = false;
+        field('create').disabled = busy;
+        field('impact').disabled = busy;
+        if (!shot.draft) showActions(impact);
+      } catch (error) {
+        if (active) {
+          setSystem(active);
+          sceneState.stellarShot = shot;
+        }
+        field('warning').textContent = error.message;
+        field('create').disabled = field('impact').disabled = true;
+      }
+    }
+    action.ontoggle = () => {
+      adding = false;
+      focusId = null;
+      if (!action.open) {
+        if (sceneState.stellarShot === shot) sceneState.stellarShot = null;
+        return;
+      }
+      shot.view = { yaw: 0, pitch: 0.84, zoom: 1 };
+      refresh();
+      action.scrollIntoView({ block: 'start' });
+    };
+    field('add').onclick = () => {
+      adding = true;
+      configuredFor = null;
+      shot.view.zoom = 1;
+      update();
+      field('fields').scrollIntoView({ block: 'start' });
+    };
+    field('cancel').onclick = () => {
+      adding = false;
+      update();
+      field('summary').scrollIntoView({ block: 'start' });
+    };
+    orbitSelect.onchange = () => {
+      focusId = orbitSelect.value;
+      shot.view.zoom = 1;
+      update();
+    };
+    field('fields').oninput = ({ target }) => {
+      if (target === model) chooseProfile();
+      else if (['mass', 'radius', 'temperature'].some((name) => field(name) === target))
+        model.value = 'custom';
+      update();
+    };
+    world.onchange = showFlux;
+    field('energy').onclick = () => {
+      $('stellar-settings').open = $('stellar-energy').open = true;
+      refresh();
+      $('stellar-world').value = world.value;
+      $('stellar-climate-tab').click();
+      $('stellar-energy').scrollIntoView({ block: 'start' });
+    };
+    field('day').onclick = () => advance(1, field('steps'));
+    field('frame').onclick = () => frameSystem(system);
+    field('restore').onclick = () => $('stellar-undo').click();
+
+    async function apply(impact) {
+      if (busy) return;
+      busy = field('create').disabled = field('impact').disabled = true;
+      try {
+        if (impact) await api('stellar-binary-impact');
+        else await api('stellar-binary', inputs());
+        if (!sceneState.stellarPreview) return;
+        adding = false;
+        focusId = null;
+        shot.view.zoom = 1;
+        busy = false;
+        refresh();
+        field(impact && !field('outcome').hidden ? 'outcome' : 'summary').scrollIntoView({
+          block: 'start',
+        });
+      } catch (error) {
+        field('warning').textContent = error.message;
+      } finally {
+        busy = field('create').disabled = field('impact').disabled = false;
+      }
+    }
+    field('create').onclick = () => apply(false);
+    field('impact').onclick = () => apply(true);
+    return { update };
+  }
+
+  /** @import {BodyKind, CelestialBody, CollisionEvent} from '../../types/simulation' */
+  /** @import {CommandData} from '../../types/commands' */
+
+  // Limiar didático para o resultado final, sem prever o tempo de colapso,
+  // a equação de estado nuclear ou as perdas de massa por ondas e neutrinos.
+  const neutronMassLimit = 2.3;
+
+  /** @param {BodyKind | undefined} kind */
+  function neutronKind(kind) {
+    return kind === 'neutron_star' || kind === 'pulsar' || kind === 'magnetar';
+  }
+
+  /** @param {CollisionEvent} event */
+  function isKilonovaContact(event) {
+    return (
+      (event.ejected_mass_solar ?? 0) > 0 &&
+      neutronKind(event.pre_contact?.target.kind) &&
+      neutronKind(event.pre_contact?.projectile.kind)
+    );
+  }
+
+  /** @param {number} primaryMass Massa A em M☉.
+   * @param {number} secondaryMass Massa B em M☉.
+   * @param {number} ejected Massa ejetada em M☉.
+   * @param {number} emitted Dias do cenário no contato. */
+  function remnantBalance(primaryMass, secondaryMass, ejected, emitted) {
+    const remaining = primaryMass + secondaryMass - ejected;
+    // Evitar mudar de classe por um erro de arredondamento na soma decimal.
+    /** @type {'black_hole' | 'neutron_star'} */
+    const kind = remaining > neutronMassLimit + 4 * Number.EPSILON ? 'black_hole' : 'neutron_star';
+    return { primaryMass, secondaryMass, ejected, remaining, kind, emitted };
+  }
+
+  /** @param {CommandData['kilonova']} input
+   * @param {number} emitted Dias do cenário no contato. */
+  function kilonovaBalance(input, emitted) {
+    const primaryMass = validateNumber(input.primaryMass, 'Massa A (M☉)', 1, neutronMassLimit);
+    const secondaryMass = validateNumber(input.secondaryMass, 'Massa B (M☉)', 1, neutronMassLimit);
+    const ejected = validateNumber(input.ejected, 'Massa ejetada (M☉)', 0.001, 0.1);
+    return remnantBalance(primaryMass, secondaryMass, ejected, emitted);
+  }
+
+  /** @param {CelestialBody} center
+   * @param {ReturnType<typeof remnantBalance>} report */
+  function neutronRemnant(center, report) {
+    const result = predictStar(
+      center,
+      { mode: 'free', kind: report.kind, mass: report.remaining },
+      report.emitted,
+    );
+    return { report, result };
+  }
+
+  /** O par de laboratório tem o baricentro e o movimento da estrela original.
+   * A ejeção é simétrica nesse referencial. Não há impulso residual.
+   * @param {CelestialBody | undefined} center
+   * @param {CommandData['kilonova']} input
+   * @param {number} time */
+  function predictKilonova(center, input, time) {
+    if (!center || (center.kind !== 'star' && !neutronKind(center.kind)))
+      throw new Error('Escolha uma estrela ou uma estrela de nêutrons no centro do sistema.');
+    return neutronRemnant(center, kilonovaBalance(input, time));
+  }
+
+  /** Espiral quase circular na aproximação de quadrupolo. A separação a
+   * satisfaz da/dt = -K/a³. Integrar a frequência kepleriana dá uma fase
+   * proporcional a a₀^(5/2) − a^(5/2). Encerrar ao toque dos raios adotados.
+   * @param {ReturnType<typeof kilonovaBalance>} report
+   * @param {number} fraction Fração do intervalo até o contato. */
+  function neutronOrbit(report, fraction) {
+    const primaryKg = report.primaryMass * SOLAR_MASS_KG;
+    const secondaryKg = report.secondaryMass * SOLAR_MASS_KG;
+    const mu = GRAVITATIONAL_CONSTANT_SI * (primaryKg + secondaryKg);
+    const decay =
+      (64 * GRAVITATIONAL_CONSTANT_SI ** 2 * primaryKg * secondaryKg * mu) /
+      (5 * (LIGHT_KM_PER_SECOND * 1000) ** 5);
+    const contactM = 2 * neutronRadiusKm * 1000;
+    const initialM = 4 * contactM;
+    const span = initialM ** 4 - contactM ** 4;
+    const remaining = 1 - Math.min(1, Math.max(0, fraction));
+    const separationM = (contactM ** 4 + remaining * span) ** 0.25;
+    return {
+      separationKm: separationM / 1000,
+      secondsLeft: (remaining * span) / (4 * decay),
+      waveHz: Math.sqrt(mu / separationM ** 3) / Math.PI,
+      phaseFraction: (initialM ** 2.5 - separationM ** 2.5) / (initialM ** 2.5 - contactM ** 2.5),
+    };
+  }
+
+  const turn$1 = 2 * Math.PI;
+  const colors = ['#75dcff', '#beaeff'];
+
+  function drawOrbitLabel(ctx, star, label, offset) {
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '600 13px system-ui, sans-serif';
+    ctx.lineWidth = 4;
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = '#040a18';
+    ctx.fillStyle = star.color;
+    ctx.strokeText(label, star.x, star.y + offset);
+    ctx.fillText(label, star.x, star.y + offset);
+    ctx.restore();
+  }
+
+  // As cristas sugerem a fase orbital. A distância entre elas não representa
+  // o comprimento de onda físico, muito maior que o par no início do filme.
+  function waveTexture() {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 1024;
+    const ctx = canvas.getContext('2d');
+    const scale = canvas.width / 4;
+    ctx.translate(scale * 2, scale * 2);
+    ctx.scale(scale, scale);
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 2; i++) {
+      ctx.rotate(Math.PI);
+      const intensity = ctx.createRadialGradient(0, 0, 0.2, 0, 0, 1.92);
+      intensity.addColorStop(0, colors[i] + '00');
+      intensity.addColorStop(0.17, colors[i] + 'a0');
+      intensity.addColorStop(0.56, colors[i] + '51');
+      intensity.addColorStop(1, colors[i] + '00');
+      ctx.strokeStyle = intensity;
+      ctx.beginPath();
+      for (let j = 0; j <= 480; j++) {
+        const theta = (-turn$1 * j) / 176;
+        const radius = 0.25 + (1.7 * j) / 480;
+        ctx.lineTo(radius * Math.cos(theta), radius * Math.sin(theta));
+      }
+      for (const width of [0.13, 0.048, 0.019, 0.004]) {
+        ctx.globalAlpha = width > 0.02 ? 0.12 : 0.43;
+        ctx.lineWidth = Math.max(1 / scale, width);
+        ctx.stroke();
+      }
+    }
+    return canvas;
+  }
+
+  let waves;
+  function drawWaves(ctx, size, angle, pitch, strength) {
+    waves ??= waveTexture();
+    ctx.save();
+    ctx.scale(size, -size * Math.sin(pitch));
+    ctx.rotate(angle);
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = strength;
+    ctx.drawImage(waves, -2, -2, 4, 4);
+    ctx.restore();
+  }
+
+  function drawWake(ctx, star, pitch, size, progress, strength) {
+    const { angle, radius, distance, color } = star;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round';
+    const sin = Math.sin(pitch);
+    const cos = Math.cos(pitch);
+    // Filamentos que se abrem para trás no plano orbital, com pequenas
+    // oscilações verticais. A semente depende da fibra, não do quadro.
+    for (let i = 0; i < 38; i++) {
+      const strand = Math.sin(i * 17.8);
+      const far = i % 5 === 0;
+      const length = (1.65 + Math.cos(i * 13.57)) * (0.6 + progress * 0.65);
+      const spread = 0.66 * strand;
+      const vertical = Math.sin(i * 45.7 + progress * 8) * 0.38;
+      const end = angle - length;
+      const origin = distance + radius * (0.4 + spread);
+      const reach = origin + length * size * 0.16;
+      const gradient = ctx.createLinearGradient(
+        star.x,
+        star.y,
+        Math.cos(end) * reach,
+        -Math.sin(end) * reach * sin - vertical * radius * cos,
+      );
+      gradient.addColorStop(0, color);
+      gradient.addColorStop(1, color + '00');
+      ctx.strokeStyle = gradient;
+      ctx.globalAlpha = strength * (far ? 0.065 : 0.18 + 0.13 * Math.sin(i));
+      ctx.lineWidth = far ? radius * 0.38 : 0.6 + radius * 0.022 * (1 + strand);
+      ctx.beginPath();
+      for (let j = 0; j <= 24; j++) {
+        const u = j / 24;
+        const theta = angle - length * u;
+        const r = origin + (reach - origin) * u;
+        const height = radius * (vertical + u * 0.15 * Math.sin(i + u * 8 + angle));
+        ctx.lineTo(r * Math.cos(theta), -r * Math.sin(theta) * sin - height * cos);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawNeutronOrbit(ctx, report, frame, view, size, compact) {
+    const { yaw, pitch, showLabels } = view;
+    const { orbit, progress, joined, preview } = frame;
+    // Comprimir o número de voltas sem trocar a separação nem a frequência
+    // indicadas pelo modelo. Uma única escala para os dois raios e a órbita.
+    const angle = yaw + 0.43 + 2.45 * turn$1 * orbit.phaseFraction;
+    const scale = (size * (1.28 + 0.55 * ease(progress))) / (8 * neutronRadiusKm);
+    const radius = scale * neutronRadiusKm;
+    const separation = orbit.separationKm * scale * (1 - joined);
+    const fraction = report.secondaryMass / (report.primaryMass + report.secondaryMass);
+    const stars = [-fraction, 1 - fraction].map((weight, index) => {
+      const distance = Math.abs(weight) * separation;
+      return {
+        index,
+        kind: 'neutron_star',
+        color: colors[index],
+        angle: angle + (index ? 0 : Math.PI),
+        distance,
+        radius,
+        x: weight * separation * Math.cos(angle),
+        y: -weight * separation * Math.sin(angle) * Math.sin(pitch),
+        z: weight * separation * Math.sin(angle) * Math.cos(pitch),
+      };
+    });
+    drawWaves(ctx, size, angle, pitch, (0.64 + progress * 0.32) * (1 - joined));
+    for (const star of stars) drawWake(ctx, star, pitch, size, progress, 1 - joined);
+    for (const star of stars.sort((a, b) => a.z - b.z)) {
+      ctx.save();
+      ctx.translate(star.x, star.y);
+      // Alongamento de maré ilustrativo nos últimos instantes.
+      const axis = Math.atan2(Math.sin(angle) * -Math.sin(pitch), Math.cos(angle));
+      const stretch = 1 + 0.13 * ((2 * neutronRadiusKm) / orbit.separationKm) ** 3;
+      ctx.rotate(axis);
+      ctx.scale(stretch, 1 / Math.sqrt(stretch));
+      ctx.globalAlpha = 1 - joined;
+      compact(ctx, star, 0, 0, radius, progress * 7 + star.index * 2);
+      ctx.restore();
+    }
+    if (!preview || !showLabels) return;
+    for (const star of stars) {
+      const mass = star.index ? report.secondaryMass : report.primaryMass;
+      const label = (star.index ? 'B' : 'A') + ' · ' + mass.toLocaleString('pt-BR') + ' M☉';
+      const sign = star.y === 0 ? (star.index ? -1 : 1) : Math.sign(star.y);
+      drawOrbitLabel(ctx, star, label, sign * (radius + 22));
+    }
+  }
+
+  const turn = 2 * Math.PI;
+  const knotsPerStream = 38;
+
+  // Ventos polares azuis e duas caudas de maré avermelhadas no plano do
+  // par. A geometria é ilustrativa. Inclinação e azimute só mudam a vista.
+  function buildCloud(polar) {
+    let seed = polar ? 19482 : 5297;
+    const random = () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+    const knots = [];
+    for (let i = 0; i < 120; i++) {
+      const sign = i % 2 ? 1 : -1;
+      const angle = turn * random();
+      const speed = 0.62 + 0.42 * random();
+      const latitude = random() - 0.5;
+      const ripple = random() * turn;
+      const density = 0.55 + random() * 0.9;
+      const length = 0.31 + random() * 0.69;
+      for (let j = 0; j < knotsPerStream; j++) {
+        const s = (j / (knotsPerStream - 1)) * length;
+        const turbulence = 0.048 * Math.sin(13 * s + ripple) + 0.02 * Math.sin(34 * s + angle);
+        const radius = polar
+          ? speed * (0.26 + 0.37 * Math.sin(s * Math.PI) + latitude * 0.28)
+          : speed * (0.35 + 0.76 * s);
+        const theta = polar
+          ? angle + sign * s + turbulence
+          : (i % 2) * Math.PI - 3.8 * s + latitude * 1.1 + turbulence * 2;
+        const z = polar
+          ? sign * speed * (0.23 + s) * (1 + turbulence)
+          : (latitude * 0.4 + turbulence + 0.09 * Math.sin(8 * s + angle)) * radius;
+        const width = random();
+        const hot = random() < 0.17;
+        const size = 0.012 + 0.13 * width ** 2;
+        const distance = radius + turbulence + (random() - 0.5) * size;
+        knots.push({
+          x: distance * Math.cos(theta),
+          y: distance * Math.sin(theta),
+          z: z + (random() - 0.5) * size,
+          size,
+          density,
+          hot,
+          projectedX: 0,
+          projectedY: 0,
+          alpha: (0.09 + 0.45 * (1 - width) ** 3) * (hot ? 1 : 0.78) * (1.15 - s * 0.58),
+        });
+      }
+    }
+    return knots;
+  }
+
+  // Manter alguns fios e grumos brilhantes na resolução da tela. Os pontos
+  // são as projeções da mesma corrente que alimenta o volume difuso.
+  function drawFilaments(ctx, knots, polar, radius, intensity) {
+    ctx.save();
+    ctx.scale(radius, radius);
+    ctx.strokeStyle = polar ? '#86e7ff' : '#ffe2a8';
+    ctx.lineCap = 'round';
+    ctx.lineWidth = Math.max(0.7 / radius, 0.003);
+    for (let start = 0; start < knots.length; start += 5 * knotsPerStream) {
+      const first = knots[start];
+      ctx.beginPath();
+      ctx.moveTo(first.projectedX, first.projectedY);
+      for (let j = 1; j < knotsPerStream - 2; j += 2) {
+        const a = knots[start + j];
+        const b = knots[start + j + 2];
+        ctx.quadraticCurveTo(
+          a.projectedX,
+          a.projectedY,
+          (a.projectedX + b.projectedX) / 2,
+          (a.projectedY + b.projectedY) / 2,
+        );
+      }
+      ctx.globalAlpha = 0.105 * intensity * first.density;
+      ctx.stroke();
+    }
+    ctx.fillStyle = ctx.strokeStyle;
+    ctx.globalAlpha = 0.55 * intensity;
+    for (const knot of knots) {
+      if (!knot.hot) continue;
+      const diameter = Math.max(0.8 / radius, 0.004 + knot.alpha * 0.006);
+      ctx.fillRect(
+        knot.projectedX - diameter / 2,
+        knot.projectedY - diameter / 2,
+        diameter,
+        diameter,
+      );
+    }
+    ctx.restore();
+  }
+
+  // Acumular a densidade antes de convertê-la em cor. Somar milhares de
+  // imagens diretamente em 8 bits satura o centro e apaga os filamentos.
+  // A tabela de emissão mantém as regiões densas distintas nas duas bandas.
+  function emissionTable(polar) {
+    const table = new Uint8ClampedArray(4096 * 4);
+    for (let i = 0; i < 4096; i++) {
+      const column = i / 255;
+      const faint = 1 - Math.exp(-1.55 * column);
+      const warm = 1 - Math.exp(-0.65 * column);
+      const bright = 1 - Math.exp(-0.16 * column);
+      table[4 * i] = polar ? 38 * faint + 175 * bright : 252 * faint;
+      table[4 * i + 1] = polar ? 220 * warm + 31 * bright : 103 * warm + 117 * bright;
+      table[4 * i + 2] = polar ? 252 * faint : 48 * faint + 65 * bright ** 2;
+      table[4 * i + 3] = 255;
+    }
+    return new Uint32Array(table.buffer);
+  }
+
+  // Projetar as nuvens difusas em grades menores. Cada grumo ocupa no
+  // máximo 9 × 9 amostras. Reunir as escalas por interpolação bilinear antes
+  // de converter a densidade em cor preserva o brilho e evita halos quadrados.
+  function expand(coarse, fine) {
+    const width = coarse.width;
+    const low = coarse.column;
+    const high = fine.column;
+    for (let y = 0; y < width - 1; y++) {
+      let from = y * width;
+      let to = 4 * y * width;
+      for (let x = 0; x < width - 1; x++, from++, to += 2) {
+        const a = low[from],
+          b = low[from + 1];
+        const c = low[from + width],
+          d = low[from + width + 1];
+        high[to] += a;
+        high[to + 1] += 0.5 * (a + b);
+        high[to + fine.width] += 0.5 * (a + c);
+        high[to + fine.width + 1] += 0.25 * (a + b + c + d);
+      }
+    }
+  }
+
+  function deposit({ column, width }, cx, cy, radius, amount) {
+    const left = Math.max(0, Math.ceil(cx - radius));
+    const right = Math.min(width - 1, Math.floor(cx + radius));
+    const top = Math.max(0, Math.ceil(cy - radius));
+    const bottom = Math.min(width - 1, Math.floor(cy + radius));
+    const inverse = 1 / (radius * radius);
+    for (let y = top; y <= bottom; y++) {
+      const line = 1 - (y - cy) ** 2 * inverse;
+      const offset = y * width;
+      for (let x = left; x <= right; x++) {
+        const weight = line - (x - cx) ** 2 * inverse;
+        if (weight > 0) {
+          const square = weight * weight;
+          column[offset + x] += amount * square * square * weight;
+        }
+      }
+    }
+  }
+
+  function cloudRenderer(polar) {
+    const knots = buildCloud(polar);
+    const colors = emissionTable(polar);
+    const width = 384;
+    const extent = 1.62;
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = width;
+    const context = canvas.getContext('2d', { alpha: false });
+    const image = context.createImageData(width, width);
+    const pixels = new Uint32Array(image.data.buffer);
+    const levels = [width, width / 2, width / 4, width / 8].map((width) => ({
+      width,
+      column: new Float32Array(width * width),
+    }));
+    const column = levels[0].column;
+    let lastRotation, lastPitch;
+    function project(rotation, pitch) {
+      if (rotation === lastRotation && pitch === lastPitch) return;
+      lastRotation = rotation;
+      lastPitch = pitch;
+      const sin = Math.sin(rotation),
+        cos = Math.cos(rotation);
+      const sinPitch = Math.sin(pitch),
+        cosPitch = Math.cos(pitch);
+      for (const level of levels) level.column.fill(0);
+      for (const knot of knots) {
+        const x = knot.x * cos - knot.y * sin;
+        const along = knot.x * sin + knot.y * cos;
+        const y = -along * sinPitch - knot.z * cosPitch;
+        const depth = along * cosPitch - knot.z * sinPitch;
+        const perspective = 1 / (1 - depth * 0.14);
+        knot.projectedX = x * perspective;
+        knot.projectedY = y * perspective;
+        const scale = (width / (2 * extent)) * perspective;
+        const radius = Math.max(1.5, scale * knot.size);
+        const level = radius > 16 ? 3 : radius > 8 ? 2 : radius > 4 ? 1 : 0;
+        const ratio = levels[level].width / width;
+        deposit(
+          levels[level],
+          (width / 2 + x * scale) * ratio,
+          (width / 2 + y * scale) * ratio,
+          radius * ratio,
+          knot.density * knot.alpha,
+        );
+      }
+      for (let i = levels.length - 1; i > 0; i--) expand(levels[i], levels[i - 1]);
+      for (let i = 0; i < column.length; i++)
+        pixels[i] = colors[Math.min(4095, Math.round(column[i] * 255))];
+      context.putImageData(image, 0, 0);
+    }
+
+    return function drawCloud(ctx, radius, rotation, pitch, intensity) {
+      if (intensity < 0.002) return;
+      project(rotation, pitch);
+      const reach = radius * extent;
+      ctx.globalAlpha = Math.min(1, intensity);
+      ctx.drawImage(canvas, -reach, -reach, 2 * reach, 2 * reach);
+      drawFilaments(ctx, knots, polar, radius, ctx.globalAlpha);
+    };
+  }
+
+  function createKilonovaEjecta() {
+    const polar = cloudRenderer(true);
+    const equatorial = cloudRenderer(false);
+
+    return function drawKilonovaEjecta(ctx, frame, size, yaw, pitch) {
+      const { days, power, joined } = frame;
+      // Comprimir o raio da frente e o alcance dinâmico da luz. A energia
+      // entregue aos mundos usa a velocidade e a potência sem compressão.
+      const expansion = Math.log1p(days * 20);
+      const blue = (power.blue / blueComponent.peakWatts) ** 0.5;
+      const red = (power.red / redComponent.peakWatts) ** 0.5;
+      const twist = 1.3 * ease(joined) + expansion * 0.22;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      polar(ctx, size * (0.28 + expansion * 0.25), yaw + twist, pitch, blue * 1.12);
+      equatorial(ctx, size * (0.23 + expansion * 0.17), yaw + twist, pitch, red);
+      ctx.restore();
+    };
+  }
+
+  const kilonovaContact = 5;
+  const kilonovaDuration = 15;
+
+  function afterglowFrame(report, days) {
+    const power = kilonovaPower(report.ejected, days);
+    const blue = power.blue > power.red;
+    const stage = power.total === 0 ? 5 : blue ? 3 : 4;
+    return {
+      days,
+      power,
+      stage,
+      caption: stage === 5 ? 'Remanescente' : blue ? 'Quilonova azul' : 'Quilonova vermelha',
+      joined: 1,
+      progress: 1,
+      elapsed: null,
+      orbit: null,
+      preview: false,
+    };
+  }
+
+  // Segundos do filme, milissegundos da espiral e dias de emissão são
+  // relógios distintos. O avanço do sistema nunca depende do cinema.
+  function kilonovaFrame(report, seconds) {
+    const elapsed = (seconds ?? 0) - kilonovaContact;
+    const progress = Math.min(1, (seconds ?? 0) / kilonovaContact);
+    if (elapsed < 0)
+      return {
+        stage: 1,
+        caption: 'Órbita em espiral',
+        orbit: neutronOrbit(report, 1 - (1 - progress) ** 1.32),
+        preview: seconds == null,
+        progress,
+        elapsed,
+        joined: 0,
+        days: 0,
+        power: null,
+      };
+    const fraction = elapsed / (kilonovaDuration - kilonovaContact);
+    const days = 18 * kilonovaScale(report.ejected) * fraction ** 2.4;
+    const frame = afterglowFrame(report, days);
+    frame.elapsed = elapsed;
+    frame.joined = ease(elapsed / 0.52);
+    if (elapsed < 0.78) {
+      frame.stage = 2;
+      frame.caption = 'Fusão de estrelas de nêutrons';
+    } else if (fraction >= 1) {
+      frame.stage = 5;
+      frame.caption = 'Remanescente da fusão';
+    }
+    return frame;
+  }
+
+  function frameSize(width, height, camera, normal) {
+    if (camera) return Math.min(width * 0.41, height * 0.28) * (camera.zoom ?? 1);
+    const portrait = width <= 760 && height > width;
+    const available = portrait ? width * 0.44 : normal.focal * 0.237;
+    return Math.max(40, Math.min(available, height * (portrait ? 0.17 : 0.25))) * normal.zoom;
+  }
+
+  function createKilonovaPainter(rgba) {
+    const compact = createCompactBodyPainter(rgba);
+    let ejecta;
+    return function draw(ctx, width, height, report, frame, camera, normal) {
+      const view = camera ?? normal;
+      const { yaw, pitch } = view;
+      const size = frameSize(width, height, camera, normal);
+      const { joined, elapsed, days } = frame;
+      ctx.save();
+      ctx.translate(camera ? width / 2 : normal.sx, camera ? camera.y : normal.sy);
+      if (joined < 1) {
+        const orbit = frame.orbit ?? neutronOrbit(report, 1);
+        drawNeutronOrbit(ctx, report, { ...frame, orbit }, view, size, compact);
+      }
+      if (elapsed != null && elapsed >= -0.2 && elapsed <= 2.4) {
+        if (elapsed >= 0) drawRays(ctx, size * (0.42 + elapsed * 0.68), 0.35 + elapsed * 1.8, yaw);
+        drawBurst(ctx, size * 0.42, elapsed * 2.6, report.ejected * 10);
+      }
+      if (joined > 0) {
+        if (frame.power.total > 0) {
+          ejecta ??= createKilonovaEjecta();
+          ejecta(ctx, frame, size, yaw, pitch);
+        }
+        // Ampliar o remanescente quando o gás se dissipa. A câmera pode
+        // atravessar as camadas sem alterar a massa nem a temperatura.
+        const blackHole = report.kind === 'black_hole';
+        const body = { kind: report.kind, color: '#a6eaff' };
+        const reveal = elapsed == null ? 1 : ease((elapsed - 0.34) / 1.6);
+        const radius = size * (0.065 + 0.2 * (1 - Math.min(1, (frame.power.total / 5e33) ** 0.28)));
+        ctx.globalAlpha = reveal;
+        if (reveal)
+          compact(
+            ctx,
+            body,
+            0,
+            0,
+            Math.max(3, radius * (blackHole ? 1 : 0.82)),
+            days,
+            report.emitted,
+            yaw,
+            pitch,
+          );
+      }
+      ctx.restore();
+      return frame.caption;
+    };
+  }
+
+  const remnantName = (report) =>
+    report.kind === 'black_hole' ? 'Buraco negro' : 'Estrela de nêutrons';
+
+  const luminosity = new Intl.NumberFormat('pt-BR', {
+    notation: 'compact',
+    maximumSignificantDigits: 3,
+  });
+
+  function lightText(watts) {
+    return luminosity.format(watts / SOLAR_LUMINOSITY_W) + ' L☉';
+  }
+
+  function kilonovaText(report, format) {
+    return [
+      'Quilonova',
+      format(report.primaryMass) + ' + ' + format(report.secondaryMass) + ' M☉',
+      'Ejeção de ' + format(report.ejected) + ' M☉',
+      remnantName(report) + ' de ' + format(report.remaining) + ' M☉',
+    ].join(' · ');
+  }
+
+  const markerX = (days) => 34 + (208 * days) / 14;
+
+  function plotLight(field, report) {
+    const paths = { blue: '', red: '' };
+    // Mais amostras nas primeiras horas. Encerrar cada traço no limite
+    // inferior da escala logarítmica em vez de sugerir um brilho residual.
+    for (let i = 0; i <= 180; i++) {
+      const days = 14 * (i / 180) ** 2;
+      const light = kilonovaPower(report.ejected, days);
+      for (const band of ['blue', 'red']) {
+        const value = light[band] / SOLAR_LUMINOSITY_W;
+        const y = 73 - 26 * (Math.log10(Math.max(1e6, value)) - 6);
+        if (value < 1e6 && paths[band]) continue;
+        paths[band] += (i ? 'L' : 'M') + markerX(days).toFixed(2) + ' ' + y.toFixed(2);
+      }
+    }
+    for (const band of ['blue', 'red']) field(band).setAttribute('d', paths[band]);
+    const scale = kilonovaScale(report.ejected);
+    const peak = (component) => ageText(component.peakDays * scale);
+    field('chart').setAttribute(
+      'aria-label',
+      'Luminosidade em escala logarítmica nos primeiros 14 dias. Pico azul em ' +
+        peak(blueComponent) +
+        ' e vermelho em ' +
+        peak(redComponent) +
+        '.',
+    );
+    field('marker').setAttribute('d', '');
+  }
+
+  function ageText(days) {
+    const value = days < 1 / 24 ? days * 1440 : days < 1 ? days * 24 : days;
+    const unit = days < 1 / 24 ? ' min' : days < 1 ? ' h' : ' d';
+    return value.toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + unit;
+  }
+
+  function describeFrame(report, seconds, format) {
+    const { stage, orbit, days, power } = kilonovaFrame(report, seconds);
+    const explanations = [
+      'As estrelas de nêutrons irradiam ondas gravitacionais. A órbita encolhe e o par gira cada vez mais rápido.',
+      'As superfícies se tocam. Parte da matéria escapa em duas correntes que se expandem pelo espaço.',
+      'O decaimento de núcleos recém-formados aquece a matéria. A luz azul escapa primeiro pela camada mais transparente.',
+      'A matéria rica em lantanídeos retém a luz por mais tempo. A emissão se desloca para o vermelho e o infravermelho.',
+      kilonovaText(report, format),
+    ];
+    const merged = !orbit;
+    return {
+      stage,
+      description: explanations[stage - 1],
+      clock: merged ? 'T + ' + ageText(days) : 'T − ' + Math.round(orbit.secondsLeft * 1000) + ' ms',
+      speed: merged
+        ? 'Luz · ' + lightText(power.total)
+        : 'Ondas gravitacionais · ' + format(orbit.waveHz) + ' Hz',
+      material: format(merged ? report.ejected : 0) + ' M☉',
+      resultLabel: merged ? 'Remanescente' : 'Separação',
+      result: merged ? format(report.remaining) + ' M☉' : format(orbit.separationKm) + ' km',
+    };
+  }
+
+  function setupKilonova({ $, state, api, player, format, rgba, sceneState, advance }) {
+    const field = (name) => $('kilo-' + name);
+    const action = field('action');
+    const center = () => state().bodies.find((body) => body.id === 'sun');
+    const report = () => state().stellar_experiment?.kilonova;
+    const draw = createKilonovaPainter(rgba);
+    let view;
+    let lastTime;
+
+    function update() {
+      const event = report();
+      if (!event || !action.open || !sceneState.stellarShot?.afterglow || lastTime === state().time)
+        return;
+      lastTime = state().time;
+      const days = lastTime - event.emitted;
+      const power = kilonovaPower(event.ejected, days);
+      const x = markerX(days);
+      field('marker').setAttribute('d', days <= 14 ? 'M' + x + ' 6V74' : '');
+      field('phase').textContent = 'Desde a fusão · ' + ageText(days);
+      field('title').textContent =
+        days === 0
+          ? 'Início da emissão'
+          : power.total === 0
+            ? 'Fim da emissão'
+            : power.blue > power.red
+              ? 'Predomínio azul'
+              : 'Predomínio vermelho';
+      field('detail').textContent = 'Luz da quilonova · ' + lightText(power.total);
+    }
+
+    function preview() {
+      const input = {
+        primaryMass: field('primary').value,
+        secondaryMass: field('secondary').value,
+        ejected: field('ejected').value,
+      };
+      try {
+        const { report: prediction } = predictKilonova(center(), input, state().time);
+        const start = neutronOrbit(prediction, 0);
+        const contact = neutronOrbit(prediction, 1);
+        field('phase').textContent = 'Previsão da fusão';
+        field('title').textContent =
+          remnantName(prediction) + ' · ' + format(prediction.remaining) + ' M☉';
+        field('detail').textContent =
+          start.separationKm +
+          ' → ' +
+          contact.separationKm +
+          ' km · ' +
+          Math.round(start.secondsLeft * 1000) +
+          ' ms até o contato';
+        plotLight(field, prediction);
+        field('warning').textContent = '';
+        field('card').hidden = field('fire').disabled = field('normal').disabled = false;
+        sceneState.stellarShot = {
+          view,
+          cancel: player.close,
+          render(ctx, width, height, now, camera, normal) {
+            draw(ctx, width, height, prediction, kilonovaFrame(prediction, null), camera, normal);
+          },
+        };
+        return { prediction, input };
+      } catch (error) {
+        field('warning').textContent = error.message;
+        field('card').hidden = field('fire').disabled = field('normal').disabled = true;
+        sceneState.stellarShot = null;
+        return null;
+      }
+    }
+
+    function configure() {
+      view = { yaw: 0, pitch: 0.72, zoom: 1 };
+      const event = report();
+      field('setup').hidden = field('start').hidden = !!event;
+      field('result').hidden = !event;
+      field('warning').textContent = '';
+      if (event) {
+        field('card').hidden = false;
+        field('balance').textContent = kilonovaText(event, format);
+        plotLight(field, event);
+        lastTime = undefined;
+        sceneState.stellarShot = {
+          view,
+          afterglow: true,
+          cancel: player.close,
+          render(ctx, width, height, now, camera, normal) {
+            const frame = afterglowFrame(event, state().time - event.emitted);
+            draw(ctx, width, height, event, frame, camera, normal);
+          },
+        };
+        update();
+        return;
+      }
+      const preset = getBinaryProfiles().kilonova;
+      const star = center();
+      const reuse = star.kind !== 'star' && star.mass >= 1 && star.mass <= neutronMassLimit;
+      field('primary').value = reuse ? star.mass : preset.primaryMass;
+      field('secondary').value = preset.secondaryMass;
+      field('ejected').value = preset.ejected;
+      field('intro').textContent =
+        'O par de estrelas de nêutrons substitui ' +
+        (star.name === 'Sol' ? 'o Sol' : star.name) +
+        '.';
+      field('guide').textContent =
+        'O jogo forma um buraco negro acima de ' +
+        format(neutronMassLimit) +
+        ' M☉ restantes. O limite e a curva de luz são ilustrativos. A letra c indica a velocidade da luz.';
+      preview();
+    }
+
+    action.ontoggle = () => {
+      if (!action.open) {
+        if (sceneState.stellarShot?.view === view && !sceneState.stellarShot?.sequence)
+          sceneState.stellarShot = null;
+        return;
+      }
+      configure();
+      action.scrollIntoView({ block: 'start' });
+    };
+
+    function play(cinema) {
+      const past = report();
+      const prepared = past ? null : preview();
+      if (!past && !prepared) return;
+      const event = past ?? prepared.prediction;
+      player.play({
+        title:
+          'Quilonova · ' + format(event.primaryMass) + ' + ' + format(event.secondaryMass) + ' M☉',
+        yaw: 0,
+        view,
+        cinema,
+        duration: kilonovaDuration,
+        contactAt: kilonovaContact,
+        commitAt: kilonovaContact,
+        replayOnly: !!past,
+        commit: () => api('kilonova', prepared.input),
+        onFinish() {
+          action.open = true;
+          requestAnimationFrame(() => {
+            if (action.open) action.scrollIntoView({ block: 'start' });
+          });
+        },
+        draw: (ctx, width, height, seconds, camera, normal) =>
+          draw(ctx, width, height, event, kilonovaFrame(event, seconds), camera, normal),
+        describe: (seconds) => describeFrame(event, seconds, format),
+        replayLabel: 'Rever quilonova',
+        finishedLabel: 'Fusão concluída',
+      });
+    }
+
+    field('fields').oninput = preview;
+    field('cancel').onclick = player.close;
+    field('fire').onclick = field('replay').onclick = () => play(true);
+    field('normal').onclick = () => play(false);
+    field('worlds').onclick = () => $('stellar-follow').click();
+    for (const [name, days] of [
+      ['minute', 15 / 1440],
+      ['day', 1],
+      ['week', 7],
+    ])
+      field(name).onclick = () => advance(days, field('steps'));
+    return { update };
   }
 
   // Um remanescente de poucos quilômetros usa uma escala visual ampliada na bancada.
@@ -1025,7 +6071,7 @@
       const kind = field('kind').value;
       return {
         kind,
-        mode: field('mode').value,
+        mode: /** @type {const} */ ('free'),
         mass: field('keep').checked ? undefined : field('mass').value,
         temperature: field('temperature').value,
         radius: field('radius').value,
@@ -1033,98 +6079,88 @@
         activity: kind === 'star' ? field('activity').value || null : null,
       };
     }
+    function showValues(preview, captured, predicting) {
+      const original = center(state().stellar_experiment?.before ?? state());
+      const before = stellarValues(original);
+      const after = stellarValues(preview);
+      field('column').textContent = predicting ? 'Previsão' : 'Agora';
+      field('values').replaceChildren(
+        ...Object.entries({
+          mass: 'Massa · M☉',
+          radius: 'Raio · R☉',
+          temperature: 'Temp. · K',
+          luminosity: 'Luminosidade · L☉',
+          period: 'Rotação · d',
+        }).map(([key, label]) =>
+          row(
+            label,
+            key === 'period' && original.kind !== 'star' ? null : before[key],
+            key === 'period' && preview.kind !== 'star' ? null : after[key],
+          ),
+        ),
+      );
+      sceneState.stellarPreview.world = showEnergy(preview, captured, predicting);
+    }
     function update() {
       const star = center(state());
       if (!star) return;
-      field('column').textContent = editing ? 'Previsão' : 'Agora';
-      const physical = field('mode').value === 'physical';
-      if (physical) field('kind').value = 'star';
-      field('kind').disabled = physical;
+      reportExperiment(star);
       field('photosphere').hidden = field('kind').value !== 'star';
       field('mass').disabled = field('keep').checked;
       if (field('keep').checked) field('mass').value = star.mass;
       field('guide').textContent =
-        (physical
-          ? 'O modo físico limita a rotação. Para trocar a estrela sem aguardar sua evolução, escolha Livre.'
-          : 'Emissão estimada e rotação não modelada nos remanescentes.') +
-        ' Gravidade newtoniana. Plasma, deformação e discos ilustrativos.';
-      try {
-        const data = inputs();
-        const { result, captured } = editing
-          ? predictExperiment(star, state().bodies, data)
-          : { result: star, captured: [] };
-        const preview = result;
-        sceneState.stellarPreview = { body: preview, activity: data.activity };
-        const baseline = state().stellar_experiment?.before ?? state();
-        const original = center(baseline);
-        const before = stellarValues(original);
-        const after = stellarValues(preview);
-        field('values').replaceChildren(
-          ...Object.entries({
-            mass: 'Massa · M☉',
-            radius: 'Raio · R☉',
-            temperature: 'Temp. · K',
-            luminosity: 'Luminosidade · L☉',
-            period: 'Rotação · d',
-          }).map(([key, label]) =>
-            row(
-              label,
-              key === 'period' && original.kind !== 'star' ? null : before[key],
-              key === 'period' && preview.kind !== 'star' ? null : after[key],
-            ),
-          ),
-        );
-        field('flux').replaceChildren(
-          ...state()
-            .bodies.filter((b) => b.kind === 'planet')
-            .map((b) => {
-              const previous = baseline.bodies.find((world) => world.id === b.id);
-              return row(
-                b.name,
-                previous ? irradiance(original, previous) : null,
-                captured.includes(b) ? null : irradiance(preview, b),
-              );
-            }),
-        );
-        field('warning').textContent = captured.length
-          ? 'A expansão absorverá ' +
-            captured.length +
-            ' corpos, incluindo ' +
-            captured
-              .slice(0, 5)
-              .map((b) => b.name)
-              .join(', ') +
-            '.'
-          : '';
-        field('apply').disabled = false;
-      } catch (error) {
-        sceneState.stellarPreview = {
-          body: center(state()),
-          activity: state().stellar_experiment?.activity,
-        };
-        field('warning').textContent = error.message;
-        field('apply').disabled = true;
+        'Gravidade newtoniana. Plasma, deformação e discos ilustrativos. Nos remanescentes, a emissão é estimada e a rotação não é modelada.';
+      const data = inputs();
+      let preview = star;
+      let captured = [];
+      let invalid = '';
+      if (editing) {
+        try {
+          ({ result: preview, captured } = predictExperiment(
+            star,
+            state().bodies,
+            data,
+            state().time,
+          ));
+        } catch (error) {
+          invalid = error.message;
+        }
       }
+      sceneState.stellarPreview = {
+        body: preview,
+        activity: invalid ? state().stellar_experiment?.activity : data.activity,
+      };
+      showValues(preview, captured, editing && !invalid);
+      field('warning').textContent = captured.length
+        ? 'A expansão absorverá ' +
+          captured.length +
+          ' corpos, incluindo ' +
+          captured
+            .slice(0, 5)
+            .map((b) => b.name)
+            .join(', ') +
+          '.'
+        : invalid;
+      if (invalid) {
+        field('steps').hidden = true;
+        field('energy-note').textContent = 'Dados atuais. Corrija os ajustes para ver a previsão.';
+      }
+      field('apply').disabled = !!invalid;
+      holes.inventory(preview);
+      binary.update();
+      kilonova.update();
     }
-    function refresh() {
-      editing = false;
+    function reportExperiment(star) {
       const experiment = state().stellar_experiment;
-      const star = center(state());
       const original = experiment ? center(experiment.before) : star;
-      const values = stellarValues(star.kind === 'star' ? star : original);
       field('host').textContent = star.name + ' · ' + kinds[star.kind];
-      field('mode').value = experiment?.mode ?? (star.kind === 'star' ? 'physical' : 'free');
-      field('kind').value = star.kind;
-      field('keep').checked = true;
-      for (const key of ['temperature', 'radius', 'period']) field(key).value = values[key];
-      field('activity').value = experiment?.activity ?? '';
-      $('shot-action').hidden = star.kind !== 'star';
       field('undo').disabled = !experiment;
-      field('report').textContent = experiment
-        ? 'Modo ' +
-          (experiment.mode === 'free' ? 'livre' : 'físico') +
-          ' · ' +
-          kinds[original.kind] +
+      field('undo').textContent = experiment?.beforeBinaryImpact
+        ? '↶ Desfazer colisão'
+        : '↶ Desfazer experimento';
+      field('follow').hidden = !experiment || !!sceneState.stellarShot;
+      let text = experiment
+        ? kinds[original.kind] +
           ' → ' +
           kinds[star.kind] +
           ' · ' +
@@ -1132,31 +6168,92 @@
           ' → ' +
           format(star.mass) +
           ' M☉ · ' +
-          format(original.luminosity_solar ?? 1) +
+          format(luminositySolar(original)) +
           ' → ' +
-          format(star.luminosity_solar ?? 1) +
-          ' L☉' +
-          (experiment.captured.length ? ' · Corpos absorvidos: ' + experiment.captured.length : '')
+          format(luminositySolar(star)) +
+          ' L☉'
         : '';
-      if (experiment?.encounter)
-        field('report').textContent += ' · ' + encounterText(experiment.encounter, format);
+      if (experiment?.captured.length) {
+        const names = experiment.captured;
+        // O resumo do último encontro já cita o doador.
+        if (names.length > 1 || names[0] !== experiment.blackHole?.name)
+          text +=
+            ' · Capturas (' +
+            names.length +
+            ') · ' +
+            (names.length > 4 ? '… ' : '') +
+            names.slice(-4).join(', ');
+      }
+      if (experiment?.supernova) {
+        const { intensity, ejected } = experiment.supernova;
+        text += ' · Supernova · ' + intensity + '% · Ejetada ' + format(ejected) + ' M☉';
+      }
+      if (experiment?.encounter) text += ' · ' + encounterText(experiment.encounter, format);
+      if (experiment?.kilonova) text += ' · ' + kilonovaText(experiment.kilonova, format);
+      if (experiment?.blackHole) text += ' · ' + blackHoleText(experiment.blackHole, format);
+      if (field('report').textContent !== text) field('report').textContent = text;
+    }
+    function refresh() {
+      editing = false;
+      const experiment = state().stellar_experiment;
+      const star = center(state());
+      const original = experiment ? center(experiment.before) : star;
+      const values = stellarValues(star.kind === 'star' ? star : original);
+      field('kind').value = star.kind;
+      field('keep').checked = true;
+      for (const key of ['temperature', 'radius', 'period']) field(key).value = values[key];
+      field('activity').value = experiment?.activity ?? '';
+      player.showActions();
+      if (
+        experiment?.supernova ||
+        experiment?.kilonova ||
+        experiment?.blackHole ||
+        sceneState.stellarShot?.sequence
+      ) {
+        navigationState.cameraTransition = null;
+        navigationState.distance = navigationState.targetDistance = stellarDistance(star);
+      }
       update();
     }
-    const launch = setupLaunch({
-      $,
-      state,
-      api,
-      refresh,
-      format,
-      renderer,
-      rgba,
-      sceneState,
-      genesis,
+    const player = createStellarPlayer({ $, state, sceneState, genesis, renderer, refresh });
+    async function advance(days, buttons = field('steps')) {
+      const status = field('step-status');
+      status.textContent = '';
+      try {
+        const start = state().time;
+        const result = await api('lab-step', { days });
+        if (sceneState.stellarPreview) refresh();
+        if (result.time - start < days - 1e-5)
+          status.textContent =
+            'Avanço parcial de ' +
+            format(result.time - start) +
+            ' dias. Uma órbita curta atingiu o limite de passos.';
+      } catch (error) {
+        status.textContent = error.message;
+      }
+      if (status.textContent) {
+        buttons.after(status);
+        status.scrollIntoView({ block: 'nearest' });
+      }
+    }
+    const showEnergy = setupStellarEnergy({ field, state, row, update, advance, kinds });
+    const controls = { $, state, api, refresh, format, renderer, rgba, sceneState, player };
+    const kilonova = setupKilonova({ ...controls, advance });
+    setupLaunch({ ...controls, genesis });
+    const holes = setupBlackHoleLab({ ...controls, inputs, advance });
+    const binary = setupStellarBinary({
+      ...controls,
+      advance,
+      frameSystem(system) {
+        scene.close();
+        home();
+        navigationState.targetDistance = Math.max(0.0001, 3.8 * systemSpan(system));
+      },
     });
     field('tab').onclick = () => {
       const workspace = field('workspace');
       workspace.hidden = !workspace.hidden;
-      if (workspace.hidden) launch.close();
+      if (workspace.hidden) player.close();
       scene.dataset.area = workspace.hidden ? '' : 'stellar';
       field('tab').setAttribute('aria-expanded', String(!workspace.hidden));
     };
@@ -1170,7 +6267,9 @@
     };
     async function run(undo) {
       try {
-        launch.close();
+        const restorePair = undo && state().stellar_experiment?.beforeBinaryImpact;
+        if (!restorePair) player.close();
+        field('step-status').textContent = '';
         if (undo) await api('stellar-undo');
         else await api('stellar', inputs());
         if (!sceneState.stellarPreview) return;
@@ -1178,6 +6277,12 @@
         navigationState.cameraTransition = null;
         navigationState.distance = navigationState.targetDistance = stellarDistance(center(state()));
         refresh();
+        if (restorePair) {
+          $('binary-action').open = true;
+          $('binary-action').scrollIntoView({ block: 'start' });
+        }
+        if (field('energy').open && field('settings').open)
+          field('energy').scrollIntoView({ block: 'start' });
       } catch (error) {
         field('warning').textContent = error.message;
       }
@@ -1186,12 +6291,24 @@
     field('undo').onclick = () => run(true);
 
     return {
+      get canAdvance() {
+        const shot = sceneState.stellarShot;
+        return !editing && (!shot || shot.afterglow || (shot.binary && !shot.draft));
+      },
       open() {
-        field('workspace').hidden = true;
-        field('tab').setAttribute('aria-expanded', 'false');
+        field('step-status').textContent = '';
+        const paired = !!stellarMembers(state().bodies);
+        field('workspace').hidden = !paired;
+        field('tab').setAttribute('aria-expanded', String(paired));
+        if (paired) {
+          scene.dataset.area = 'stellar';
+          $('binary-action').open = true;
+        }
         refresh();
       },
       update() {
+        for (const name of ['day', 'month', 'quarter-hour'])
+          field(name).disabled = !!simulationSession.cancelTimeAdvance;
         const now = performance.now();
         if (now - lastReading > 400) {
           lastReading = now;
@@ -1199,33 +6316,12 @@
         }
       },
       close() {
-        launch.close();
+        player.close();
+        $('nova-armed').checked = false;
         sceneState.stellarPreview = null;
       },
     };
   }
-
-  // These scripts are loaded in stages. Resolve them on demand so late assets
-  // and optional services work in the offline launcher and isolated render tests.
-  const getComets = () => window.ORBITA_COMETS;
-  const getExoplanets = () => window.OrbitaExoplanets;
-  const getGalaxyRenderer = () => window.OrbitaGalaxyRenderer;
-  const getInitial = () => window.ORBITA_INITIAL;
-  const getInterstellar = () => window.OrbitaInterstellar;
-  const getLab = () => window.OrbitaLab;
-  const getPlanetRenderer = () => window.OrbitaPlanetRenderer;
-  const getStarCatalog = () => window.ORBITA_STAR_CATALOG;
-  const getTimeWorker = () => window.ORBITA_TIME_WORKER;
-  const createOrbitComparison = (before, onResult, tideSettings = undefined) =>
-    new window.OrbitaComparison(before, onResult, tideSettings);
-  const createTimePlayback = (...args) => new window.OrbitaTimePlayback(...args);
-  const createLocalSimulation = () => new window.OrbitaLocalSimulation();
-  const createPlanetRenderer = (options) => new window.OrbitaPlanetRenderer(options);
-  const createGalaxyRenderer = () => new window.OrbitaGalaxyRenderer();
-  const createGlobeControls = (canvas, options) =>
-    new window.OrbitaPlanetRenderer.GlobeControls(canvas, options);
-  const createLab = (options) => window.createOrbitaLabUI(options);
-  const createGenesis = (options) => window.createOrbitaGenesis(options);
 
   // New scenarios start on today’s calendar date; old files without an epoch retain J2000.
   const SIMULATION_EPOCH_MS = Date.UTC(2000, 0, 1, 12);
@@ -1788,6 +6884,11 @@
           path === 'lab-action' ||
           path === 'time-jump' ||
           path === 'stellar' ||
+          path === 'stellar-binary' ||
+          path === 'stellar-binary-impact' ||
+          path === 'black-hole-encounter' ||
+          path === 'supernova' ||
+          path === 'kilonova' ||
           path === 'stellar-launch'
         )
           stopOrbitComparison();
@@ -1803,8 +6904,21 @@
             payload.bodies.find((body) => body.id === data.source),
           );
         if (path === 'tides') planetRenderer.tideSettings = { ...localSimulation.tideSettings };
+        if (path === 'stellar-binary' || path === 'stellar-binary-impact') {
+          sceneState.trails.delete('sun');
+          for (const star of payload.bodies.filter((b) => b.kind === 'star'))
+            sceneState.trails.delete(star.id);
+          sceneState.lastTrail = -Infinity;
+        }
+        if (path === 'black-hole-encounter' || path === 'stellar-launch') {
+          // A bancada reposiciona o participante. Não ligar as duas órbitas
+          // com um segmento que nunca foi percorrido.
+          if (data.source) sceneState.trails.delete(data.source);
+          sceneState.lastTrail = -Infinity;
+        }
         if (replacing) {
           genesis.close();
+          sceneState.stellarShot?.cancel?.();
           simulationSession.effectivePlaybackSpeed = null;
           stopOrbitComparison();
           if (!options.keepLabUndo) labUI.resetUndo();
@@ -1882,7 +6996,9 @@
         if (newImpacts.length) {
           const e = newImpacts.at(-1);
           toast(
-            `${e.names[1]} colidiu com ${e.names[0]} · ${number(e.speed_kms, 1)} km/s${e.second_survivor ? ' · ambos sobreviveram' : ''}`,
+            isKilonovaContact(e)
+              ? `Quilonova · ${e.names[0]} e ${e.names[1]} · ${number(e.ejected_mass_solar, 3)} M☉ ejetadas`
+              : `${e.names[1]} colidiu com ${e.names[0]} · ${number(e.speed_kms, 1)} km/s${e.second_survivor ? ' · ambos sobreviveram' : ''}`,
           );
         }
       }
@@ -2233,8 +7349,13 @@
       const sun =
         simulationSession.snapshot.bodies.find((x) => x.id === b.parent) ||
         simulationSession.snapshot.bodies.find((x) => x.id === 'sun');
-      const origin = sun?.position || sceneOrigin();
-      const velocity = sun?.velocity ||
+      const system =
+        b.kind === 'star' && (b.id === 'sun' || b.binary_companion)
+          ? stellarSystem(simulationSession.snapshot.bodies)
+          : null;
+      const origin = system?.center.position || sun?.position || sceneOrigin();
+      const velocity = system?.center.velocity ||
+        sun?.velocity ||
         simulationSession.snapshot.reference_frame?.velocity || [0, 0, 0];
       const radius = Math.hypot(...b.position.map((v, k) => v - origin[k]));
       const speed = auPerDayToKmPerSecond(Math.hypot(...b.velocity.map((v, k) => v - velocity[k])));
@@ -2245,14 +7366,33 @@
       if (b.impact_origin?.birth_a)
         $('object-kind').textContent =
           'Lua de impacto · formação no dia ' + number(b.impact_origin.formed, 2);
-      if (b.kind === 'star')
+      if (system)
+        $('object-kind').textContent = b.binary_companion
+          ? (b.brown_dwarf ? 'Anã marrom ' : 'Estrela ') +
+            componentLabel(system.stars.indexOf(b)) +
+            ' · Companheira'
+          : 'Estrela A · Primária';
+      else if (b.kind === 'star')
         $('object-kind').textContent = 'Estrela · ' + getExoplanets().stellarInfo(b).label;
       $('object-dot').style.background = b.color;
       const values = [
-        ['Massa', b.mass_unknown ? 'Não catalogada' : `${compact(b.mass / EARTH)} Terras`],
+        [
+          'Massa',
+          system
+            ? compact(b.mass) + ' M☉'
+            : b.mass_unknown
+              ? 'Não catalogada'
+              : `${compact(b.mass / EARTH)} Terras`,
+        ],
         ['Raio físico', b.radius_unknown ? 'Não catalogado' : `${number(b.radius, 1)} km`],
         [
-          b.parent ? 'Distância ao planeta' : sun ? `Distância a ${sun.name}` : 'Distância à origem',
+          system
+            ? 'Distância ao baricentro'
+            : b.parent
+              ? 'Distância ao planeta'
+              : sun
+                ? `Distância a ${sun.name}`
+                : 'Distância à origem',
           b.parent ? `${number(radius * AU, 0)} km` : `${number(radius, 3)} UA`,
         ],
         ['Velocidade relativa', `${number(speed, 2)} km/s`],
@@ -2290,7 +7430,7 @@
         row.append(dt, dd);
         $('object-data').append(row);
       }
-      $('explore-close').hidden = b.id !== 'sun' && !['planet', 'moon'].includes(b.kind);
+      $('explore-close').hidden = !system && b.id !== 'sun' && !['planet', 'moon'].includes(b.kind);
       $('follow').textContent = navigationState.following
         ? '◎ Acompanhando · parar'
         : '◎ Acompanhar corpo';
@@ -2514,160 +7654,6 @@
     };
   }
 
-  function createCompactBodyPainter(rgba) {
-    // Compact-object artwork uses the projected core radius as its unit.
-    function compactGlow(g, x, y, size, stops) {
-      const gradient = g.createRadialGradient(x, y, 0, x, y, size);
-      for (const [at, color] of stops) gradient.addColorStop(at, color);
-      g.fillStyle = gradient;
-      g.fillRect(x - size, y - size, size * 2, size * 2);
-    }
-    function drawAccretionDisk(g, color, phase) {
-      g.rotate(-0.24);
-      compactGlow(g, 0, 0, 4.8, [
-        [0, rgba(color, 0.34)],
-        [0.42, rgba(color, 0.13)],
-        [1, rgba(color, 0)],
-      ]);
-      const disk = g.createLinearGradient(-3.9, 0, 3.9, 0);
-      disk.addColorStop(0, rgba(color, 0.12));
-      disk.addColorStop(0.23, '#fff1c9');
-      disk.addColorStop(0.46, color);
-      disk.addColorStop(1, rgba(color, 0.25));
-      // The far side bends above and below the silhouette.
-      for (const side of [-1, 1]) {
-        for (let i = 0; i < 8; i++) {
-          const u = i / 7;
-          g.strokeStyle = rgba(color, 0.5 * (1 - u) + 0.05);
-          g.lineWidth = 0.12;
-          g.beginPath();
-          g.moveTo(-2.35, 0.02);
-          g.bezierCurveTo(-1.12, 0, -1.48, side * (1.45 + u * 0.73), 0, side * (1.22 + u * 0.54));
-          g.bezierCurveTo(1.32, side * (1.24 + u * 0.65), 1.16, 0, 2.25, 0.01);
-          g.stroke();
-        }
-      }
-      g.fillStyle = '#030409';
-      g.beginPath();
-      g.arc(0, 0, 1.06, 0, Math.PI * 2);
-      g.fill();
-      g.strokeStyle = '#ffe7bc';
-      g.lineWidth = 0.045;
-      g.stroke();
-      // Draw the rear half outside the shadow, then the near half across it.
-      g.strokeStyle = disk;
-      for (let i = 0; i < 18; i++) {
-        const u = i / 17;
-        const a = 1.17 + 2.7 * u;
-        const h = 0.18 + 0.37 * u;
-        const gap = Math.asin(Math.min(1, 1.07 / a));
-        g.globalAlpha = 0.25 + 0.7 * Math.pow(1 - u, 0.8);
-        g.lineWidth = 0.08 + 0.06 * u;
-        g.beginPath();
-        g.ellipse(0, 0, a, h, 0, Math.PI, Math.PI * 1.5 - gap);
-        g.stroke();
-        g.beginPath();
-        g.ellipse(0, 0, a, h, 0, Math.PI * 1.5 + gap, Math.PI * 2);
-        g.stroke();
-        g.beginPath();
-        g.ellipse(0, 0, a, h, 0, 0, Math.PI);
-        g.stroke();
-        const angle = 0.18 + ((i * 0.77 + phase * 0.13) % (Math.PI - 0.6));
-        g.globalAlpha = 0.32 * (1 - u);
-        g.lineWidth = 0.045;
-        g.beginPath();
-        g.ellipse(0, 0, a, h, 0, angle, angle + 0.38);
-        g.stroke();
-      }
-      g.globalAlpha = 1;
-    }
-    function drawCompactBody(g, b, x, y, r, seconds) {
-      g.save();
-      g.translate(x, y);
-      g.scale(r, r);
-      const color = b.color;
-      if (b.kind === 'black_hole') {
-        drawAccretionDisk(g, color, seconds);
-        g.restore();
-        return;
-      }
-      const pulsar = b.kind === 'pulsar';
-      const magnetar = b.kind === 'magnetar';
-      const phase = seconds * (pulsar ? 1.6 : 0.55);
-      g.rotate(pulsar ? -0.52 + 0.32 * Math.sin(phase) : magnetar ? -0.42 : -0.2);
-      compactGlow(g, 0, 0, 3.5, [
-        [0, rgba(color, 0.65)],
-        [0.3, rgba(color, 0.42)],
-        [0.53, rgba(color, 0.11)],
-        [1, rgba(color, 0)],
-      ]);
-      if (pulsar) {
-        const length = 4.7 + 1.1 * Math.cos(phase);
-        for (const side of [-1, 1]) {
-          for (const spread of [0.76, 0.37, 0.11]) {
-            const beam = g.createLinearGradient(0, side * 0.72, 0, side * length);
-            beam.addColorStop(0, '#effaff');
-            beam.addColorStop(0.21, rgba(color, 0.66));
-            beam.addColorStop(1, rgba(color, 0));
-            g.fillStyle = beam;
-            g.beginPath();
-            g.moveTo(-0.09, side * 0.72);
-            g.lineTo(-spread, side * length);
-            g.lineTo(spread, side * length);
-            g.lineTo(0.09, side * 0.72);
-            g.closePath();
-            g.fill();
-          }
-        }
-      }
-      if (magnetar) {
-        for (const side of [-1, 1]) {
-          for (let i = 0; i < 5; i++) {
-            const span = 1.3 + i * 0.49;
-            const lift = 1.35 + i * 0.25 + 0.09 * Math.sin(phase + i * 0.6);
-            g.lineWidth = 0.045 + 0.014 * (4 - i);
-            g.strokeStyle = rgba(color, 0.68 - i * 0.095);
-            g.beginPath();
-            g.moveTo(side * 0.18, -0.88);
-            g.bezierCurveTo(side * span, -lift * 1.7, side * span, lift * 1.5, side * 0.16, 0.9);
-            g.stroke();
-          }
-        }
-      }
-      const surface = g.createRadialGradient(-0.22, -0.33, 0.05, 0, 0, 1);
-      surface.addColorStop(0, '#fffdfa');
-      surface.addColorStop(0.47, '#e7f5ff');
-      surface.addColorStop(0.82, color);
-      surface.addColorStop(1, magnetar ? '#785699' : '#5781a6');
-      g.fillStyle = surface;
-      g.beginPath();
-      g.arc(0, 0, 1, 0, Math.PI * 2);
-      g.fill();
-      g.clip();
-      for (const side of [-1, 1]) {
-        const spotX = side * (pulsar ? 0.08 : 0.3 * Math.cos(phase));
-        const spotY = side * 0.8;
-        compactGlow(g, spotX, spotY, 0.53, [
-          [0, '#ffffff'],
-          [0.27, '#fff6dd'],
-          [1, rgba(color, 0)],
-        ]);
-      }
-      if (magnetar) {
-        g.strokeStyle = '#fff4e6';
-        g.lineWidth = 0.052;
-        g.beginPath();
-        g.moveTo(-0.4, -0.92);
-        g.quadraticCurveTo(0.48, -0.36, -0.03, -0.08);
-        g.quadraticCurveTo(-0.36, 0.17, 0.38, 0.54);
-        g.stroke();
-      }
-      g.restore();
-    }
-
-    return drawCompactBody;
-  }
-
   function createObservatoryController({
     skyHost,
     surfaceState,
@@ -2686,9 +7672,6 @@
     bodyLight,
   }) {
     const drawCompact = createCompactBodyPainter(rgba);
-    function ringExtent(p) {
-      return p.ringCount ? p.extent : p.type === 4 ? 2.34 : p.type === 7 ? 1.82 : 1;
-    }
     // Leave room for the stellar corona and the outermost rings at 1×.
     // Input and rendering share this radius, including on high-density displays.
     function observatoryFrame(body, w, h, dpr) {
@@ -2853,7 +7836,17 @@
         });
       const seconds = planetRenderer.reducedMotion ? 0 : now / 1000;
       if (compactKinds.includes(body.kind))
-        drawCompact(context, body, cx, cy, radius * surfaceState.surfaceZoom * 0.44, seconds);
+        drawCompact(
+          context,
+          body,
+          cx,
+          cy,
+          radius * surfaceState.surfaceZoom * 0.44,
+          seconds,
+          impactView.time,
+          impactView.yaw,
+          impactView.pitch,
+        );
       else if (body.kind === 'star')
         drawStellarFrame(
           context,
@@ -2864,7 +7857,7 @@
           radius * surfaceState.surfaceZoom,
           [canvasWidth, canvasHeight],
           drawSurface,
-          simulationSession.snapshot.stellar_experiment?.activity,
+          body.id === 'sun' ? simulationSession.snapshot.stellar_experiment?.activity : null,
           seconds,
         );
       else if (!drawSurface()) {
@@ -2976,6 +7969,7 @@
       const { type, stellar } = getPlanetRenderer().profile(body);
       const categories = { moon: 'SATÉLITE NATURAL', comet: 'COMETA', asteroid: 'ASTEROIDE' };
       $('surface-kind').textContent =
+        (body.brown_dwarf && 'ANÃ MARROM · COMPANHEIRA SUBESTELAR') ||
         categories[body.kind] ||
         ([3, 4].includes(type)
           ? 'GIGANTE GASOSO'
@@ -3169,114 +8163,6 @@
         return false;
     }
     return true;
-  }
-
-  function bodyLabel(body, selected) {
-    return !body.catalog || body.id === selected || (!body.radius_unknown && body.radius >= 100)
-      ? body.name
-      : null;
-  }
-  // Allocate labels after depth sorting, so even the farthest name avoids
-  // foreground bodies. Never move the actual projected position or hit target.
-  function placeBodyLabels(items, w, h, focus, measure) {
-    const boxes = items.map(({ x, y, r }) => ({
-      x: x - r - 2,
-      y: y - r - 2,
-      w: 2 * r + 4,
-      h: 2 * r + 4,
-    }));
-    const rank = (item) =>
-      item.id === focus
-        ? 0
-        : item.kind === 'star'
-          ? 1
-          : item.kind === 'planet'
-            ? 2
-            : item.kind === 'moon'
-              ? 3
-              : 4;
-    const result = [];
-    for (const item of items.slice().sort((a, b) => rank(a) - rank(b) || b.r - a.r)) {
-      if (!item.label) continue;
-      const { x, y, r } = item;
-      const bw = measure(item) + 8;
-      const bh = 17;
-      for (const [side, row] of [
-        [1, 0],
-        [-1, 0],
-        [1, -1],
-        [1, 1],
-        [-1, -1],
-        [-1, 1],
-        [1, -2],
-        [1, 2],
-        [-1, -2],
-        [-1, 2],
-        [1, -3],
-        [-1, 3],
-      ]) {
-        const bx = x + (side > 0 ? r + 5 : -r - 5 - bw);
-        const by = y + row * 19 - bh / 2;
-        if (bx < 3 || bx + bw > w - 3 || by < 3 || by + bh > h - 3) continue;
-        if (
-          boxes.some(
-            (b) => bx < b.x + b.w + 2 && bx + bw + 2 > b.x && by < b.y + b.h + 1 && by + bh + 1 > b.y,
-          )
-        )
-          continue;
-        const box = { x: bx, y: by, w: bw, h: bh };
-        boxes.push(box);
-        result.push({ ...box, item, side, row });
-        break;
-      }
-    }
-    return result;
-  }
-  function paintBodyLabels(ctx, items, sceneState, rgba, selected) {
-    const font = (item) => (item.id === selected ? '600 12px system-ui' : '11px system-ui');
-    const boxes = placeBodyLabels(items, sceneState.width, sceneState.height, selected, (item) => {
-      ctx.font = font(item);
-      return ctx.measureText(item.label)?.width ?? item.label.length * 7;
-    });
-    ctx.save();
-    for (const { x, y, w, h, item, side, row } of boxes) {
-      const focused = item.id === selected;
-      if (row) {
-        ctx.strokeStyle = rgba(item.color, focused ? 0.85 : 0.5);
-        ctx.lineWidth = 0.9;
-        ctx.beginPath();
-        ctx.moveTo(item.x + side * (item.r + 1), item.y);
-        ctx.lineTo(side > 0 ? x : x + w, y + h / 2);
-        ctx.stroke();
-      }
-      ctx.font = font(item);
-      ctx.fillStyle = focused ? '#ffe6ac' : '#d0dbea';
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = '#030711d9';
-      ctx.lineJoin = 'round';
-      ctx.strokeText(item.label, x + 4, y + 12);
-      ctx.fillText(item.label, x + 4, y + 12);
-    }
-    ctx.restore();
-  }
-
-  function projectedBodyRadius(body, projection, navigationState, sceneState) {
-    const exotic = ['neutron_star', 'black_hole', 'pulsar', 'magnetar'].includes(body.kind);
-    const fakeRadius = exotic
-      ? 9
-      : body.kind === 'star'
-        ? Math.max(6, Math.min(65, 17 * Math.pow(body.radius / SOLAR_RADIUS_KM, 0.4)))
-        : Math.max(2.2, Math.pow(body.radius / EARTH_RADIUS_KM, 0.37) * 3.4);
-    // Physical projection takes over continuously as we approach a planet or moon.
-    const physical = (body.radius / KM_PER_AU) * projection.scale;
-    const overview = Math.min(65, fakeRadius * Math.pow(Math.max(0.2, projection.scale / 24), 0.15));
-    const close =
-      body.kind === 'star' ||
-      (navigationState.systemRoot && (body.kind === 'planet' || body.kind === 'moon'))
-        ? Math.min(Math.min(sceneState.width, sceneState.height) * 1.5, physical)
-        : 0;
-    const radius = sceneState.realScale ? Math.max(0.08, physical) : Math.max(overview, close);
-    return radius;
   }
 
   function createBodiesController({
@@ -3504,6 +8390,7 @@
 
     function drawBodies(visible, sunScreen, now, labels) {
       const items = visible.map(({ b, s }) => planBody(b, s, now)).filter(Boolean);
+      if (!sceneState.realScale && !sceneState.stellarPreview) separateStellarMarkers(items);
       const tiles = planetRenderer.prepareOverview(items);
       for (const item of items) paintBody(item, sunScreen, now, labels, tiles?.get(item.body));
     }
@@ -3537,9 +8424,11 @@
             ctx.restore();
             return true;
           },
-          sceneState.stellarPreview
-            ? sceneState.stellarPreview.activity
-            : simulationSession.snapshot.stellar_experiment?.activity,
+          body.id !== 'sun'
+            ? null
+            : sceneState.stellarPreview
+              ? sceneState.stellarPreview.activity
+              : simulationSession.snapshot.stellar_experiment?.activity,
           sceneState.compactAnimationTime,
         );
       }
@@ -3551,6 +8440,9 @@
           projection.y,
           radius,
           sceneState.compactAnimationTime,
+          simulationSession.snapshot.time,
+          navigationState.yaw,
+          navigationState.pitch,
         );
       if (body.kind !== 'star' && !exotic && !incoming && planetRenderer.available) {
         // Unresolved catalogue moons remain small map markers, not substitute globes.
@@ -3564,7 +8456,8 @@
       }
       if (
         !planetRenderer.available &&
-        (body.environment?.sunshade_percent > 0 ||
+        (body.environment?.stellar_effects ||
+          body.environment?.sunshade_percent > 0 ||
           body.environment?.mirror_gain_percent > 0 ||
           body.impact_origin?.birth_a ||
           body.impact_disk?.length ||
@@ -3632,7 +8525,10 @@
           }
         }
       }
-      if (body.id === navigationState.selected) {
+      // O painel já identifica o objeto. A marca de seleção atravessaria o disco.
+      const framingHole =
+        body.id === 'sun' && body.kind === 'black_hole' && sceneState.stellarPreview;
+      if (!framingHole && body.id === navigationState.selected) {
         ctx.strokeStyle = '#d2c3ffa0';
         ctx.lineWidth = 1;
         ctx.setLineDash([3, 4]);
@@ -3641,7 +8537,7 @@
         ctx.stroke();
         ctx.setLineDash([]);
       }
-      if (sceneState.showLabels) {
+      if (!framingHole && sceneState.showLabels) {
         const label = bodyLabel(body, navigationState.selected);
         const outer = body.kind === 'planet' ? ringExtent(getPlanetRenderer().profile(body)) : 1;
         labels.push({
@@ -3658,7 +8554,7 @@
         id: body.id,
         x: projection.x,
         y: projection.y,
-        r: Math.max(radius + 5, 13),
+        r: Math.min(item.hitLimit ?? Infinity, Math.max(radius + 5, 13)),
       });
     }
 
@@ -3996,6 +8892,62 @@
     updateCivilization,
   }) {
     let startupDialog = $('galaxy-loading');
+    function focusedWorld() {
+      return sceneState.stellarPreview?.world &&
+        !sceneState.stellarShot &&
+        !$('stellar-workspace').hidden &&
+        $('stellar-settings').open &&
+        $('stellar-energy').open
+        ? sceneState.stellarPreview.world
+        : null;
+    }
+    let still;
+    function drawFocusedWorld(world, view, now) {
+      const snapshot = simulationSession.snapshot;
+      const { width, height } = sceneState;
+      const outer = ringExtent(getPlanetRenderer().profile(world));
+      const radius = (Math.min(camera.focal * 0.255, camera.sy * 0.55) * view.zoom) / outer;
+      const interactive = !!sceneState.drag?.moved || sceneState.pinched;
+      const options = {
+        ...view,
+        zoom: 1,
+        time: snapshot.time,
+        now,
+        cinematic: true,
+        interactive,
+        viewport: [width, height],
+        pixelRatio: Math.min(1.5, (interactive ? 96 : 216) / (radius * outer)),
+      };
+      if (!snapshot.paused || planetRenderer.hasActiveEffects(world.id)) {
+        still = null;
+        planetRenderer.draw(ctx, world, camera.sx, camera.sy, radius, options);
+        return;
+      }
+      // Um relatório pausado conserva a mesma imagem entre quadros, inclusive
+      // ao abrir comparações. Invalidar também quando terminar de chegar um mapa.
+      const key = JSON.stringify([
+        view,
+        width,
+        height,
+        camera.sx,
+        camera.sy,
+        radius,
+        interactive,
+        planetRenderer.available,
+        planetRenderer.earthReady,
+        !!planetRenderer.earthPixels,
+        !!planetRenderer.cloudPixels,
+        planetRenderer.materialRevision,
+      ]);
+      if (still?.world !== world || still.key !== key) {
+        const image = still?.image ?? document.createElement('canvas');
+        image.width = width;
+        image.height = height;
+        planetRenderer.draw(image.getContext('2d'), world, camera.sx, camera.sy, radius, options);
+        still = { image, world, key };
+      }
+      ctx.drawImage(still.image, 0, 0);
+    }
     const render = diagnostics ? diagnostics.wrapRender(drawScene) : drawScene;
     function drawScene(now = performance.now()) {
       if (simulationSession.timePlayback) {
@@ -4106,7 +9058,9 @@
         const followed = navigationState.following
           ? simulationSession.snapshot.bodies.find((b) => b.id === navigationState.selected)
           : null;
-        const target = followed?.position || root?.position || sceneOrigin();
+        const system = root ? null : stellarSystem(simulationSession.snapshot.bodies);
+        const target =
+          followed?.position || root?.position || system?.center.position || sceneOrigin();
         const elapsed = navigationState.lastCameraFrame
           ? Math.max(1 / 240, Math.min(0.1, (now - navigationState.lastCameraFrame) / 1000))
           : 1 / 60;
@@ -4167,8 +9121,18 @@
         camera.sy = sceneState.height * 0.47;
         if (sceneState.stellarPreview) {
           const { width, height } = sceneState;
-          if (width <= 760) {
-            camera.sy = height * (sceneState.stellarShot ? 0.31 : 0.435);
+          if (height <= 600 && width > height) {
+            camera.sx = (width - Math.min(280, width * 0.46)) * 0.5;
+            camera.sy = height * 0.46;
+            camera.focal = Math.min(camera.focal, width * 0.7);
+          } else if (width <= 760) {
+            // O relatório térmico aberto ocupa a parte inferior da tela.
+            const settingsOpen =
+              !$('stellar-workspace').hidden &&
+              ($('stellar-settings').open || $('binary-action').open);
+            const compactPreview = sceneState.stellarPreview.body.kind === 'black_hole';
+            camera.sy =
+              height * (sceneState.stellarShot || compactPreview || settingsOpen ? 0.29 : 0.435);
             camera.focal = Math.min(camera.focal, height * 0.48);
           } else {
             // Reservar o espaço dos painéis sem alterar a distância orbital.
@@ -4179,11 +9143,25 @@
           }
         }
         if (sceneState.stellarShot && sceneState.stellarPreview) {
-          sceneState.stellarShot.render(ctx, sceneState.width, sceneState.height, now, null, camera);
+          sceneState.stellarShot.render(ctx, sceneState.width, sceneState.height, now, null, {
+            ...camera,
+            ...sceneState.stellarShot.view,
+            showLabels: sceneState.showLabels,
+          });
           labUI.render(now);
           requestAnimationFrame(render);
           return;
         }
+        const view = focusedWorld();
+        const world = view && simulationSession.snapshot.bodies.find((body) => body.id === view.id);
+        if (world) {
+          // Usar a mesma superfície da órbita sem mover a seleção ou a câmera estelar.
+          drawFocusedWorld(world, view, now);
+          labUI.render(now);
+          requestAnimationFrame(render);
+          return;
+        }
+        still = null;
         if (sceneState.showOrbits) {
           if (root) {
             for (const b of viewBodies().filter((b) => b.parent === root.id)) {
@@ -4198,15 +9176,13 @@
             }
           } else {
             if (now - sceneState.orbitStamp > 900) {
+              const sun = simulationSession.snapshot.bodies.find((x) => x.id === 'sun');
               sceneState.orbitCache = viewBodies()
-                .filter((b) => b.id !== 'sun')
+                .filter((b) => b !== sun && !system?.stars.includes(b))
                 .map((b) => ({
                   id: b.id,
                   color: b.color,
-                  points: orbitPoints(
-                    b,
-                    simulationSession.snapshot.bodies.find((x) => x.id === 'sun'),
-                  ),
+                  points: orbitPoints(b, system ? orbitalReference(system, b) : sun),
                 }));
               sceneState.orbitStamp = now;
             }
@@ -4214,7 +9190,14 @@
             for (const o of sceneState.orbitCache)
               line(o.points, rgba(o.color, o.id === navigationState.selected ? 0.65 : 0.32), 0.9);
             ctx.setLineDash([]);
-            for (const b of viewBodies().filter((b) => b.id !== 'sun')) {
+            if (system) {
+              for (const track of system.orbits.flatMap(binaryTracks)) {
+                if (track.group) ctx.setLineDash([4, 5]);
+                line(track.points, rgba(track.color, 0.6), 1.3);
+                if (track.group) ctx.setLineDash([]);
+              }
+            }
+            for (const b of viewBodies().filter((b) => system || b.id !== 'sun')) {
               const history = sceneState.trails.get(b.id);
               if (history?.length > 1)
                 drawTrail(
@@ -4233,6 +9216,11 @@
           .sort((a, b) => b.s.depth - a.s.depth);
         const labels = [];
         drawBodies(visible, sunScreen, now, labels);
+        if (system && sceneState.showOrbits && !sceneState.stellarPreview) {
+          const center = project(system.center.position);
+          if (center && center.scale * systemSpan(system) > 60)
+            markBarycenter(ctx, center.x, center.y);
+        }
         if (sceneState.showLabels) drawBodyLabels(labels);
         renderSurface();
         labUI.render(now);
@@ -4335,15 +9323,16 @@
       if (!sceneState.drag || sceneState.pinched) return;
       if (Math.hypot(e.clientX - sceneState.drag.startX, e.clientY - sceneState.drag.startY) > 4)
         sceneState.drag.moved = true;
-      ({
-        yaw: navigationState.yaw,
-        pitch: navigationState.pitch,
-        roll: navigationState.roll,
-      } = getPlanetRenderer().rotateView(
-        { yaw: navigationState.yaw, pitch: navigationState.pitch, roll: navigationState.roll },
-        -(e.clientX - sceneState.drag.x) * 0.005,
-        (e.clientY - sceneState.drag.y) * 0.005,
-      ));
+      const dx = (e.clientX - sceneState.drag.x) * 0.005;
+      const dy = (e.clientY - sceneState.drag.y) * 0.005;
+      const view = sceneState.stellarShot?.view ?? focusedWorld();
+      if (view) {
+        view.yaw -= dx;
+        view.pitch = Math.max(-Math.PI, Math.min(Math.PI, view.pitch + dy));
+      } else {
+        const { yaw, pitch, roll } = navigationState;
+        Object.assign(navigationState, getPlanetRenderer().rotateView({ yaw, pitch, roll }, -dx, dy));
+      }
       sceneState.drag.x = e.clientX;
       sceneState.drag.y = e.clientY;
     });
@@ -4402,6 +9391,11 @@
     );
     const zoomSceneDependencies = { navigationState, simulationSession, galaxyRenderer, $ };
     function zoom(factor) {
+      const view = sceneState.stellarShot?.view ?? focusedWorld();
+      if (view && navigationState.viewMode !== 'galaxy') {
+        view.zoom = Math.max(0.35, Math.min(4, view.zoom / factor));
+        return;
+      }
       zoomScene(factor, zoomSceneDependencies);
     }
     function home() {
@@ -4422,7 +9416,13 @@
               .map((b) => Math.hypot(...b.position) * 3.6),
           )
         : 42;
-      beginCameraTransition(sceneOrigin(), 0.35, 0.66);
+      const system = simulationSession.snapshot && stellarSystem(simulationSession.snapshot.bodies);
+      if (system)
+        navigationState.targetDistance = Math.max(
+          navigationState.targetDistance,
+          systemSpan(system) * 3.8,
+        );
+      beginCameraTransition(system?.center.position ?? sceneOrigin(), 0.35, 0.66);
       sceneState.orbitStamp = -Infinity;
       sceneState.trails.clear();
       sceneState.lastTrail = -Infinity;
@@ -4788,17 +9788,18 @@
       if (id !== 'sun' && !exoplanetSystem(id)) return;
       galaxyState.switchingSystem = true;
       try {
-        if (planetRenderer.graphicsDeferred) {
+        if (planetRenderer.graphicsDeferred || planetRenderer.graphicsPreparation) {
           await window.preparePlanetTextures?.();
           const stages = {
             overview: 'Preparando a visão geral…',
             exploration: 'Preparando as superfícies dos planetas…',
             impact: 'Preparando os efeitos de colisão…',
+            recovering: 'Restabelecendo a conexão com a placa de vídeo…',
           };
           const progress = $('loading-progress');
           await planetRenderer.prepareSystem(galaxyRenderer.get(id), (stage) => {
             $('loading-label').textContent = stages[stage];
-            progress.value = Object.keys(stages).indexOf(stage) + 1;
+            progress.value = stage === 'recovering' ? 0 : Object.keys(stages).indexOf(stage) + 1;
           });
           progress.value = progress.max;
         }
@@ -4976,7 +9977,14 @@
       updateInspector();
     };
     $('explore-close').onclick = () => {
-      const body = simulationSession.snapshot?.bodies.find((b) => b.id === navigationState.selected);
+      let body = simulationSession.snapshot?.bodies.find((b) => b.id === navigationState.selected);
+      // Todas as companheiras abrem a mesma bancada e o mesmo histórico.
+      if (body?.binary_companion) {
+        body = simulationSession.snapshot.bodies.find((b) => b.id === 'sun' && b.kind === 'star');
+        if (!body) return;
+        navigationState.selected = body.id;
+        buildList();
+      }
       if (
         navigationState.viewMode !== 'solar' ||
         !body ||
@@ -4993,6 +10001,13 @@
     };
     $('stellar-simple').onclick = () => {
       if (!simulationSession.snapshot?.bodies.some((b) => b.id === 'sun')) return;
+      // A prévia 2D pula a preparação de WebGL. Carregar só os mapas locais
+      // em segundo plano e preservar a superfície simples se faltarem arquivos.
+      if (!planetRenderer.earthPixels)
+        window
+          .preparePlanetTextures?.({ background: true })
+          .then(() => planetRenderer.loadEarthPixels())
+          .catch(() => toast('Mapa terrestre indisponível. Usando superfície simplificada.'));
       leaveGalaxy();
       navigationState.systemRoot = null;
       navigationState.selected = 'sun';

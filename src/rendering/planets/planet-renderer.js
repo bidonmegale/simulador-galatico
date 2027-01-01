@@ -60,7 +60,7 @@ import {
   viewMatrix,
   rotateView,
 } from './coordinates.js';
-import { sharedShader, vertex } from './materials.js';
+import { authoringShader, vertex } from './materials.js';
 import { terrainShader } from './terrain.js';
 import { fragment } from './shaders.js';
 
@@ -90,16 +90,30 @@ class PlanetRenderer {
     /** @type {HTMLCanvasElement} */
     this.overviewCanvas;
     this.canvas.width = this.canvas.height = 64;
+    /** @type {WebGLRenderingContext | WebGL2RenderingContext | null} */
+    this.gl = null;
+    this.contextLost = false;
+    this.contextLosses = 0;
+    this.graphicsPreparation = null;
+    let resumeScene = false;
     this.canvas.addEventListener?.('webglcontextlost', (event) => {
       event.preventDefault();
+      resumeScene = this.available && !this.graphicsPreparation;
+      this.contextLost = true;
+      this.contextLosses++;
+      this.graphicsDeferred = deferGraphics;
       this.available = false;
       this.earthReady = false;
       this.earthCloudsReady = false;
       this.loadEarthPixels();
     });
     this.canvas.addEventListener?.('webglcontextrestored', () => {
-      this.initializeGL();
-      if (this.available && deferGraphics) void warmGlobePrograms(this);
+      this.contextLost = false;
+      // Durante a carga, a própria operação em andamento fará a retomada.
+      // Uma nova perda antes de terminar não pode disparar outro ciclo.
+      if (!deferGraphics) this.initializeGL();
+      else if (resumeScene && !this.graphicsPreparation)
+        void this.prepareSystem(null).catch((error) => (this.error = error.message));
     });
     this.graphicsDeferred = deferGraphics;
     if (deferGraphics) this.loadEarthPixels();
@@ -118,14 +132,51 @@ class PlanetRenderer {
   }
 
   async prepareSystem(host, onStage = undefined) {
+    if (this.graphicsPreparation) return this.graphicsPreparation;
     if (!this.graphicsDeferred) return;
-    this.initializeGL();
-    if (!this.available) return;
-    const ready = warmGlobePrograms(this, onStage);
-    prepareSky(host);
-    this.debrisDustSprite(false);
-    this.debrisDustSprite(true);
-    await ready;
+    this.graphicsPreparation = this.prepareGraphics(host, onStage);
+    try {
+      await this.graphicsPreparation;
+    } catch (error) {
+      this.error = error.message;
+      this.graphicsDeferred = true;
+      this.available = false;
+      throw error;
+    } finally {
+      this.graphicsPreparation = null;
+    }
+  }
+
+  async prepareGraphics(host, onStage) {
+    const lost = () => this.contextLost || this.gl?.isContextLost?.();
+    const firstGeneration = this.contextLosses;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (lost()) {
+        onStage?.('recovering');
+        const deadline = performance.now() + 10000;
+        while (lost() && performance.now() < deadline)
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        if (lost()) break;
+      }
+      const generation = this.contextLosses;
+      if (initializeGL(this, true)) {
+        try {
+          const ready = warmGlobePrograms(this, onStage);
+          if (host) prepareSky(host);
+          this.debrisDustSprite(false);
+          this.debrisDustSprite(true);
+          await ready;
+        } catch (error) {
+          if (!lost() && generation === this.contextLosses) throw error;
+        }
+      } else if (!lost() && !this.gl) {
+        this.loadEarthPixels();
+        return;
+      }
+      if (this.available && !lost()) return;
+      if (this.contextLosses > firstGeneration + 1) break;
+    }
+    throw new Error('O WebGL foi interrompido. Tente entrar novamente.');
   }
 
   surfaceMap(body, forContact = false, detailed = true) {
@@ -392,7 +443,7 @@ PlanetRenderer.surfaceProjection = surfaceProjection;
 PlanetRenderer.pickSurface = pickSurface;
 PlanetRenderer.materialShader =
   '#define ORBITA_AUTHORING\n' +
-  sharedShader +
+  authoringShader +
   terrainShader +
   ' return vec4(clamp(color*bump,0.,1.),1.);\n}\nvoid main(){gl_FragColor=planet(vec2(0.));}';
 PlanetRenderer.vertexShader = vertex;

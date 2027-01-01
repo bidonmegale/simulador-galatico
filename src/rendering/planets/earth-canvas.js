@@ -1,7 +1,8 @@
 import { getPlanetAssets } from '../../infrastructure/browser/services.js';
 import { impactAge } from './timing.js';
 import { visualNow } from './meteors.js';
-import { viewMatrix, worldToSurface, spinVector } from './coordinates.js';
+import { spinVector } from './coordinates.js';
+import { stellarColor, stellarMaterial, surfaceFrame } from './stellar-canvas.js';
 import { unit3 } from './vectors.js';
 
 function loadEarthPixels(renderer) {
@@ -59,7 +60,8 @@ function drawEarthCanvas(renderer, target, body, x, y, radius, options) {
     c.width = c.height = size;
     const context = c.getContext('2d');
     const image = context.createImageData(size, size);
-    const cameraMatrix = viewMatrix(options.yaw || 0, options.pitch || 0, options.roll || 0);
+    const coordinates = surfaceFrame(body, options, spin);
+    const material = stellarMaterial(body, options.time || 0);
     const sample = (map, p) => {
       const u = (Math.atan2(p[1], p[0]) / (2 * Math.PI) + 0.5) * map.width - 0.5;
       const v = Math.max(
@@ -90,14 +92,10 @@ function drawEarthCanvas(renderer, target, body, x, y, radius, options) {
         const ny = 1 - ((j + 0.5) / size) * 2;
         const r2 = nx * nx + ny * ny;
         if (r2 > 1) continue;
-        const view = [nx, ny, Math.sqrt(1 - r2)];
-        const world = [0, 1, 2].map((k) =>
-          view.reduce((sum, v, a) => sum + v * cameraMatrix[a * 3 + k], 0),
-        );
-        const b = worldToSurface(body, world, spin);
-        let color = sample(renderer.earthPixels, b);
+        const b = coordinates(nx, ny, Math.sqrt(1 - r2));
+        let color = stellarColor(sample(renderer.earthPixels, b), b, material, true);
         let cloudBody = b;
-        let response = air;
+        let response = air * (1 - (material?.dry || 0) * 0.77);
         if (impact && age >= 0 && air > 0.01 && impact.material <= 2.5) {
           const source = unit3(impact.point);
           const cosine = Math.max(
@@ -132,8 +130,8 @@ function drawEarthCanvas(renderer, target, body, x, y, radius, options) {
             );
           response *= (1 + 1.8 * compression) * (1 - clearing);
         }
-        if (renderer.cloudPixels) {
-          const lat = Math.asin(b[2]);
+        if (renderer.cloudPixels && response > 0) {
+          const lat = Math.asin(Math.max(-1, Math.min(1, b[2])));
           const jets = Math.sin(lat * 9) * 0.55 + Math.sin(lat * 21) * 0.12;
           const drift = time * 0.012 + jets * 0.1 * Math.sin(time * 0.025);
           const p = spinVector(cloudBody, drift);

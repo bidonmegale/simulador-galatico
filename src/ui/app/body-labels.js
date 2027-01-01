@@ -29,6 +29,7 @@ export function placeBodyLabels(items, w, h, focus, measure) {
     const bw = measure(item) + 8;
     const bh = 17;
     for (const [side, row] of [
+      ...(item.vertical ? [[0, item.vertical]] : []),
       [1, 0],
       [-1, 0],
       [1, -1],
@@ -42,8 +43,8 @@ export function placeBodyLabels(items, w, h, focus, measure) {
       [1, -3],
       [-1, 3],
     ]) {
-      const bx = x + (side > 0 ? r + 5 : -r - 5 - bw);
-      const by = y + row * 19 - bh / 2;
+      const bx = x + (side === 0 ? -bw / 2 : side > 0 ? r + 5 : -r - 5 - bw);
+      const by = y + row * (side === 0 ? r + 15 : 19) - bh / 2;
       if (bx < 3 || bx + bw > w - 3 || by < 3 || by + bh > h - 3) continue;
       if (
         boxes.some(

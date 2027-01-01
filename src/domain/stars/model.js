@@ -5,19 +5,29 @@ import {
   SOLAR_RADIUS_KM,
   SOLAR_LUMINOSITY_W,
   METERS_PER_AU,
-  GRAVITATIONAL_CONSTANT_SI,
-  SOLAR_MASS_KG,
 } from '../../core/physics/units.js';
 import { validateNumber } from '../../core/validation.js';
 import { stellarColor } from './color.js';
+import { accretionAt, schwarzschildKm } from './accretion.js';
 
 export const compactKinds = ['black_hole', 'neutron_star', 'pulsar', 'magnetar'];
 export const activities = ['flare', 'arc', 'cme'];
 const solarTemperatureK = 5772;
+// O mesmo emissor térmico ilustrativo vale para um remanescente criado
+// na bancada ou adicionado à órbita sem luminosidade no cenário antigo.
+export const neutronRadiusKm = 12;
+const neutronLuminosity = (neutronRadiusKm / SOLAR_RADIUS_KM) ** 2 * (1e6 / solarTemperatureK) ** 4;
+
+/** @param {CelestialBody} body */
+export function luminositySolar(body) {
+  if (body.kind === 'star') return body.luminosity_solar ?? 1;
+  if (body.kind === 'black_hole' || !compactKinds.includes(body.kind)) return 0;
+  return body.luminosity_solar ?? neutronLuminosity;
+}
 
 /** @param {CelestialBody} body */
 export function stellarValues(body) {
-  const luminosity = body.luminosity_solar ?? 1;
+  const luminosity = luminositySolar(body);
   const radius = body.radius / SOLAR_RADIUS_KM;
   return {
     mass: body.mass,
@@ -29,14 +39,18 @@ export function stellarValues(body) {
 }
 
 /** @param {CelestialBody} star
- * @param {CelestialBody} planet */
-export function irradiance(star, planet) {
-  const distanceMeters =
-    Math.hypot(...planet.position.map((x, i) => x - star.position[i])) * METERS_PER_AU;
-  return distanceMeters > 0
-    ? ((star.luminosity_solar ?? 1) * SOLAR_LUMINOSITY_W) /
-        (4 * Math.PI * distanceMeters * distanceMeters)
-    : 0;
+ * @param {CelestialBody} planet
+ * @param {Map<string, number[]>} [positions] */
+export function irradiance(star, planet, positions) {
+  const luminosity = luminositySolar(star);
+  if (!luminosity || star === planet) return 0;
+  const [x, y, z] = positions?.get(planet.id) ?? planet.position;
+  const center = positions?.get(star.id) ?? star.position;
+  const distanceMeters = Math.hypot(x - center[0], y - center[1], z - center[2]) * METERS_PER_AU;
+  if (!distanceMeters) return 0;
+  // Um passo pode terminar dentro da fotosfera antes de resolver o contato.
+  const radiusMeters = Math.max(distanceMeters, star.radius * 1000);
+  return (luminosity * SOLAR_LUMINOSITY_W) / (4 * Math.PI * radiusMeters * radiusMeters);
 }
 
 // Período orbital na superfície, sem correções por pressão ou relatividade.
@@ -47,8 +61,9 @@ export function breakupDays(radiusKm, mass) {
 }
 
 /** @param {CelestialBody} star
- * @param {import('../../types/commands').CommandData['stellar']} input */
-function predictStar(star, input) {
+ * @param {import('../../types/commands').CommandData['stellar']} input
+ * @param {number} time */
+export function predictStar(star, input, time) {
   const { mode, kind, activity } = input;
   if (!['physical', 'free'].includes(mode)) throw new Error('Modo estelar inválido.');
   const mass = validateNumber(input.mass ?? star.mass, 'Massa solar', 0.001, 600);
@@ -62,14 +77,21 @@ function predictStar(star, input) {
     const blackHole = kind === 'black_hole';
     // Raio de Schwarzschild em km. Remanescentes de nêutrons usam um raio
     // ilustrativo fixo e emissão térmica de corpo negro, sem aquecimento por feixes.
-    const radius = blackHole
-      ? (2 * GRAVITATIONAL_CONSTANT_SI * SOLAR_MASS_KG * mass) / 299792458 ** 2 / 1000
-      : 12;
-    const luminosity_solar = blackHole
-      ? 0
-      : (radius / SOLAR_RADIUS_KM) ** 2 * (1e6 / solarTemperatureK) ** 4;
+    let accretion = blackHole ? star.accretion : undefined;
+    // Alterar a massa atua no núcleo atual. Registrar o gás restante na data
+    // da edição evita salvar mais matéria inicial do que a nova massa total.
+    if (accretion && mass !== star.mass) {
+      const { stream, disk } = accretionAt(star, time);
+      accretion = { ...accretion, since: time, stream, disk };
+    }
+    const coreMass = accretion ? accretionAt({ ...star, mass, accretion }, time).core : mass;
+    if (coreMass < 0.001 - Number.EPSILON * mass)
+      throw new Error('Reserve ao menos 0,001 M☉ para o núcleo além da matéria em trânsito.');
+    const radius = blackHole ? schwarzschildKm(coreMass) : neutronRadiusKm;
+    const luminosity_solar = blackHole ? 0 : neutronLuminosity;
     return {
       ...star,
+      accretion,
       kind,
       mass,
       radius,
@@ -109,6 +131,7 @@ function predictStar(star, input) {
   );
   return {
     ...star,
+    accretion: undefined,
     kind,
     mass,
     radius: radiusKm,
@@ -141,9 +164,18 @@ function engulfedBodies(star, bodies) {
 
 /** @param {CelestialBody} star
  * @param {CelestialBody[]} bodies
- * @param {import('../../types/commands').CommandData['stellar']} input */
-export function predictExperiment(star, bodies, input) {
-  const result = predictStar(star, input);
+ * @param {import('../../types/commands').CommandData['stellar']} input
+ * @param {number} [time] */
+export function predictExperiment(star, bodies, input, time = 0) {
+  return predictExpansion(star, bodies, predictStar(star, input, time));
+}
+
+/** A fotosfera pode crescer por edição direta ou pela fusão de duas estrelas.
+ * @param {CelestialBody} star
+ * @param {CelestialBody[]} bodies
+ * @param {CelestialBody} candidate */
+export function predictExpansion(star, bodies, candidate) {
+  const result = { ...candidate };
   const captured =
     result.kind === 'star' && result.radius > star.radius ? engulfedBodies(result, bodies) : [];
   // Expansão instantânea com absorção inelástica dos corpos dinâmicos.

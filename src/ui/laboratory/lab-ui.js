@@ -234,11 +234,14 @@ export function createLabUI({
     mirrorPreview: () => mirrorPreview(),
   });
 
-  overview.append($('stellar-info'));
   sidebar.append($('stellar-controls'));
   function update() {
-    if (scene.open && labSession.target === 'sun') stellarLab.update();
-    else updatePlanet();
+    if (scene.open && labSession.target === 'sun') {
+      // A estrela não tem o painel de superfície que habilita o avanço
+      // dos planetas. O formulário usa diretamente o relógio do sistema.
+      evolveButton.disabled = labSession.busy || labSession.timeJumpBusy || !stellarLab.canAdvance;
+      stellarLab.update();
+    } else updatePlanet();
   }
 
   const { homeView, globeControls, shadePreview, mirrorPreview, render, navigation, pickSpace } =

@@ -1,8 +1,12 @@
 import { EARTH_RADIUS_KM } from '../../core/physics/units.js';
 import { giantWeatherShader } from './shader-giants.js';
 
-// Both the live view and the offline contact maps use these cloud materials.
-const terrainShader = `
+// As superfícies rochosas já têm albedo próprio quando todos os mapas
+// reduzidos estão na GPU. A geração offline e a alternativa sem mapas
+// conservam as mesmas receitas procedurais.
+function createTerrainShader(mapped = false) {
+  const proceduralTerrain = (source) => (mapped ? '' : source);
+  return `
 ${giantWeatherShader}
 vec4 planet(vec2 q) {
   float edge;
@@ -158,7 +162,7 @@ vec4 planet(vec2 q) {
                           dot(uLight, uViewToWorld[2]));
     specular =
         pow(max(0.0, dot(reflect(-lightView, n), vec3(0., 0., 1.))), 52.0) * (1.0 - land) * .55;
-#ifndef ORBITA_OVERVIEW
+${proceduralTerrain(`#ifndef ORBITA_OVERVIEW
   } else if (uType == 2.0 || uType == 16.0) {
     vec3 warp =
         vec3(noise(stonePoint * 5.), noise(stonePoint * 5. + 3.), noise(stonePoint * 5. + 7.)) - .5;
@@ -185,12 +189,12 @@ vec4 planet(vec2 q) {
     color += vec3(craters.x + stoneGrain(stonePoint) + (fbm(stonePoint * 95.) - .5) * .085) +
              vec3(1., .97, .90) * craters.y;
     color = mix(color, vec3(.57, .54, .49), smoothstep(.61, .77, fbm(stonePoint * 7.)) * .08);
-#endif
+#endif`)}
   } else if (uType == 3. && uSurfaceStyle < -1.5) {
     color = extrasolarWeather(b);
   } else if (uType == 3.0 || uType == 4.0) {
     color = giantWeather(b, longitude, latitude, n.z);
-#ifndef ORBITA_OVERVIEW
+${proceduralTerrain(`#ifndef ORBITA_OVERVIEW
   } else if (uType == 5.0) {
     color = mix(vec3(.34, .18, .13), vec3(.76, .39, .22), macro) * (.78 + .38 * detail);
     float cap = smoothstep(1.25, 1.52, abs(latitude) + .08 * (detail - .5));
@@ -216,7 +220,7 @@ vec4 planet(vec2 q) {
     color = mix(color, floorRock * (.80 + .36 * detail), floorMask * .86);
     float ledges = exp(-pow((canyon - .81) / .13, 2.)) * smoothstep(.28, .66, detail);
     color = mix(color, ochre, ledges * .56);
-#endif
+#endif`)}
   } else if (uType == 6.0) {
     float compression, clearing;
     vec3 weather = weatherCoordinate(shockCloudCoordinate(b, compression, clearing));
@@ -242,7 +246,7 @@ vec4 planet(vec2 q) {
           exp(-pow((weatherLat + .48) / .018, 2.)) * smoothstep(.58, .72, fbm(weather * 19.));
       color = mix(color, vec3(.87, .92, .94), whiteCloud * .5);
     }
-#ifndef ORBITA_OVERVIEW
+${proceduralTerrain(`#ifndef ORBITA_OVERVIEW
   } else if (uType == 11.0) {
     // Io: sulfurous plains, dark volcanic calderas and oxidized deposits.
     float sulfur = fbm(b * 8. + vec3(4., 1., 3.));
@@ -304,7 +308,7 @@ vec4 planet(vec2 q) {
       float frost = smoothstep(.65, 1.15, abs(latitude));
       color = mix(color, vec3(.85, .79, .75), frost * .75);
     }
-#endif
+#endif`)}
   } else if (uType == 14.0) {
     // Titan's optically thick orange haze hides its visible-light surface.
     vec3 movingHaze = weatherCoordinate(b);
@@ -315,7 +319,7 @@ vec4 planet(vec2 q) {
     vec3 terrain = mix(vec3(.19, .16, .11), vec3(.46, .37, .22), macro) * (.9 + .16 * detail);
     color = mix(terrain, haze, uAir);
 #ifndef ORBITA_OVERVIEW
-  } else if (uType == 15.0) {
+${proceduralTerrain(`  } else if (uType == 15.0) {
     float oldTerrain = smoothstep(.40, .61, macro);
     color = mix(uTint * .60, uTint, oldTerrain) * (.88 + .24 * detail);
     vec3 craters = craterMaterial(stonePoint, uSurfaceSeed);
@@ -341,7 +345,7 @@ vec4 planet(vec2 q) {
     float spots = smoothstep(.72, .84, fbm(b * 8.0));
     color *= 1.0 - spots * .65;
     return vec4(color * (.66 + .42 * n.z), 1.0);
-  } else {
+`)}  } else {
     color = uTint * (.80 + .38 * detail);
     vec3 craters = craterMaterial(stonePoint, uSurfaceSeed);
     color += vec3(craters.x * .7 + stoneGrain(stonePoint)) + craters.y;
@@ -358,5 +362,7 @@ vec4 planet(vec2 q) {
   }
 #endif
 `;
+}
 
-export { terrainShader };
+const terrainShader = createTerrainShader();
+export { createTerrainShader, terrainShader };

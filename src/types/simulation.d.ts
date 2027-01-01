@@ -54,6 +54,22 @@ interface Stream {
   launch: Vector3;
   mu: number;
 }
+/** A massa gravitacional do corpo já inclui estes dois reservatórios, em M☉. */
+export interface Accretion {
+  since: number;
+  stream: number;
+  disk: number;
+  source: string;
+}
+export interface BlackHoleEncounter {
+  name: string;
+  outcome: 'capture' | 'disruption' | 'merger' | 'flyby' | 'escape';
+  periapsisKm: number;
+  thresholdKm: number;
+  speedKms: number;
+  captured: number;
+  ejected: number;
+}
 export interface CelestialBody extends PhysicalBody {
   id: string;
   kind: BodyKind;
@@ -71,6 +87,11 @@ export interface CelestialBody extends PhysicalBody {
   stream?: Stream;
   disruptive?: boolean;
   luminosity_solar?: number;
+  /** Companheira criada na bancada. Cada estrela adicionada recebe a mesma marca. */
+  binary_companion?: true;
+  /** Perfil subestelar da bancada. Também participa da gravidade e da radiação. */
+  brown_dwarf?: true;
+  accretion?: Accretion;
   impact_origin?: { formed: number; birth_a?: number };
   tidal_heating?: { source: string; heat: number };
   impact_disk?: DiskPacket[];
@@ -140,6 +161,55 @@ export interface Experiment {
   thermal_energy_j?: number;
   projectile?: string;
 }
+export interface StellarExposure {
+  /** Dias do cenário no início da medição. */
+  since: number;
+  initial_temperature_k: number;
+  past_j_m2: number;
+  sources: { id: string; kind: BodyKind; energy_j_m2: number }[];
+}
+export interface StellarFront {
+  /** Emissão e chegadas em dias do cenário. Distância fixada na explosão. */
+  emitted: number;
+  distance_au: number;
+  ejected: number;
+  radiation_at: number;
+  matter_at: number;
+  /** A supernova original tem uma só frente de matéria. */
+  kind?: 'kilonova';
+  slow_at?: number;
+  stage: 0 | 1 | 2 | 3;
+}
+export interface StellarEvent {
+  time: number;
+  type: string;
+  /** Grandezas alteradas, antes e depois do evento. */
+  changes: Record<string, [number, number]>;
+  source?: string;
+}
+export interface StellarEffects {
+  initial: Record<string, number>;
+  history: StellarEvent[];
+  fronts: StellarFront[];
+  lost_dry_kg: number;
+  lost_water_kg: number;
+  radiation_j_m2: number;
+  /** Fluência contínua das quilonovas, separada dos pulsos de supernova. */
+  kilonova_j_m2?: number;
+  matter_j_m2: number;
+  resurfaced: number;
+  unbound_since: number | null;
+  rings_dispersed: boolean;
+  fragments: {
+    id: string;
+    name: string;
+    since: number;
+    time: number;
+    mass_kg: number;
+    orbit_km: number;
+    history: StellarEvent[];
+  }[];
+}
 export interface PlanetEnvironment {
   version: 1;
   model?: string;
@@ -162,8 +232,10 @@ export interface PlanetEnvironment {
   impact_storms?: ImpactSite[];
   impact_dust?: number;
   impact_vapor_kg?: number;
+  stellar_exposure?: StellarExposure;
+  stellar_effects?: StellarEffects;
   civilization?: Civilization;
-  history: { time: number; game_years?: number }[];
+  history: { time: number; temperature_k: number; game_years?: number }[];
   experiments: Experiment[];
   craters: ImpactSite[];
 }
@@ -231,9 +303,21 @@ export interface GalaxyState {
 export interface Scenario {
   stellar_experiment?: {
     before: Scenario;
+    /** Estado sem experimento aninhado, imediatamente antes do encontro dirigido. */
+    beforeBinaryImpact?: Scenario;
     mode: 'free' | 'physical';
     activity: string | null;
     captured: string[];
+    blackHole?: BlackHoleEncounter;
+    supernova?: { initialMass: number; intensity: number; ejected: number; remaining: number };
+    kilonova?: {
+      emitted: number;
+      primaryMass: number;
+      secondaryMass: number;
+      ejected: number;
+      remaining: number;
+      kind: 'neutron_star' | 'black_hole';
+    };
     encounter?: {
       name: string;
       fragmented: boolean;
@@ -241,6 +325,12 @@ export interface Scenario {
       incorporated: number;
       ejected: number;
       energy: number;
+      stellar?: {
+        kind: 'star' | 'brown-dwarf';
+        speedKms: number;
+        beforeK: number;
+        afterK: number;
+      };
     };
   } | null;
   version: 1;

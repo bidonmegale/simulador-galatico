@@ -1,5 +1,12 @@
 import { setupLaunch, encounterText } from './stellar-launch.js';
-import { stellarValues, predictExperiment, irradiance } from '../../domain/stars/model.js';
+import { setupBlackHoleLab, blackHoleText } from './black-hole-lab.js';
+import { createStellarPlayer } from './stellar-player.js';
+import { setupStellarEnergy } from './stellar-energy.js';
+import { setupStellarBinary } from './stellar-binary.js';
+import { setupKilonova, kilonovaText } from './kilonova.js';
+import { stellarMembers } from '../../domain/stars/stellar-pair.js';
+import { systemSpan } from './binary-view.js';
+import { stellarValues, predictExperiment, luminositySolar } from '../../domain/stars/model.js';
 import { KM_PER_AU } from '../../core/physics/units.js';
 
 // Um remanescente de poucos quilômetros usa uma escala visual ampliada na bancada.
@@ -45,7 +52,7 @@ export function setupStellarLab({
     const kind = field('kind').value;
     return {
       kind,
-      mode: field('mode').value,
+      mode: /** @type {const} */ ('free'),
       mass: field('keep').checked ? undefined : field('mass').value,
       temperature: field('temperature').value,
       radius: field('radius').value,
@@ -53,98 +60,88 @@ export function setupStellarLab({
       activity: kind === 'star' ? field('activity').value || null : null,
     };
   }
+  function showValues(preview, captured, predicting) {
+    const original = center(state().stellar_experiment?.before ?? state());
+    const before = stellarValues(original);
+    const after = stellarValues(preview);
+    field('column').textContent = predicting ? 'Previsão' : 'Agora';
+    field('values').replaceChildren(
+      ...Object.entries({
+        mass: 'Massa · M☉',
+        radius: 'Raio · R☉',
+        temperature: 'Temp. · K',
+        luminosity: 'Luminosidade · L☉',
+        period: 'Rotação · d',
+      }).map(([key, label]) =>
+        row(
+          label,
+          key === 'period' && original.kind !== 'star' ? null : before[key],
+          key === 'period' && preview.kind !== 'star' ? null : after[key],
+        ),
+      ),
+    );
+    sceneState.stellarPreview.world = showEnergy(preview, captured, predicting);
+  }
   function update() {
     const star = center(state());
     if (!star) return;
-    field('column').textContent = editing ? 'Previsão' : 'Agora';
-    const physical = field('mode').value === 'physical';
-    if (physical) field('kind').value = 'star';
-    field('kind').disabled = physical;
+    reportExperiment(star);
     field('photosphere').hidden = field('kind').value !== 'star';
     field('mass').disabled = field('keep').checked;
     if (field('keep').checked) field('mass').value = star.mass;
     field('guide').textContent =
-      (physical
-        ? 'O modo físico limita a rotação. Para trocar a estrela sem aguardar sua evolução, escolha Livre.'
-        : 'Emissão estimada e rotação não modelada nos remanescentes.') +
-      ' Gravidade newtoniana. Plasma, deformação e discos ilustrativos.';
-    try {
-      const data = inputs();
-      const { result, captured } = editing
-        ? predictExperiment(star, state().bodies, data)
-        : { result: star, captured: [] };
-      const preview = result;
-      sceneState.stellarPreview = { body: preview, activity: data.activity };
-      const baseline = state().stellar_experiment?.before ?? state();
-      const original = center(baseline);
-      const before = stellarValues(original);
-      const after = stellarValues(preview);
-      field('values').replaceChildren(
-        ...Object.entries({
-          mass: 'Massa · M☉',
-          radius: 'Raio · R☉',
-          temperature: 'Temp. · K',
-          luminosity: 'Luminosidade · L☉',
-          period: 'Rotação · d',
-        }).map(([key, label]) =>
-          row(
-            label,
-            key === 'period' && original.kind !== 'star' ? null : before[key],
-            key === 'period' && preview.kind !== 'star' ? null : after[key],
-          ),
-        ),
-      );
-      field('flux').replaceChildren(
-        ...state()
-          .bodies.filter((b) => b.kind === 'planet')
-          .map((b) => {
-            const previous = baseline.bodies.find((world) => world.id === b.id);
-            return row(
-              b.name,
-              previous ? irradiance(original, previous) : null,
-              captured.includes(b) ? null : irradiance(preview, b),
-            );
-          }),
-      );
-      field('warning').textContent = captured.length
-        ? 'A expansão absorverá ' +
-          captured.length +
-          ' corpos, incluindo ' +
-          captured
-            .slice(0, 5)
-            .map((b) => b.name)
-            .join(', ') +
-          '.'
-        : '';
-      field('apply').disabled = false;
-    } catch (error) {
-      sceneState.stellarPreview = {
-        body: center(state()),
-        activity: state().stellar_experiment?.activity,
-      };
-      field('warning').textContent = error.message;
-      field('apply').disabled = true;
+      'Gravidade newtoniana. Plasma, deformação e discos ilustrativos. Nos remanescentes, a emissão é estimada e a rotação não é modelada.';
+    const data = inputs();
+    let preview = star;
+    let captured = [];
+    let invalid = '';
+    if (editing) {
+      try {
+        ({ result: preview, captured } = predictExperiment(
+          star,
+          state().bodies,
+          data,
+          state().time,
+        ));
+      } catch (error) {
+        invalid = error.message;
+      }
     }
+    sceneState.stellarPreview = {
+      body: preview,
+      activity: invalid ? state().stellar_experiment?.activity : data.activity,
+    };
+    showValues(preview, captured, editing && !invalid);
+    field('warning').textContent = captured.length
+      ? 'A expansão absorverá ' +
+        captured.length +
+        ' corpos, incluindo ' +
+        captured
+          .slice(0, 5)
+          .map((b) => b.name)
+          .join(', ') +
+        '.'
+      : invalid;
+    if (invalid) {
+      field('steps').hidden = true;
+      field('energy-note').textContent = 'Dados atuais. Corrija os ajustes para ver a previsão.';
+    }
+    field('apply').disabled = !!invalid;
+    holes.inventory(preview);
+    binary.update();
+    kilonova.update();
   }
-  function refresh() {
-    editing = false;
+  function reportExperiment(star) {
     const experiment = state().stellar_experiment;
-    const star = center(state());
     const original = experiment ? center(experiment.before) : star;
-    const values = stellarValues(star.kind === 'star' ? star : original);
     field('host').textContent = star.name + ' · ' + kinds[star.kind];
-    field('mode').value = experiment?.mode ?? (star.kind === 'star' ? 'physical' : 'free');
-    field('kind').value = star.kind;
-    field('keep').checked = true;
-    for (const key of ['temperature', 'radius', 'period']) field(key).value = values[key];
-    field('activity').value = experiment?.activity ?? '';
-    $('shot-action').hidden = star.kind !== 'star';
     field('undo').disabled = !experiment;
-    field('report').textContent = experiment
-      ? 'Modo ' +
-        (experiment.mode === 'free' ? 'livre' : 'físico') +
-        ' · ' +
-        kinds[original.kind] +
+    field('undo').textContent = experiment?.beforeBinaryImpact
+      ? '↶ Desfazer colisão'
+      : '↶ Desfazer experimento';
+    field('follow').hidden = !experiment || !!sceneState.stellarShot;
+    let text = experiment
+      ? kinds[original.kind] +
         ' → ' +
         kinds[star.kind] +
         ' · ' +
@@ -152,31 +149,92 @@ export function setupStellarLab({
         ' → ' +
         format(star.mass) +
         ' M☉ · ' +
-        format(original.luminosity_solar ?? 1) +
+        format(luminositySolar(original)) +
         ' → ' +
-        format(star.luminosity_solar ?? 1) +
-        ' L☉' +
-        (experiment.captured.length ? ' · Corpos absorvidos: ' + experiment.captured.length : '')
+        format(luminositySolar(star)) +
+        ' L☉'
       : '';
-    if (experiment?.encounter)
-      field('report').textContent += ' · ' + encounterText(experiment.encounter, format);
+    if (experiment?.captured.length) {
+      const names = experiment.captured;
+      // O resumo do último encontro já cita o doador.
+      if (names.length > 1 || names[0] !== experiment.blackHole?.name)
+        text +=
+          ' · Capturas (' +
+          names.length +
+          ') · ' +
+          (names.length > 4 ? '… ' : '') +
+          names.slice(-4).join(', ');
+    }
+    if (experiment?.supernova) {
+      const { intensity, ejected } = experiment.supernova;
+      text += ' · Supernova · ' + intensity + '% · Ejetada ' + format(ejected) + ' M☉';
+    }
+    if (experiment?.encounter) text += ' · ' + encounterText(experiment.encounter, format);
+    if (experiment?.kilonova) text += ' · ' + kilonovaText(experiment.kilonova, format);
+    if (experiment?.blackHole) text += ' · ' + blackHoleText(experiment.blackHole, format);
+    if (field('report').textContent !== text) field('report').textContent = text;
+  }
+  function refresh() {
+    editing = false;
+    const experiment = state().stellar_experiment;
+    const star = center(state());
+    const original = experiment ? center(experiment.before) : star;
+    const values = stellarValues(star.kind === 'star' ? star : original);
+    field('kind').value = star.kind;
+    field('keep').checked = true;
+    for (const key of ['temperature', 'radius', 'period']) field(key).value = values[key];
+    field('activity').value = experiment?.activity ?? '';
+    player.showActions();
+    if (
+      experiment?.supernova ||
+      experiment?.kilonova ||
+      experiment?.blackHole ||
+      sceneState.stellarShot?.sequence
+    ) {
+      navigationState.cameraTransition = null;
+      navigationState.distance = navigationState.targetDistance = stellarDistance(star);
+    }
     update();
   }
-  const launch = setupLaunch({
-    $,
-    state,
-    api,
-    refresh,
-    format,
-    renderer,
-    rgba,
-    sceneState,
-    genesis,
+  const player = createStellarPlayer({ $, state, sceneState, genesis, renderer, refresh });
+  async function advance(days, buttons = field('steps')) {
+    const status = field('step-status');
+    status.textContent = '';
+    try {
+      const start = state().time;
+      const result = await api('lab-step', { days });
+      if (sceneState.stellarPreview) refresh();
+      if (result.time - start < days - 1e-5)
+        status.textContent =
+          'Avanço parcial de ' +
+          format(result.time - start) +
+          ' dias. Uma órbita curta atingiu o limite de passos.';
+    } catch (error) {
+      status.textContent = error.message;
+    }
+    if (status.textContent) {
+      buttons.after(status);
+      status.scrollIntoView({ block: 'nearest' });
+    }
+  }
+  const showEnergy = setupStellarEnergy({ field, state, row, update, advance, kinds });
+  const controls = { $, state, api, refresh, format, renderer, rgba, sceneState, player };
+  const kilonova = setupKilonova({ ...controls, advance });
+  setupLaunch({ ...controls, genesis });
+  const holes = setupBlackHoleLab({ ...controls, inputs, advance });
+  const binary = setupStellarBinary({
+    ...controls,
+    advance,
+    frameSystem(system) {
+      scene.close();
+      home();
+      navigationState.targetDistance = Math.max(0.0001, 3.8 * systemSpan(system));
+    },
   });
   field('tab').onclick = () => {
     const workspace = field('workspace');
     workspace.hidden = !workspace.hidden;
-    if (workspace.hidden) launch.close();
+    if (workspace.hidden) player.close();
     scene.dataset.area = workspace.hidden ? '' : 'stellar';
     field('tab').setAttribute('aria-expanded', String(!workspace.hidden));
   };
@@ -190,7 +248,9 @@ export function setupStellarLab({
   };
   async function run(undo) {
     try {
-      launch.close();
+      const restorePair = undo && state().stellar_experiment?.beforeBinaryImpact;
+      if (!restorePair) player.close();
+      field('step-status').textContent = '';
       if (undo) await api('stellar-undo');
       else await api('stellar', inputs());
       if (!sceneState.stellarPreview) return;
@@ -198,6 +258,12 @@ export function setupStellarLab({
       navigationState.cameraTransition = null;
       navigationState.distance = navigationState.targetDistance = stellarDistance(center(state()));
       refresh();
+      if (restorePair) {
+        $('binary-action').open = true;
+        $('binary-action').scrollIntoView({ block: 'start' });
+      }
+      if (field('energy').open && field('settings').open)
+        field('energy').scrollIntoView({ block: 'start' });
     } catch (error) {
       field('warning').textContent = error.message;
     }
@@ -206,12 +272,24 @@ export function setupStellarLab({
   field('undo').onclick = () => run(true);
 
   return {
+    get canAdvance() {
+      const shot = sceneState.stellarShot;
+      return !editing && (!shot || shot.afterglow || (shot.binary && !shot.draft));
+    },
     open() {
-      field('workspace').hidden = true;
-      field('tab').setAttribute('aria-expanded', 'false');
+      field('step-status').textContent = '';
+      const paired = !!stellarMembers(state().bodies);
+      field('workspace').hidden = !paired;
+      field('tab').setAttribute('aria-expanded', String(paired));
+      if (paired) {
+        scene.dataset.area = 'stellar';
+        $('binary-action').open = true;
+      }
       refresh();
     },
     update() {
+      for (const name of ['day', 'month', 'quarter-hour'])
+        field(name).disabled = !!simulationSession.cancelTimeAdvance;
       const now = performance.now();
       if (now - lastReading > 400) {
         lastReading = now;
@@ -219,7 +297,8 @@ export function setupStellarLab({
       }
     },
     close() {
-      launch.close();
+      player.close();
+      $('nova-armed').checked = false;
       sceneState.stellarPreview = null;
     },
   };

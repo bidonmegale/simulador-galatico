@@ -1,7 +1,18 @@
 /** @import {SimulationState, SavedScenario, InitialState} from '../types/simulation' */
 /** @import {SimulationCommand, CommandData} from '../types/commands' */
 /** @typedef {{percent:number,time:number}} TimeProgress */
-import { applyStellarExperiment, launchAtStar } from './commands/stellar.js';
+import {
+  explodeStar,
+  applyStellarExperiment,
+  launchAtStar,
+  mergeNeutronStars,
+} from './commands/stellar.js';
+import { encounterBlackHole } from './commands/black-hole.js';
+import {
+  createStellarBinary,
+  directBinaryImpact,
+  undoStellarExperiment,
+} from './commands/stellar-binary.js';
 import { driftConic } from '../core/physics/conics.js';
 import { integrate } from './integration.js';
 import { jumpOrbits, advanceYearSteps } from './time-jump.js';
@@ -75,6 +86,22 @@ export function createSimulation({
       this.recordTiming('physics', nowMilliseconds() - start);
       return result;
     }
+    /** @param {number} days */
+    advanceLabDays(days) {
+      // Um lote de 1.600 passos pode cobrir menos de um dia em órbitas
+      // muito curtas. Só o avanço explícito da bancada pede novos lotes.
+      // Limitar também o trabalho quadrático quando há muitos pares.
+      const count = this.state.bodies.filter((body) => !body.catalog).length;
+      const batches = this.state.stellar_experiment
+        ? Math.max(1, Math.floor(64 * (8 / Math.max(8, count)) ** 2))
+        : 1;
+      let remaining = days;
+      for (let i = 0; i < batches && remaining > 1e-10; i++) {
+        const elapsed = this.advance(remaining);
+        if (elapsed <= 1e-12) break;
+        remaining -= elapsed;
+      }
+    }
     jumpOrbits(days, landings) {
       return jumpOrbits(this, days, landings);
     }
@@ -129,6 +156,7 @@ export function createSimulation({
     /** @param {CommandData['add']} data */
     add(data) {
       addBody(this.state, data);
+      if (this.state.stellar_experiment) lab.trackStellarWorlds(this.state);
       this.edit();
     }
 
@@ -137,9 +165,21 @@ export function createSimulation({
       this.referenceEnergy = this.energy();
     }
 
+    stellarEdit(change) {
+      // Os comandos substituem os vetores e podem editar o centro no lugar.
+      // Conservar também a leitura imediatamente anterior à segunda intervenção.
+      const previous = this.state.bodies.map((body) => ({ ...body }));
+      change();
+      lab.trackStellarWorlds(this.state, previous);
+      this.edit();
+    }
+
     /** @param {SavedScenario} data */
     load(data) {
       const restored = parseScenario(data, { collisions, lab, expeditions });
+      // Experimentos antigos conservam a temperatura registrada. A medição
+      // de energia começa na data salva, sem reconstruir um passado incerto.
+      if (restored.stellar_experiment) lab.trackStellarWorlds(restored);
       Object.assign(this.state, restored);
       this.updateCatalog();
       this.edit();
@@ -201,24 +241,36 @@ export function createSimulation({
           expeditions.launch(this.state, data);
           this.edit();
           break;
+        case 'supernova':
+          this.stellarEdit(() => explodeStar(this.state, data));
+          break;
+        case 'kilonova':
+          this.stellarEdit(() => mergeNeutronStars(this.state, data));
+          break;
         case 'stellar-launch':
-          launchAtStar(this.state, data);
-          this.edit();
+          this.stellarEdit(() => launchAtStar(this.state, data));
+          break;
+        case 'black-hole-encounter':
+          this.stellarEdit(() => encounterBlackHole(this.state, data));
           break;
         case 'stellar':
-          applyStellarExperiment(this.state, data);
-          this.edit();
+          this.stellarEdit(() => applyStellarExperiment(this.state, data));
           break;
-        case 'stellar-undo': {
-          const before = this.state.stellar_experiment?.before;
-          if (!before) throw new Error('Não há experimento estelar para desfazer.');
-          Object.assign(this.state, before, {
-            revision: this.state.revision,
-            stellar_experiment: null,
-          });
+        case 'stellar-binary':
+          this.stellarEdit(() => createStellarBinary(this.state, data));
+          break;
+        case 'stellar-binary-impact': {
+          const days = directBinaryImpact(this.state);
           this.edit();
+          // Limitar o trabalho síncrono em pares muito abertos. A margem acomoda
+          // o erro da aproximação radial e a integração resolve o contato real.
+          this.advanceLabDays(Math.min(30, days * 1.002 + 1e-8));
           break;
         }
+        case 'stellar-undo':
+          undoStellarExperiment(this.state);
+          this.edit();
+          break;
         case 'lab-open': {
           const body = this.state.bodies.find((b) => b.id === data.target);
           if (!body) throw new Error('Corpo não encontrado.');
@@ -237,7 +289,7 @@ export function createSimulation({
           this.edit();
           break;
         case 'lab-step':
-          this.advance(validateNumber(data.days, 'Dias', 0.01, 365));
+          this.advanceLabDays(validateNumber(data.days, 'Dias', 0.01, 365));
           break;
         case 'collision-launch':
           this.launchCollision(data);

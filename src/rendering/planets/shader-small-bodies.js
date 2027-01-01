@@ -76,9 +76,6 @@ vec4 smallBody(vec2 q) {
   return vec4(color, 1. - smoothstep(.05 * pixel, pixel, best));
 #endif
 }
-
-uniform float uRingCount;
-uniform float uGrazing;
 `;
 
 export { smallBodiesShader };

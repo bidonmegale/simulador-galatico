@@ -537,10 +537,14 @@ console.log(
   assert(Math.abs(offset[0] - 1) < 1e-6 && Math.abs(offset[1] + 0.15) < 1e-6);
   assert.deepEqual(copy.slice(-4), [0, -140, 640, 640]);
   const scissor = calls.findIndex((c) => c[0] === 'scissor');
-  assert(
-    scissor >= 0 && calls[scissor + 1][0] === 'drawArrays' && calls[scissor + 2][0] === 'disable',
+  const disable = calls.findIndex((c) => c[0] === 'disable' && c[1] === gl.SCISSOR_TEST);
+  assert(scissor >= 0 && disable > scissor);
+  assert.deepEqual(
+    calls.slice(scissor, disable).filter(([name]) => name === 'drawArrays' || name === 'bindFramebuffer')
+      .map(([name, target, framebuffer]) => name === 'bindFramebuffer' ? framebuffer : name),
+    [renderer.impactTarget.framebuffer, 'drawArrays', null, 'drawArrays'],
+    'A superfície e o vapor respeitam o mesmo recorte, primeiro na textura e depois no canvas',
   );
-  assert.equal(calls[scissor + 2][1], gl.SCISSOR_TEST);
   renderer.reducedMotion = true;
   calls.length = 0;
   renderer.draw(target, body, 0, 0, 80, { now: 1100, time: 0 });

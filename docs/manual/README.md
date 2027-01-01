@@ -52,7 +52,7 @@ O arrasto horizontal e vertical leva a superfície no mesmo sentido da mão, tan
 
 ## Criar e substituir corpos
 
-**Adicionar corpo** oferece planetas, luas, cometas, asteroides, estrelas de nêutrons, buracos negros, pulsares e magnetares. Os oito tipos têm ilustrações próprias em uma grade de botões de tamanho uniforme. Configure massa, raio, cor e órbita ou posição/velocidade. Na cena orbital, a estrela de nêutrons tem uma superfície azul-branca com polos quentes. O pulsar exibe dois cones de emissão que varrem o espaço, e o magnetar mostra arcos de plasma junto aos polos. No buraco negro, a faixa próxima do disco de acreção cruza a silhueta escura, enquanto a luz da parte distante forma arcos por lente gravitacional. Esses efeitos são ilustrativos e os quatro corpos usam a mesma gravidade newtoniana.
+**Adicionar corpo** oferece planetas, luas, cometas, asteroides, estrelas de nêutrons, buracos negros, pulsares e magnetares. Os oito tipos têm ilustrações próprias em uma grade de botões de tamanho uniforme. Configure massa, raio, cor e órbita ou posição/velocidade. Na cena orbital, a estrela de nêutrons tem uma superfície azul-branca com polos quentes. O pulsar exibe dois cones de emissão que varrem o espaço, e o magnetar mostra arcos de plasma junto aos polos. O buraco negro isolado distorce a luz das estrelas de fundo. Quando há [matéria capturada](#buracos-negros-e-captura-de-matéria), a faixa próxima do disco cruza a silhueta e a luz da parte distante forma arcos. Esses efeitos são ilustrativos e os quatro corpos usam a mesma gravidade newtoniana.
 
 ![Estrela de nêutrons, pulsar, magnetar e buraco negro na cena orbital](../images/corpos-compactos.png)
 
@@ -388,23 +388,127 @@ Todas as vistas preservam a iluminação integral, sem lado noturno ou sombras p
 
 ## Laboratório Estelar
 
-Entre no Sistema Solar ou em um sistema extrasolar, selecione a estrela central e clique em **Explorar de perto**. Na [bancada estelar](../images/laboratorio-estelar.png), abra **Experimentos**. A prévia aparece na própria cena orbital, com a câmera e a linha do tempo disponíveis. [No celular](../images/laboratorio-estelar-mobile.png), role os dados acima da estrela e os controles abaixo dela. Ajuste a temperatura, o raio e a rotação. Para alterar a gravidade, desmarque **Manter massa atual**. A tabela compara o início do experimento com a previsão ou o estado atual. Abra **Energia recebida** para ver o fluxo por planeta em W/m².
+Entre no Sistema Solar ou em um sistema extrasolar, selecione a estrela central e clique em **Explorar de perto**. Na [bancada estelar](../images/laboratorio-estelar.png), abra **Experimentos → Dados e ajustes da estrela**, logo acima de **Gênese · colisão estelar**. A prévia aparece na própria cena orbital, com a câmera e a linha do tempo disponíveis. [No celular](../images/laboratorio-estelar-mobile.png), role o painel inferior para passar do relatório aos controles. Ajuste a temperatura, o raio e a rotação. Para alterar a gravidade, desmarque **Manter massa atual**. A tabela compara o início do experimento com a previsão ou o estado atual. Abra [Energia e temperatura](#energia-e-temperatura) para acompanhar um planeta ou uma lua.
 
-No **modo físico**, o modelo calcula a luminosidade pelo raio e pela temperatura efetiva e limita a rotação pela velocidade de ruptura na superfície. Ao expandir a estrela, confira quais corpos serão absorvidos antes de aplicar. Os corpos dinâmicos transferem massa e momento ao centro. As luas de catálogo saem com o planeta hospedeiro. Erupções, arcos, ejeções de plasma e achatamento são ilustrativos.
+A bancada usa sempre o **modo livre**. Você pode ultrapassar a velocidade de rotação que causaria a ruptura da estrela. O modelo calcula a luminosidade pelo raio e pela temperatura efetiva. Ao expandir a estrela, confira quais corpos serão absorvidos antes de aplicar. Os corpos dinâmicos transferem massa e momento ao centro. As luas de catálogo saem com o planeta hospedeiro. Erupções, arcos, ejeções de plasma e achatamento são ilustrativos.
 
-No **modo livre**, troque a estrela por um buraco negro, estrela de nêutrons, pulsar ou magnetar. A troca preserva a posição e a velocidade. Com a mesma massa, o buraco negro mantém a atração newtoniana e zera a emissão estelar. O disco é ilustrativo. Para os outros três remanescentes, a estimativa térmica usa raio de 12 km e temperatura de um milhão de kelvin. Planetas, luas e anéis continuam totalmente iluminados na imagem, inclusive com fluxo zero.
+Em **Corpo central**, troque a estrela por um [buraco negro](#buracos-negros-e-captura-de-matéria), estrela de nêutrons, pulsar ou magnetar. A troca preserva a posição e a velocidade. Com a mesma massa, o buraco negro mantém a atração newtoniana e zera a emissão estelar. Para os outros três remanescentes, a estimativa térmica usa raio de 12 km e temperatura de um milhão de kelvin. Planetas, luas e anéis continuam totalmente iluminados na imagem, inclusive com fluxo zero.
 
 Use **Aplicar experimento** e **Ver órbitas** para acompanhar o sistema. **Salvar** inclui o estado anterior à primeira intervenção. Ao reabrir esse JSON, volte à bancada e use **Desfazer experimento** para restaurar os corpos, a data, a velocidade e a pausa. Arquivos antigos continuam abrindo pausados. Sem WebGL, o aviso de vídeo oferece uma prévia 2D do laboratório no sistema ativo.
 
+### Sistema binário
+
+1. Selecione o Sol ou a estrela central de um sistema extrasolar. Abra **Explorar de perto → Experimentos → Sistema binário e múltiplo**. Para comparar instantes exatos, pause o relógio antes de começar.
+2. Escolha a companheira e dê um nome a ela. Na [prévia](../images/companheira-estelar.png), ajuste massa, raio, temperatura, separação e fase inicial. A velocidade é relativa à circular. Use **1×** para uma órbita circular ou **0,8×** para começar no ponto mais distante de uma elipse. A bancada avisa se as superfícies se tocariam.
+3. Clique em **Criar sistema binário**. Na [vista do par](../images/sistema-binario.png), o marcador verde indica o baricentro, o centro de massa comum. Os planetas e as luas conservam suas posições e velocidades iniciais. Use **+¼ volta** para comparar fases, **+1 volta** para acompanhar um ciclo estimado ou retome o relógio. Para períodos muito curtos ou superiores a 365 dias, use os avanços em dias.
+4. Em **Fluxo em**, selecione a Terra ou outro planeta. As letras A e B identificam as contribuições de cada estrela. Abra [Energia e temperatura](#energia-e-temperatura) para ver a energia acumulada e a curva térmica do mundo escolhido. Planetas, luas e anéis ficam totalmente iluminados em qualquer orientação.
+5. Use **Enquadrar par na vista orbital** para acompanhar as estrelas no sistema. Para voltar à bancada, selecione qualquer uma delas e clique em **Explorar de perto**. [Veja o painel no celular](../images/sistema-binario-mobile.png).
+
+**Provocar colisão** coloca as estrelas em queda frontal. O relógio avança até perto do contato, com limite de 30 dias por comando. Se o par ainda estiver em aproximação, avance em dias ou retome o relógio. A fusão mostra a velocidade, a energia de impacto e a massa resultante. **Desfazer colisão** recupera o par, os mundos e o relógio anteriores à queda. Depois, **Desfazer experimento** volta ao estado anterior à primeira intervenção estelar. **Salvar** conserva as duas etapas.
+
+Com os ajustes iniciais do Sol e da anã laranja, a volta leva cerca de 12 dias. As linhas são previsões de dois corpos e mudam com as perturbações. Para estudar encontros próximos, prefira passos em dias aos [saltos aproximados em anos](../astronomia/energia-estelar.md#sistemas-binários).
+
+### Sistemas múltiplos
+
+1. Depois de [criar o par](#sistema-binário), clique em **Adicionar estrela**. Ajuste o perfil, o nome e a órbita de C. A separação e a velocidade são medidas em relação ao baricentro de A e B. A prévia permite cancelar sem alterar o cenário.
+2. Clique em **Adicionar 3ª estrela**. Para incluir [uma quarta estrela](../images/quatro-estrelas.png) ou outras, repita o processo. A bancada sugere uma órbita mais larga a cada inclusão. Confira as distâncias antes de confirmar. A gravidade mútua pode desestabilizar as órbitas dos mundos e das estrelas.
+3. Em **Órbita em foco**, alterne entre **A + B** e **AB + C**. Na [vista do trio](../images/sistema-multiplo.png), a linha tracejada mostra o movimento do centro de massa do par. Com os ajustes iniciais do Sol, os períodos estimados são de 12 e 105 dias. **+¼ volta** usa o período em foco.
+4. Avance **+1 dia** e compare o [fluxo recebido pela Terra](../images/sistema-multiplo-mobile.png). Mesmo ao observar só A e B, todas as estrelas continuam atraindo os corpos e iluminando os mundos. Para estudar encontros, avance em dias. Os [saltos em anos](../astronomia/energia-estelar.md#sistemas-múltiplos) aproximam cada órbita separadamente.
+
+Com WebGL, **Enquadrar sistema na vista orbital** mostra o conjunto. Selecione qualquer estrela para voltar à bancada. **Provocar colisão de A e B** sempre dirige o encontro do par interno. **Restaurar o sistema anterior** recupera todas as componentes e o relógio de antes da queda. **Desfazer experimento** volta ao cenário anterior à primeira intervenção.
+
+### Energia e temperatura
+
+1. Pause o Sistema Solar e abra **Experimentos → Dados e ajustes da estrela → Energia e temperatura**. Em **Mundo**, selecione **Terra**. A tabela ao final permite comparar o fluxo de todos os planetas de uma vez.
+2. Em **Corpo central**, escolha **Buraco negro** e mantenha a massa. O fluxo previsto do Sol cai a zero. A temperatura atual e a curva ficam intactas durante a prévia.
+3. Clique em **Aplicar instantaneamente** e avance **+1 dia** ou **+30 dias** para ver o [resfriamento da Terra](../images/temperatura-estelar.png). A partir do cenário inicial a 15 °C, o modelo indica 10,71 °C após 30 dias. Troque o mundo para comparar a Lua e Júpiter no mesmo instante. [Veja a curva no celular sem WebGL](../images/temperatura-estelar-mobile.png).
+4. Use **Desfazer experimento**. Com o Sol ainda do mesmo tamanho, ajuste a temperatura para **6.500 K** e clique em **Aplicar experimento**. No mesmo intervalo de 30 dias, a [Terra aquece](../images/aquecimento-estelar.png) até 17,71 °C. Para observar intervalos maiores, use **Avançar tempo (anos)** com a alteração já aplicada.
+
+**W/m²** indica o fluxo incidente naquele instante. **MJ/m²** mostra a energia que chegou de cada fonte desde o começo da medição. Ao substituir uma fonte, a energia que ela já forneceu passa para **Fontes anteriores**. A medição continua se você apenas ajustar a temperatura da mesma estrela.
+
+O **fluxo absorvido médio** considera a luz refletida pelo mundo e a área da esfera. Em mundos rochosos, inclui também os espelhos e o para-sol. O **equilíbrio** é a temperatura para a qual o corpo tende se as condições persistirem. Nos gigantes, a temperatura é estimada a 1 bar e o calor interno aparece em separado. As luas precisam de massa e raio conhecidos para ter uma curva. As [estimativas térmicas](../astronomia/energia-estelar.md) preservam a iluminação integral de planetas, luas e anéis.
+
+**Salvar** conserva a energia acumulada, a temperatura inicial e até 180 amostras recentes do clima por mundo. Se o experimento foi salvo antes de existir essa medição, ela começa na data gravada no arquivo. **Desfazer experimento** restaura também o histórico anterior à primeira intervenção.
+
+### Efeitos e histórico dos mundos
+
+Depois de intervir na estrela, clique em **Acompanhar mundos** ou abra **Dados e ajustes da estrela → Energia e temperatura**. Escolha o mundo na lista. Em **Efeitos** e **Histórico**, arraste o globo para girar e use a roda ou a pinça para ampliar. Volte a **Clima** para reenquadrar a estrela.
+
+- **Efeitos** compara o início da medição com o estado atual. Ao apagar o Sol, a [água da Terra congela](../images/congelamento-estelar-mobile.png). Ao aquecê-lo, [a crosta pode derreter](../images/fusao-estelar.png). A barra divide a água restante entre líquido, gelo e vapor. O vapor pode condensar outra vez. A perda para o espaço retira água e gases do inventário. Gigantes gasosos têm uma leitura atmosférica.
+- **Chegadas da supernova** mostra os tempos de viagem na ordem das distâncias no momento da explosão. O sinal ✓ indica uma chegada já registrada. Experimente ejetar 80% da massa do Sol e avançar **+15 min**. No cenário inicial, [a luz já alcançou Marte](../images/chegadas-estelares.png) e a matéria ainda viaja até Mercúrio. Avance **+1 dia** e depois **+30 dias** para ver quais luas resistiram e se os [anéis de Saturno se dispersaram](../images/cinturao-estelar.png).
+- **Chegadas da quilonova** mostra o início da luz e duas frentes de matéria. Em **Clima**, a linha **Quilonova** separa a energia da luz transitória daquela recebida das estrelas. Esses dados aparecem após uma [colisão em órbita livre](#quilonova) ou ao carregar um cenário com uma emissão em curso.
+- **Histórico** reúne até 64 eventos recentes por corpo. Abra um [evento na linha do tempo](../images/historico-estelar.png) para comparar os valores anteriores e posteriores. Se uma lua se fragmentar, selecione o planeta e escolha a lua em **Registro**. **Salvar** conserva os eventos, os cinturões e as frentes em trânsito. Rever o filme preserva o relógio da simulação.
+
+Um mundo em fuga continua no cenário. Acompanhe a distância ao centro, a temperatura e a habitabilidade. Uma população com habitats pode resistir ao frio por mais tempo. Danos extremos podem extingui-la. O [modelo ilustrativo](../astronomia/energia-estelar.md#frentes-e-consequências) mantém planetas, luas e anéis inteiramente iluminados em qualquer orientação.
+
 ### Lançar corpo contra a estrela
 
-Em **Experimentos**, abra [Gênese · colisão estelar](../images/lancamento-estelar.png). Selecione Júpiter ou crie um projétil. Ajuste a velocidade e a incidência de 0° (frontal) a 90° (tangente). Use folga zero para atingir a estrela. Para uma passagem próxima, experimente **2 R★**. A linha tracejada mostra a trajetória na cena principal. [No celular](../images/lancamento-estelar-mobile.png), role o painel inferior para acessar os controles.
+Em **Experimentos**, abra [Gênese · colisão estelar](../images/lancamento-estelar.png). Em **Projétil**, selecione Júpiter ou crie um corpo. Para adicionar uma companheira, escolha [Dois sóis ou Anã marrom](#dois-sóis-e-anã-marrom). Ajuste a velocidade e a incidência de 0° (frontal) a 90° (tangente). Use folga zero para atingir a estrela. Para uma passagem próxima, experimente **2 R★**. A linha tracejada mostra a trajetória na cena principal. [No celular](../images/lancamento-estelar-mobile.png), role o painel inferior para acessar os controles.
 
-**Lançar em modo cinema** abre a [câmera de Gênese](../images/genese-estelar.png) na própria cena. [Veja a câmera no celular](../images/genese-estelar-mobile.png). Arraste para girar, use a roda para aproximar e pressione Espaço para pausar ou continuar. Use **Voltar ao laboratório** para acompanhar o restante da aproximação na bancada. **Lançar na vista normal** mantém os painéis visíveis desde o início.
+**Lançar em modo cinema** abre a [câmera de Gênese](../images/genese-estelar.png) na própria cena. [Veja a câmera no celular](../images/genese-estelar-mobile.png). Pressione Espaço para pausar ou continuar. Use **Voltar ao laboratório** para acompanhar o restante da aproximação na bancada. **Lançar na vista normal** mantém os painéis visíveis desde o início.
+
+Na mira e durante o lançamento, arraste a cena para girar a câmera e use a roda do mouse ou a pinça de dois dedos para ajustar o zoom. Na vista normal, o lançamento mantém o enquadramento da mira. No cinema, esses gestos ativam a câmera livre, inclusive durante a pausa. Toque em **Câmera livre** para retomar o acompanhamento automático.
 
 A bancada calcula a trajetória newtoniana de dois corpos a partir de seis vezes a soma dos raios. O voo usa tempo cinematográfico e mantém o calendário parado. O sistema recebe o resultado no primeiro contato ou ao fim da passagem. A repetição preserva o resultado. Com movimento reduzido, use **Rever impacto** ou **Rever passagem** para assistir à sequência.
 
-O relatório apresenta a energia cinética relativa no centro de massa e o saldo do projétil. A fração ejetada é uma estimativa limitada a 45%, com ejeção isotrópica. O limite de Roche estima a fragmentação. Os fragmentos são visuais e uma passagem conserva o corpo como uma unidade. Na absorção, as luas saem com o planeta e ficam fora do saldo. Na passagem, acompanham o planeta. **Desfazer experimento** restaura o sistema anterior à primeira intervenção.
+O relatório apresenta a energia cinética relativa no centro de massa e o saldo do projétil. Para os lançamentos de **Projétil**, a fração ejetada é uma estimativa limitada a 45%, com ejeção isotrópica. O limite de Roche estima a fragmentação. Os fragmentos são visuais e uma passagem conserva o corpo como uma unidade. Na absorção, as luas saem com o planeta e ficam fora do saldo. Na passagem, acompanham o planeta. **Desfazer experimento** restaura o sistema anterior à primeira intervenção.
+
+### Dois sóis e anã marrom
+
+Selecione o Sol e abra **Explorar de perto → Experimentos → Gênese · colisão estelar**. Escolha um dos [dois cenários do vídeo](../images/encontros-estelares.mp4). A [mira](../images/mira-dois-sois.png) mostra os trajetos em torno do centro de massa. Os contornos indicam as posições no contato ou na aproximação máxima. Use **Nomes** para ocultar ou mostrar os rótulos. Girar a câmera e cancelar a mira preservam o sistema.
+
+| Cenário | Companheira criada | Resultado do contato com o Sol nos ajustes iniciais |
+| --- | --- | --- |
+| **Dois sóis** | Gêmea solar de 1 M☉, 1 R☉ e 5.772 K, a 300 km/s | Uma estrela de 2 M☉ e 2 L☉, com temperatura efetiva de cerca de 6.115 K |
+| **Anã marrom** | Corpo de 0,05 M☉, 0,1 R☉ e 1.600 K, a 350 km/s | O Sol chega a 1,05 M☉ e cerca de 5.906 K no [modelo ilustrativo](../astronomia/energia-estelar.md#colisões-estelares-e-anãs-marrons) |
+
+1. Escolha **Contato** e clique em **Lançar em modo cinema**. [No celular](../images/mira-dois-sois-mobile.png), os atalhos de contato e passagem ficam abaixo das propriedades da companheira. Observe a [ponte de plasma](../images/dois-sois.png) e o [clarão](../images/contato-dois-sois.png). Pause, use câmera lenta, pule ao resultado ou reveja a sequência. **Lançar na vista normal** mantém os controles na bancada. Com movimento reduzido, a apresentação começa no resultado.
+2. Volte ao laboratório para comparar as leituras [antes e depois](../images/ana-marrom-mobile.png). A estrela ganha a massa da companheira e pode alcançar mundos próximos ao crescer. A prévia avisa quais serão absorvidos. No caso da [anã marrom](../images/ana-marrom.png), a potência adicional representa aquecimento. A temperatura efetiva também depende da área que emite luz.
+3. Use **Desfazer experimento**, escolha novamente a companheira e toque em **Passagem**. A folga passa para 2 R★. A gravidade desvia os corpos sem transferência de massa. Ao sair da apresentação, confira [os dois corpos na bancada](../images/passagem-ana-marrom-mobile.png). Avance **+1 dia** e acompanhe a separação e o fluxo em cada planeta. **Sem volta fechada** indica uma trajetória aberta na previsão de dois corpos.
+
+Nos sistemas extrasolares, a estrela local continua como alvo. Cada lançamento estelar cria uma nova companheira. Para colidir duas componentes já em órbita, use **Provocar colisão** em [Sistema binário e múltiplo](#sistema-binário). O perfil **Anã marrom** também está disponível ali. **Desfazer colisão** recupera o par anterior à queda e **Desfazer experimento** volta ao início. **Salvar** preserva o resultado e os pontos de restauração.
+
+A fusão comum conserva a massa do par. Para acrescentar uma explosão, arme a [supernova no próximo impacto](#provocar-supernova) antes de escolher a companheira na Gênese. Uma passagem deixa o disparo armado.
+
+### Quilonova
+
+Estrelas de nêutrons, pulsares e magnetares que se tocam em órbita livre podem emitir uma quilonova. O cálculo usa o ponto do encontro. Para conferir os efeitos, abra **Dados e ajustes da estrela → Energia e temperatura**. A colisão livre segue o relógio do sistema e entra no histórico de impactos. Para repetir esse encontro, salve o cenário antes do contato.
+
+A matéria ejetada continua brilhando mesmo quando o centro vira um buraco negro. Veja os [limites do modelo e a curva de luz](../astronomia/quilonova.md).
+
+### Provocar supernova
+
+Abra [Experimentos → Provocar supernova](../images/supernova.png). Escolha a intensidade e o remanescente. [No celular](../images/supernova-mobile.png), role o painel inferior. Confira a massa prevista e pressione **Provocar supernova** para iniciar na bancada.
+
+Para usar a Terra como gatilho, marque **Disparar no próximo impacto** e toque em **Escolher projétil em Gênese**. Escolha a Terra, deixe a folga em zero e lance na vista normal ou em modo cinema. Uma passagem próxima mantém o disparo armado na bancada. Sair do laboratório desarma a opção.
+
+[Veja a sequência de 12 segundos com um pulsar](../images/supernova.mp4). A estrela pulsa e se contrai até o clarão. Durante a [explosão](../images/explosao-estelar.png), a onda azul ultrapassa os filamentos alaranjados. A [nebulosa](../images/nebulosa-estelar.png) se dispersa e revela o remanescente. Aumentar a intensidade amplia a expansão e o brilho do gás. [Veja a nebulosa no celular a 80%](../images/nebulosa-estelar-mobile.png).
+
+Use **Câmera lenta · 0,25×** para acompanhar os rastros de matéria, pause para observar os detalhes ou selecione **Pular ao resultado**. Com movimento reduzido, a cena já começa no resultado. **Rever supernova** repete apenas a animação. Volte aos experimentos para consultar o relatório em **Dados e ajustes da estrela** ou desfazer a experiência.
+
+No modo livre, a intensidade expulsa 20%, 50% ou 80% da massa central. Se houver impacto, o cálculo inclui a parcela incorporada do projétil. O clarão aplica o encontro e a explosão juntos. Cancelar antes dele preserva o cenário. A nova massa altera a gravidade quando o relógio volta a avançar. O gatilho e as escalas do filme são ilustrativos. No relógio da simulação, a luz e a matéria chegam em instantes distintos. Abra [Efeitos e histórico](#efeitos-e-histórico-dos-mundos) para acompanhar as consequências.
+
+### Buracos negros e captura de matéria
+
+Para comparar as órbitas, abra **Dados e ajustes da estrela → Corpo central → Buraco negro**. Com **Manter massa atual** marcado, experimente **Aplicar instantaneamente** ou [**Assistir ao colapso**](../images/colapso-estelar.png). A sequência de oito segundos mostra a contração, a rotação do plasma e a distorção da luz. As duas opções dão o mesmo resultado físico. Selecione **Ver órbitas** e avance alguns dias. Depois desfaça, desmarque a opção de manter a massa e repita com 2 M☉.
+
+Para [ver uma estrela ser consumida](../images/acrecao-estelar.png), comece com o Sol ainda como estrela. Abra **Experimentos → Encontro com buraco negro**, mantenha **Novo buraco negro** com 5 M☉ e escolha **Captura**. Inicie na vista normal ou no modo cinema. Para fazer o inverso, transforme o Sol em buraco negro e escolha **Estrela solar** como participante. Também é possível trazer um corpo existente, como Júpiter.
+
+Na [mira](../images/encontro-buraco-negro.png), a linha tracejada mostra a trajetória. O círculo pontilhado indica o limite de contato ou ruptura. O periastro é a menor distância prevista entre os centros e a velocidade de entrada é dada em múltiplos da velocidade de escape. A escala das distâncias é logarítmica. Arraste para girar e use a roda do mouse ou a pinça para aproximar. O zoom e o tamanho desenhado do disco preservam o critério de captura.
+
+| Exemplo | Como interpretar |
+| --- | --- |
+| **Captura** | O participante material é consumido por inteiro. A massa capturada fica ligada ao buraco negro. |
+| **Marés** | Disponível quando a ruptura pode ocorrer antes do contato. Na velocidade de escape, metade da massa alimenta o disco e metade escapa. Altere a velocidade para comparar os saldos. |
+| **Passagem** | Os dois corpos continuam numa órbita ligada. Se voltar à vista orbital, você pode acompanhar as próximas voltas. |
+| **Ejeção** | A trajetória passa por fora do limite com velocidade suficiente para sair do par. |
+| **Fusão** | Com dois buracos negros, o exemplo reúne os horizontes. O modelo soma as massas e conserva o momento linear, sem perdas por ondas gravitacionais. Um par sem gás continua sem disco. |
+
+O encontro dura nove segundos de filme. **Pausar**, **Câmera lenta** e **Pular ao resultado** funcionam também no colapso. Sair antes do fim cancela a intervenção. Com movimento reduzido, a cena começa no resultado. Rever a sequência preserva o estado da simulação.
+
+Ao voltar, consulte **Dados e ajustes da estrela**. [O relatório no celular](../images/acrecao-estelar-mobile.png) identifica a captura e separa a massa do buraco negro, a matéria em trânsito e o disco. A massa total já participa da gravidade. Use **+10 dias** para ver o gás estelar alimentar o disco e **+60 dias** para acompanhar a drenagem e o aumento do horizonte. Esses botões avançam o sistema inteiro, inclusive em pausa. O disco perde brilho até desaparecer. **Salvar** conserva a evolução em curso. **Desfazer experimento** restaura o cenário anterior à primeira intervenção.
+
+A bancada impõe a trajetória do encontro. Planetas e luas usados como participantes saem de suas órbitas originais. Na captura de um planeta, suas luas de catálogo saem com ele e ficam fora do saldo. A animação representa a matéria e a fusão de forma ilustrativa. Consulte os [critérios de captura e limites das aproximações](../astronomia/buracos-negros.md).
 
 ## Observatório cinematográfico
 

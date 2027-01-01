@@ -14,6 +14,7 @@
   const KM_PER_AU = 149597870.7;
   const SECONDS_PER_DAY = 86400;
   const DAYS_PER_JULIAN_YEAR = 365.25;
+  const SOLAR_RADIUS_KM = 695700;
   const SOLAR_MASS_KG = 1.98847e30;
   const GRAVITATIONAL_CONSTANT_SI = 6.6743e-11; // m³ / (kg × s²)
 
@@ -466,6 +467,382 @@
     }
   }
 
+  /** @type {Record<string,string>} */
+  const colors = {
+    O: '#a6c8ff',
+    B: '#bfd8ff',
+    A: '#e5edff',
+    F: '#fff0ce',
+    G: '#ffdf9d',
+    K: '#ffc18b',
+    M: '#f49c82',
+  };
+  // Use the recorded class first. For an unclassified host, interpolate
+  // only its display color from the relative temperature; keep its label.
+  /** @param {string} spectral
+   * @param {number} luminosity
+   * @param {number} radius
+   * @param {string} fallback */
+  function stellarColor(spectral, luminosity, radius, fallback) {
+    if (colors[spectral]) return colors[spectral];
+    if (!(luminosity > 0 && radius > 0)) return fallback;
+    const temperatureRatio = (luminosity / (radius * radius)) ** 0.25;
+    /** @type {Array<[number,string]>} */
+    const stops = [
+      [0.45, '#f47a59'],
+      [0.65, colors.M],
+      [0.83, colors.K],
+      [1, colors.G],
+      [1.15, colors.F],
+      [1.38, colors.A],
+      [1.8, colors.B],
+      [3, colors.O],
+    ];
+    for (let i = 1; i < stops.length; i++) {
+      const [end, b] = stops[i];
+      const [start, a] = stops[i - 1];
+      if (temperatureRatio > end) continue;
+      const f = Math.max(0, Math.min(1, (temperatureRatio - start) / (end - start)));
+      return (
+        '#' +
+        [1, 3, 5]
+          .map((k) =>
+            Math.round(
+              parseInt(a.slice(k, k + 2), 16) * (1 - f) + parseInt(b.slice(k, k + 2), 16) * f,
+            )
+              .toString(16)
+              .padStart(2, '0'),
+          )
+          .join('')
+      );
+    }
+    return colors.O;
+  }
+
+  /** @template T
+   * @param {T} value
+   * @returns {T} */
+
+  /** @param {unknown} value
+   * @param {string} label
+   * @param {number} min
+   * @param {number} max */
+  const validateNumber = (value, label, min, max) => {
+    const n = Number(value);
+    if (
+      value === null ||
+      value === '' ||
+      typeof value === 'boolean' ||
+      !Number.isFinite(n) ||
+      n < min ||
+      n > max
+    )
+      throw new Error(`${label}: valor fora do intervalo ${min} a ${max}.`);
+    return n;
+  };
+
+  /** @import {CelestialBody, Accretion} from '../../types/simulation' */
+
+  /** @param {number} massSolar */
+  function schwarzschildKm(massSolar) {
+    return (2 * GRAVITATIONAL_CONSTANT_SI * SOLAR_MASS_KG * massSolar) / 299792458 ** 2 / 1000;
+  }
+
+  // Tempos ilustrativos em dias de simulação. A massa em trânsito já gravita
+  // no centro. Só o material que chegou ao núcleo altera o raio do horizonte.
+  const returnDays = 10;
+  const drainDays = 60;
+
+  /** @param {CelestialBody} body
+   * @param {number} time */
+  function accretionAt(body, time) {
+    const supply = body.accretion;
+    if (!supply) return { stream: 0, disk: 0, core: body.mass };
+    const elapsed = Math.max(0, time - supply.since);
+    // Solução analítica de S' = -S/T e D' = S/T - D/U. Saltos e passos
+    // curtos consultam a mesma origem, sem acumular erro a cada quadro.
+    const returning = Math.exp(-elapsed / returnDays);
+    const draining = Math.exp(-elapsed / drainDays);
+    const stream = supply.stream * returning;
+    const disk =
+      supply.disk * draining +
+      (supply.stream * drainDays * (draining - returning)) / (drainDays - returnDays);
+    return { stream, disk, core: body.mass - (stream + disk) };
+  }
+
+  /** @param {CelestialBody} first
+   * @param {CelestialBody} second */
+  function encounterLimits(first, second) {
+    const hole = first.kind === 'black_hole' ? first : second;
+    const other = first === hole ? second : first;
+    const binary = other.kind === 'black_hole';
+    const contactKm = first.radius + second.radius;
+    // Escala de ruptura por marés. Ignora resistência, rotação e estrutura interna.
+    const tidalKm = binary || !other.mass ? 0 : other.radius * Math.cbrt(hole.mass / other.mass);
+    return { hole, other, binary, contactKm, tidalKm, thresholdKm: Math.max(contactKm, tidalKm) };
+  }
+
+  /** @param {ReturnType<typeof encounterLimits>} limits
+   * @param {number} captured Massa ligada, em M☉.
+   * @param {number} time
+   * @returns {Accretion | undefined} */
+  function combinedSupply({ hole, other, binary }, captured, time) {
+    const current = accretionAt(hole, time);
+    // Uma fusão soma os reservatórios já presentes sem criar gás dos horizontes.
+    const incoming = binary ? accretionAt(other, time) : null;
+    const stellarStream = other.kind === 'star' ? captured * 0.9 : 0;
+    const stream = current.stream + (incoming?.stream ?? stellarStream);
+    const disk = current.disk + (incoming?.disk ?? captured - stellarStream);
+    if (!(stream + disk > 0)) return undefined;
+    const source = binary
+      ? (hole.accretion?.source ?? other.accretion?.source)
+      : captured
+        ? other.name
+        : hole.accretion?.source;
+    return { since: time, stream, disk, source: source ?? other.name };
+  }
+
+  /** @param {ReturnType<typeof encounterLimits>} limits
+   * @param {number} captured
+   * @param {number} time */
+  function accretingRemnant(limits, captured, time) {
+    const { hole } = limits;
+    const mass = hole.mass + captured;
+    const accretion = combinedSupply(limits, captured, time);
+    const core = mass - ((accretion?.disk ?? 0) + (accretion?.stream ?? 0));
+    return {
+      kind: /** @type {const} */ ('black_hole'),
+      mass,
+      radius: schwarzschildKm(core),
+      luminosity_solar: 0,
+      rotation_period_days: undefined,
+      color: hole.color,
+      accretion,
+    };
+  }
+
+  /** @param {ReturnType<typeof encounterLimits>} limits
+   * @param {number} periapsisKm
+   * @param {number} specificEnergy Energia orbital relativa em UA²/dia². */
+  function massTransfer(limits, periapsisKm, specificEnergy) {
+    const { hole, other, binary, contactKm, tidalKm } = limits;
+    if (binary || periapsisKm <= contactKm) return other.mass;
+    // Na ruptura sem contato, distribuir a massa uniformemente em energia
+    // entre ε - Δε e ε + Δε. A parte com energia negativa fica ligada.
+    const spread = (G * hole.mass * other.radius * KM_PER_AU) / tidalKm ** 2;
+    const bound = Math.min(1, Math.max(0, 0.5 - specificEnergy / (2 * spread)));
+    return other.mass * bound;
+  }
+
+  /** @import {CelestialBody} from '../../types/simulation' */
+
+  const compactKinds = ['black_hole', 'neutron_star', 'pulsar', 'magnetar'];
+  const activities = ['flare', 'arc', 'cme'];
+  const solarTemperatureK = 5772;
+  // O mesmo emissor térmico ilustrativo vale para um remanescente criado
+  // na bancada ou adicionado à órbita sem luminosidade no cenário antigo.
+  const neutronRadiusKm = 12;
+  const neutronLuminosity = (neutronRadiusKm / SOLAR_RADIUS_KM) ** 2 * (1e6 / solarTemperatureK) ** 4;
+
+  /** @param {CelestialBody} body */
+  function luminositySolar(body) {
+    if (body.kind === 'star') return body.luminosity_solar ?? 1;
+    if (body.kind === 'black_hole' || !compactKinds.includes(body.kind)) return 0;
+    return body.luminosity_solar ?? neutronLuminosity;
+  }
+
+  /** @param {CelestialBody} body */
+  function stellarValues(body) {
+    const luminosity = luminositySolar(body);
+    const radius = body.radius / SOLAR_RADIUS_KM;
+    return {
+      mass: body.mass,
+      radius,
+      luminosity,
+      temperature: solarTemperatureK * (luminosity / radius ** 2) ** 0.25,
+      period: body.rotation_period_days ?? 25.05,
+    };
+  }
+
+  /** @param {CelestialBody} star
+   * @param {import('../../types/commands').CommandData['stellar']} input
+   * @param {number} time */
+  function predictStar(star, input, time) {
+    const { mode, kind, activity } = input;
+    if (!['physical', 'free'].includes(mode)) throw new Error('Modo estelar inválido.');
+    const mass = validateNumber(input.mass ?? star.mass, 'Massa solar', 0.001, 600);
+    if (star.kind !== 'star' && mode !== 'free')
+      ;
+    if (kind !== 'star') {
+      if (!compactKinds.includes(kind) || activity)
+        throw new Error(
+          'Escolha o modo livre para transformar a estrela. Atividade solar exige uma estrela.',
+        );
+      const blackHole = kind === 'black_hole';
+      // Raio de Schwarzschild em km. Remanescentes de nêutrons usam um raio
+      // ilustrativo fixo e emissão térmica de corpo negro, sem aquecimento por feixes.
+      let accretion = blackHole ? star.accretion : undefined;
+      // Alterar a massa atua no núcleo atual. Registrar o gás restante na data
+      // da edição evita salvar mais matéria inicial do que a nova massa total.
+      if (accretion && mass !== star.mass) {
+        const { stream, disk } = accretionAt(star, time);
+        accretion = { ...accretion, since: time, stream, disk };
+      }
+      const coreMass = accretion ? accretionAt({ ...star, mass, accretion }, time).core : mass;
+      if (coreMass < 0.001 - Number.EPSILON * mass)
+        throw new Error('Reserve ao menos 0,001 M☉ para o núcleo além da matéria em trânsito.');
+      const radius = blackHole ? schwarzschildKm(coreMass) : neutronRadiusKm;
+      const luminosity_solar = blackHole ? 0 : neutronLuminosity;
+      return {
+        ...star,
+        accretion,
+        kind,
+        mass,
+        radius,
+        luminosity_solar,
+        rotation_period_days: undefined,
+        color: blackHole ? '#ffb653' : kind === 'magnetar' ? '#ff99c7' : '#9ae6ff',
+      };
+    }
+    if (activity && !activities.includes(activity)) throw new Error('Atividade desconhecida.');
+    const radius = validateNumber(
+      input.radius,
+      'Raio em R☉',
+      0.000001,
+      1e9 / SOLAR_RADIUS_KM,
+    );
+    const temperature = validateNumber(
+      input.temperature,
+      'Temperatura em K',
+      1,
+      1e7,
+    );
+    const period = validateNumber(input.period, 'Rotação em dias', 0.001, 1e8);
+    const radiusKm = radius * SOLAR_RADIUS_KM;
+    const luminosity_solar = validateNumber(
+      radius ** 2 * (temperature / solarTemperatureK) ** 4,
+      'Luminosidade solar',
+      0,
+      1e8,
+    );
+    return {
+      ...star,
+      accretion: undefined,
+      kind,
+      mass,
+      radius: radiusKm,
+      rotation_period_days: period,
+      luminosity_solar,
+      color:
+        star.kind === 'star' && temperature === stellarValues(star).temperature
+          ? star.color
+          : stellarColor('', luminosity_solar, radius, star.color),
+    };
+  }
+
+  /** @import {CelestialBody} from '../../types/simulation' */
+
+  /** Faixa aproximada adotada pelo perfil. A massa sozinha não classifica um corpo do catálogo.
+   * @param {number} massSolar */
+  function brownDwarfMass(massSolar) {
+    return massSolar >= 0.012 && massSolar <= 0.08;
+  }
+
+  /** Fusão inelástica, sem ejeção. A velocidade é resolvida no referencial de cada encontro.
+   * @param {CelestialBody} first
+   * @param {CelestialBody} second
+   * @param {number} energyJ */
+  function stellarMerger(first, second, energyJ) {
+    const mass = first.mass + second.mass;
+    const radius = Math.cbrt(first.radius ** 3 + second.radius ** 3);
+    let luminosity = luminositySolar(first) + luminositySolar(second);
+    if (first.brown_dwarf || second.brown_dwarf) {
+      // A razão entre o choque e a escala gravitacional GM²/R controla o
+      // aquecimento ilustrativo. Limitar o ganho de potência a 50% evita
+      // extrapolar impactos rápidos. Não há curva de resfriamento estelar.
+      const bindingJ = (GRAVITATIONAL_CONSTANT_SI * (mass * SOLAR_MASS_KG) ** 2) / (radius * 1000);
+      const gain = Math.min(0.5, (2 * energyJ) / bindingJ);
+      luminosity = Math.min(1e8, luminosity * (1 + gain));
+    }
+    return {
+      mass,
+      radius,
+      luminosity_solar: luminosity,
+      color: stellarColor('', luminosity, radius / SOLAR_RADIUS_KM, first.color),
+    };
+  }
+
+  /** @import {StellarFront} from '../../types/simulation' */
+
+  // Duas componentes inspiradas em GW170817. Os máximos e a forma da curva
+  // são aproximações bolométricas, não filtros fotométricos. A largura cresce
+  // com a raiz da massa, a integral com a massa. Ver docs/astronomia/quilonova.md.
+  const referenceEjecta = 0.05;
+
+  /** @import {BodyKind, CelestialBody, CollisionEvent} from '../../types/simulation' */
+  /** @import {CommandData} from '../../types/commands' */
+
+  // Limiar didático para o resultado final, sem prever o tempo de colapso,
+  // a equação de estado nuclear ou as perdas de massa por ondas e neutrinos.
+  const neutronMassLimit = 2.3;
+
+  /** @param {BodyKind | undefined} kind */
+  function neutronKind(kind) {
+    return kind === 'neutron_star' || kind === 'pulsar' || kind === 'magnetar';
+  }
+
+  /** @param {number} primaryMass Massa A em M☉.
+   * @param {number} secondaryMass Massa B em M☉.
+   * @param {number} ejected Massa ejetada em M☉.
+   * @param {number} emitted Dias do cenário no contato. */
+  function remnantBalance(primaryMass, secondaryMass, ejected, emitted) {
+    const remaining = primaryMass + secondaryMass - ejected;
+    // Evitar mudar de classe por um erro de arredondamento na soma decimal.
+    /** @type {'black_hole' | 'neutron_star'} */
+    const kind = remaining > neutronMassLimit + 4 * Number.EPSILON ? 'black_hole' : 'neutron_star';
+    return { primaryMass, secondaryMass, ejected, remaining, kind, emitted };
+  }
+
+  /** @param {CelestialBody} center
+   * @param {ReturnType<typeof remnantBalance>} report */
+  function neutronRemnant(center, report) {
+    const result = predictStar(
+      center,
+      { mode: 'free', kind: report.kind, mass: report.remaining },
+      report.emitted,
+    );
+    return { report, result };
+  }
+
+  // No contato em órbita livre não há ajuste de ejeção. Limitar o perfil
+  // de referência a 2% da massa do par, inclusive para corpos personalizados.
+  // Traçadores e massas fora da faixa do modelo livre usam a fusão genérica.
+  /** @param {CelestialBody} first
+   * @param {CelestialBody} second
+   * @param {number} time */
+  function neutronContact(first, second, time) {
+    if (!neutronKind(first.kind) || !neutronKind(second.kind)) return null;
+    const total = first.mass + second.mass;
+    if (Math.min(first.mass, second.mass) < 0.001 || total > 600) return null;
+    const ejected = Math.min(referenceEjecta, 0.02 * total);
+    return neutronRemnant(first, remnantBalance(first.mass, second.mass, ejected, time));
+  }
+
+  /** @import { Vector3 } from '../../types/simulation' */
+
+
+  /** @param {readonly number[]} a
+   * @param {readonly number[]} b */
+  const dot = (a, b) => a.reduce((sum, component, axis) => sum + component * b[axis], 0);
+  /** @param {Vector3} a
+   * @param {Vector3} b
+   * @returns {Vector3} */
+  const cross = (a, b) => [
+    a[1] * b[2] - a[2] * b[1],
+    a[2] * b[0] - a[0] * b[2],
+    a[0] * b[1] - a[1] * b[0],
+  ];
+
   function bodyRecord(body) {
     const record = { kind: body.kind, mass_solar: body.mass, radius_km: body.radius };
     if (body.composition || body.kind === 'comet' || body.kind === 'asteroid')
@@ -542,6 +919,21 @@
     return result;
   }
 
+  function captureInOrbit(first, second, separation, incoming, time) {
+    const limits = encounterLimits(first, second);
+    const mu = G * (first.mass + second.mass);
+    const distance = Math.max(1e-15, Math.hypot(...separation));
+    const specificEnergy = dot(incoming, incoming) / 2 - mu / distance;
+    // Estimar o periastro osculante na primeira travessia do limite de maré.
+    const angularMomentum = cross(separation, incoming);
+    const parameter = dot(angularMomentum, angularMomentum) / mu;
+    const eccentricity = Math.sqrt(Math.max(0, 1 + (2 * specificEnergy * parameter) / mu));
+    const periapsisKm = Math.min(distance, parameter / (1 + eccentricity)) * KM_PER_AU;
+    const captured = massTransfer(limits, periapsisKm, specificEnergy);
+    const remnant = accretingRemnant(limits, captured, time);
+    return { remnant, captured, name: limits.other.name, ejected: limits.other.mass - captured };
+  }
+
   // Gameplay approximation for a grazing encounter between two solid worlds.
   function grazingContact(a, b, normal, incoming) {
     if (
@@ -580,7 +972,7 @@
     if (b.parent === a.id) delete b.parent;
     if (a.parent === b.id) delete a.parent;
   }
-  function fuse(state, starts, stepDays, beforeContact, afterContact) {
+  function fuse(state, starts, stepDays, beforeContact, afterContact, binary = null) {
     /** @type {import('../../types/simulation').CollisionEvent[]} */
     const events = [];
     let floorFraction = 0;
@@ -591,33 +983,42 @@
         for (let j = i + 1; j < bodies.length; j++) {
           const firstBody = bodies[i];
           const secondBody = bodies[j];
+          // A corda de uma órbita curva pode cruzar os horizontes mesmo quando
+          // o periastro calculado para o passo inteiro ficou fora deles.
+          if (binary && firstBody === binary[0] && secondBody === binary[1]) continue;
           const a0 = starts
             .get(firstBody.id)
             .map((v, k) => v + floorFraction * (firstBody.position[k] - v));
           const b0 = starts
             .get(secondBody.id)
             .map((v, k) => v + floorFraction * (secondBody.position[k] - v));
-          const local = contact(
-            a0,
-            firstBody.position,
-            b0,
-            secondBody.position,
-            (firstBody.radius + secondBody.radius) / KM_PER_AU,
-          );
+          const blackHole =
+            (firstBody.kind === 'black_hole' && firstBody.mass > 0) ||
+            (secondBody.kind === 'black_hole' && secondBody.mass > 0);
+          const thresholdKm = blackHole
+            ? encounterLimits(firstBody, secondBody).thresholdKm
+            : firstBody.radius + secondBody.radius;
+          const local = contact(a0, firstBody.position, b0, secondBody.position, thresholdKm / KM_PER_AU);
           const f = local === null ? null : floorFraction + (1 - floorFraction) * local;
-          if (f !== null && (!best || f < best.f)) best = { f, a: firstBody, b: secondBody };
+          if (f !== null && (!best || f < best.f))
+            best = { f, a: firstBody, b: secondBody, blackHole };
         }
       if (!best) break;
       let { a, b, f } = best;
       floorFraction = f;
       if (
         b.id === 'sun' ||
-        (a.id !== 'sun' && (b.mass > a.mass || (b.mass === a.mass && b.radius > a.radius)))
+        (a.id !== 'sun' &&
+          (best.blackHole
+            ? b.kind === 'black_hole' && b.mass > 0
+            : b.mass > a.mass || (b.mass === a.mass && b.radius > a.radius)))
       )
         [a, b] = [b, a];
       // Finish the preceding climate interval while both worlds still have
       // their original dimensions, reservoirs and gravity.
       beforeContact?.(state.time + f * stepDays);
+      // Uma frente estelar anterior ao contato pode ter dispersado uma lua.
+      if (!state.bodies.includes(a) || !state.bodies.includes(b)) continue;
       delete a.tidal_heating;
       delete b.tidal_heating;
       const oldMass = a.mass;
@@ -637,6 +1038,15 @@
       const norm = Math.hypot(...normal);
       normal = norm ? normal.map((v) => v / norm) : [1, 0, 0];
       const incoming = b.velocity.map((x, k) => x - a.velocity[k]);
+      const capture = best.blackHole
+        ? captureInOrbit(
+            a,
+            b,
+            cb.map((x, k) => x - ca[k]),
+            incoming,
+            state.time + f * stepDays,
+          )
+        : null;
       const pre_contact = {
         target: bodyRecord(a),
         projectile: bodyRecord(b),
@@ -645,6 +1055,7 @@
       const grazing = norm > 0 && grazingContact(a, b, normal, incoming);
       /** @type {ReturnType<typeof eject> | undefined} */
       let ejected;
+      let neutronEjecta = 0;
       if (grazing) {
         pre_contact.second_material = contactMaterial(
           b,
@@ -660,9 +1071,25 @@
           a.id,
           starts.get(a.id).map((v, k) => wa * v + wb * starts.get(b.id)[k]),
         );
-        if ((a.mass > 0 && b.mass > 0) || total === 0)
-          a.radius = Math.cbrt(a.radius ** 3 + b.radius ** 3);
-        a.mass = total;
+        const merger = neutronContact(a, b, state.time + f * stepDays);
+        if (capture) {
+          Object.assign(a, capture.remnant);
+          if (a.id === 'sun' && state.stellar_experiment && capture.captured)
+            state.stellar_experiment.captured = [
+              ...state.stellar_experiment.captured,
+              capture.name,
+            ].slice(-1e3);
+        } else if (merger) {
+          Object.assign(a, merger.result);
+          neutronEjecta = merger.report.ejected;
+        } else if (a.kind === 'star' && b.kind === 'star') {
+          Object.assign(a, stellarMerger(a, b, energy));
+        } else {
+          if ((a.mass > 0 && b.mass > 0) || total === 0)
+            a.radius = Math.cbrt(a.radius ** 3 + b.radius ** 3);
+          a.mass = total;
+        }
+        if (a.brown_dwarf && !brownDwarfMass(a.mass)) delete a.brown_dwarf;
         if (a.parent === a.id || a.parent === b.id) delete a.parent;
         // Preserve a launched world's satellites instead of deleting their mass.
         if (['planet', 'moon'].includes(a.kind))
@@ -700,7 +1127,7 @@
           : b.environment?.water_liters || 0;
       events.push({
         pre_contact,
-        ejected_mass_solar: ejected ? ejected.mass : 0,
+        ejected_mass_solar: capture?.ejected ?? (ejected ? ejected.mass : neutronEjecta),
         ...(ejected && ejected.budget
           ? { ejecta_budget: ejected.budget, ejecta_batch: ejected.batch }
           : {}),

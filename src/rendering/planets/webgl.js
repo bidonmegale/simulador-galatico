@@ -1,10 +1,28 @@
 import { loadTextureDetail } from '../../infrastructure/browser/planet-textures.js';
 import { getPlanetAssets } from '../../infrastructure/browser/services.js';
+import { beginImpactSurface, bindImpactSurface } from './impact-target.js';
 import { vertex } from './materials.js';
-import { explorationFragment, fragment, overviewFragment } from './shaders.js';
+import {
+  explorationFragment,
+  impactFragment,
+  overviewFragment,
+  mappedExplorationFragment,
+} from './shaders.js';
 import { surfaceAliases, profile, profiles } from './profiles.js';
 
+// Os perfis rochosos também incluem os quatro mapas usados por luas
+// genéricas e exoplanetas. A Terra e as atmosferas têm caminhos próprios.
+const mappedWorlds = Object.keys(profiles).filter((name) =>
+  [2, 5, 11, 12, 13, 15, 16].includes(profiles[name].type),
+);
+
+function hasTerrainMaps(renderer) {
+  return mappedWorlds.every((name) => renderer.surfaceTextures.get(name)?.ready);
+}
+
 const uniformNames = [
+  'uScene',
+  'uSceneSize',
   'uDeposit[0]',
   'uWeathering[0]',
   'uWaterPhase',
@@ -86,7 +104,7 @@ const uniformNames = [
   'uEarthCloudsReady',
 ];
 
-function createProgram(gl, source) {
+function linkGlobeProgram(gl, source) {
   const program = gl.createProgram();
   const shaders = [];
   try {
@@ -100,110 +118,167 @@ function createProgram(gl, source) {
       gl.compileShader(shader);
       gl.attachShader(program, shader);
     }
-    // All programs reuse the same fullscreen quad. Fix its attribute index
-    // before linking and only inspect the individual shaders on failure.
     gl.bindAttribLocation(program, 0, 'aPosition');
     gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS))
-      throw new Error(
-        [gl.getProgramInfoLog(program), ...shaders.map((shader) => gl.getShaderInfoLog(shader))]
-          .filter(Boolean)
-          .join('\n') || 'Falha ao preparar o programa dos planetas.',
-      );
-    const uniforms = Object.fromEntries(
-      uniformNames.map((key) => [key, gl.getUniformLocation(program, key)]),
-    );
-    return { program, uniforms };
+    return { program, shaders };
   } catch (error) {
     gl.deleteProgram(program);
     throw error;
   } finally {
+    // O programa mantém as referências aos shaders até sua exclusão.
     for (const shader of shaders) gl.deleteShader(shader);
   }
 }
 
-// O caminho de navegação continua disponível mesmo que o driver rejeite
-// uma das variantes maiores. Só tentamos compilar cada uma uma vez por contexto.
-function useGlobeProgram(renderer, withImpacts, overview = false) {
-  const gl = renderer.gl;
-  if (!overview && !withImpacts && !renderer.explorationProgram && !renderer.explorationError) {
-    try {
-      renderer.explorationProgram = createProgram(gl, explorationFragment);
-    } catch (error) {
-      renderer.explorationError = error.message;
-    }
+class GlobeLinkError extends Error {}
+
+function finishGlobeProgram(gl, { program, shaders }) {
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    const log = [gl.getProgramInfoLog(program), ...shaders.map((shader) => gl.getShaderInfoLog(shader))]
+      .filter(Boolean)
+      .join('\n');
+    gl.deleteProgram(program);
+    throw new GlobeLinkError(log || 'Falha ao preparar o programa dos planetas.');
   }
-  if (
-    (withImpacts || (!overview && renderer.explorationError)) &&
-    !renderer.impactProgram &&
-    !renderer.impactError
-  ) {
-    try {
-      renderer.impactProgram = createProgram(gl, fragment);
-    } catch (error) {
-      renderer.impactError = error.message;
-    }
-  }
-  const selected = overview
-    ? renderer.overviewProgram
-    : (withImpacts && renderer.impactProgram) ||
-      renderer.explorationProgram ||
-      renderer.impactProgram ||
-      renderer.overviewProgram;
+  const uniforms = Object.fromEntries(
+    uniformNames.map((key) => [key, gl.getUniformLocation(program, key)]),
+  );
+  return { program, uniforms };
+}
+
+function useGlobeProgram(renderer, selected) {
   if (renderer.program !== selected.program) {
-    gl.useProgram(selected.program);
+    renderer.gl.useProgram(selected.program);
     renderer.program = selected.program;
     renderer.uniforms = selected.uniforms;
   }
   return selected.uniforms;
 }
 
-// O driver pode adiar a compilação nativa até o primeiro desenho. Aguarde
-// a GPU sem bloquear a interface nem cobrar a espera na primeira cópia 2D.
+// A consulta de LINK_STATUS pode bloquear até o driver terminar e levar o
+// Chrome a reiniciar a GPU. A extensão oferece uma consulta sem essa espera.
+async function waitForGPU(isCurrent, pending) {
+  const deadline = performance.now() + 20000;
+  while (isCurrent() && pending()) {
+    if (performance.now() >= deadline)
+      throw new Error('O WebGL não concluiu a preparação. Tente entrar novamente.');
+    await new Promise((resolve) => setTimeout(resolve, 12));
+  }
+}
+
 async function waitForDraw(gl, isCurrent) {
+  if (!isCurrent()) return;
   const fence = gl.fenceSync?.(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
   if (!fence) {
-    // WebGL 1 não tem fences. Sincronize um único pixel durante a carga.
-    if (isCurrent()) gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+    // O WebGL 1 só permite confirmar o primeiro desenho lendo um pixel.
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
     return;
   }
   gl.flush();
-  // Em renderizadores por software, só o programa de impacto pode levar
-  // vários segundos. Um driver que nunca sinaliza não deve prender a entrada.
-  const deadline = performance.now() + 20000;
   try {
-    while (
-      isCurrent() &&
-      performance.now() < deadline &&
-      gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED
-    )
-      await new Promise((resolve) => setTimeout(resolve, 12));
+    await waitForGPU(isCurrent, () => {
+      const status = gl.clientWaitSync(fence, 0, 0);
+      if (status === gl.WAIT_FAILED && isCurrent())
+        throw new Error('O WebGL não confirmou o primeiro desenho.');
+      return status === gl.TIMEOUT_EXPIRED;
+    });
   } finally {
     if (isCurrent()) gl.deleteSync(fence);
   }
 }
 
-export async function warmGlobePrograms(renderer, onStage = undefined) {
-  const { gl, overviewProgram } = renderer;
-  // Após uma restauração, o objeto gl pode ser o mesmo, mas os programas mudam.
-  const isCurrent = () =>
-    renderer.available && renderer.overviewProgram === overviewProgram && !gl.isContextLost?.();
-  const drawn = new Set();
-  for (const stage of ['overview', 'exploration', 'impact']) {
-    if (!isCurrent()) return;
-    onStage?.(stage);
-    useGlobeProgram(renderer, stage === 'impact', stage === 'overview');
-    // Programas de reserva podem atender a mais de uma das três etapas.
-    if (drawn.has(renderer.program)) continue;
-    drawn.add(renderer.program);
-    gl.viewport(0, 0, 1, 1);
-    gl.drawArrays(gl.TRIANGLES, 0, 6);
-    await waitForDraw(gl, isCurrent);
-  }
-  if (isCurrent()) useGlobeProgram(renderer, false, true);
+function drawWarmupPixel(renderer, selected) {
+  const { gl } = renderer;
+  const uniforms = useGlobeProgram(renderer, selected);
+  const surface = renderer.surfaceTextures.get('Lua');
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D, surface?.ready ? surface.texture : renderer.texture);
+  gl.uniform1i(uniforms.uSurface, 1);
+  gl.uniform1i(uniforms.uEarthClouds, 4);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.viewport(0, 0, 1, 1);
+  if (selected === renderer.impactProgram) bindImpactSurface(renderer);
+  gl.drawArrays(gl.TRIANGLES, 0, 6);
 }
 
-function initializeGL(renderer) {
+// Inicialização síncrona para consumidores diretos do renderizador. O jogo
+// entra sempre por warmGlobePrograms, também ao restaurar o contexto.
+function initializePrograms(renderer) {
+  const { gl } = renderer;
+  const create = (source) => finishGlobeProgram(gl, linkGlobeProgram(gl, source));
+  renderer.overviewProgram = create(overviewFragment);
+  renderer.explorationProgram = create(explorationFragment);
+  renderer.impactProgram = create(impactFragment);
+  useGlobeProgram(renderer, renderer.overviewProgram);
+}
+
+export async function warmGlobePrograms(renderer, onStage = undefined) {
+  const { gl, surfaceTextures, contextLosses } = renderer;
+  // O navegador pode reutilizar gl na restauração, mas os mapas são novos.
+  const isCurrent = () =>
+    renderer.surfaceTextures === surfaceTextures && renderer.contextLosses === contextLosses &&
+    !renderer.contextLost && !gl.isContextLost?.();
+  const extension = gl.getExtension('KHR_parallel_shader_compile');
+  async function compile(source) {
+    if (!isCurrent()) return;
+    const pending = linkGlobeProgram(gl, source);
+    if (extension) {
+      try {
+        await waitForGPU(isCurrent, () =>
+          !gl.getProgramParameter(pending.program, extension.COMPLETION_STATUS_KHR),
+        );
+      } catch (error) {
+        if (isCurrent()) gl.deleteProgram(pending.program);
+        throw error;
+      }
+    }
+    if (isCurrent()) return finishGlobeProgram(gl, pending);
+  }
+  // Só recorra à forma alternativa se o driver recusar a vinculação.
+  // Uma perda de contexto ou um tempo esgotado interrompe toda a tentativa.
+  async function prepare(source, fallback = '#define ORBITA_COMPATIBLE_NOISE\n' + source) {
+    try {
+      return await compile(source);
+    } catch (error) {
+      if (!(error instanceof GlobeLinkError) || !isCurrent()) throw error;
+      return compile(fallback);
+    }
+  }
+  for (const name of mappedWorlds) surfaceMap(renderer, { name }, false, false);
+  onStage?.('overview');
+  const overview = await prepare(overviewFragment);
+  if (!isCurrent()) return;
+  renderer.overviewProgram = overview;
+  drawWarmupPixel(renderer, overview);
+  await waitForDraw(gl, isCurrent);
+  if (!isCurrent()) return;
+
+  onStage?.('exploration');
+  const surface = hasTerrainMaps(renderer)
+    ? await prepare(mappedExplorationFragment, explorationFragment)
+    : await prepare(explorationFragment);
+  if (!isCurrent()) return;
+  renderer.explorationProgram = surface;
+  drawWarmupPixel(renderer, surface);
+  await waitForDraw(gl, isCurrent);
+  if (!isCurrent()) return;
+
+  onStage?.('impact');
+  const impact = await prepare(impactFragment);
+  if (!isCurrent()) return;
+  renderer.impactProgram = impact;
+  beginImpactSurface(renderer, 1);
+  drawWarmupPixel(renderer, surface);
+  if (!isCurrent()) return;
+  drawWarmupPixel(renderer, impact);
+  await waitForDraw(gl, isCurrent);
+  if (isCurrent()) {
+    useGlobeProgram(renderer, overview);
+    renderer.available = true;
+  }
+}
+
+function initializeGL(renderer, preparing = false) {
   renderer.graphicsDeferred = false;
   renderer.available = false;
   renderer.earthReady = false;
@@ -231,16 +306,9 @@ function initializeGL(renderer) {
     renderer.program = null;
     renderer.explorationProgram = null;
     renderer.impactProgram = null;
-    renderer.explorationError = null;
-    renderer.impactError = null;
-    try {
-      renderer.overviewProgram = createProgram(gl, overviewFragment);
-    } catch {
-      // Also supports drivers that fail to optimize the smaller variant.
-      renderer.impactProgram = createProgram(gl, fragment);
-      renderer.overviewProgram = renderer.explorationProgram = renderer.impactProgram;
-    }
-    useGlobeProgram(renderer, false, true);
+    renderer.impactTarget = null;
+    renderer.overviewProgram = null;
+    if (!preparing) initializePrograms(renderer);
     const buffer = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
     gl.bufferData(
@@ -315,12 +383,13 @@ function initializeGL(renderer) {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     renderer.cloudMap = { key: 'earthClouds', texture: cloudTexture, ready: false };
     loadMap(renderer, renderer.cloudMap, getPlanetAssets()?.earthClouds);
-    renderer.available = true;
+    renderer.available = !preparing;
+    return true;
   } catch (error) {
     renderer.error = error.message;
     renderer.available = false;
   } finally {
-    if (!renderer.available) renderer.loadEarthPixels();
+    if (!renderer.available && !preparing) renderer.loadEarthPixels();
   }
 }
 // Só troque o nível pequeno quando o PNG completo tiver sido decodificado.
@@ -367,7 +436,7 @@ function surfaceMap(renderer, body, forContact, detailed) {
   const variants = ['Lua', 'Mercúrio', 'Callisto', 'Ganymede'];
   const p = profile(body);
   // Dense haze must still respond to atmosphere removal in the live shader.
-  if (!renderer.available || (!forContact && [3, 4, 6, 7, 8, 14].includes(p.type))) return null;
+  if (!renderer.gl || (!forContact && [3, 4, 6, 7, 8, 14].includes(p.type))) return null;
   const generic =
     !profiles[name] &&
     body.exoplanet_class !== 'gas' &&

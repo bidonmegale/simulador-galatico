@@ -1,8 +1,27 @@
 import { auPerDayToKmPerSecond } from '../../core/physics/units.js';
+import { brownDwarfMass, stellarMerger } from '../stars/merger.js';
+import { neutronContact } from '../stars/kilonova.js';
+import { cross, dot } from '../../core/math/vectors.js';
+import { accretingRemnant, encounterLimits, massTransfer } from '../stars/accretion.js';
 import { inputs } from './inputs.js';
 import { G, AU, contact, SOLAR } from './contact.js';
 import { bodyRecord, contactMaterial } from './materials.js';
 import { eject } from './ejection.js';
+
+function captureInOrbit(first, second, separation, incoming, time) {
+  const limits = encounterLimits(first, second);
+  const mu = G * (first.mass + second.mass);
+  const distance = Math.max(1e-15, Math.hypot(...separation));
+  const specificEnergy = dot(incoming, incoming) / 2 - mu / distance;
+  // Estimar o periastro osculante na primeira travessia do limite de maré.
+  const angularMomentum = cross(separation, incoming);
+  const parameter = dot(angularMomentum, angularMomentum) / mu;
+  const eccentricity = Math.sqrt(Math.max(0, 1 + (2 * specificEnergy * parameter) / mu));
+  const periapsisKm = Math.min(distance, parameter / (1 + eccentricity)) * AU;
+  const captured = massTransfer(limits, periapsisKm, specificEnergy);
+  const remnant = accretingRemnant(limits, captured, time);
+  return { remnant, captured, name: limits.other.name, ejected: limits.other.mass - captured };
+}
 
 // Gameplay approximation for a grazing encounter between two solid worlds.
 function grazingContact(a, b, normal, incoming) {
@@ -42,7 +61,7 @@ function separateWorlds(a, b, ca, cb, normal, impulse, starts, f, dt) {
   if (b.parent === a.id) delete b.parent;
   if (a.parent === b.id) delete a.parent;
 }
-function fuse(state, starts, stepDays, beforeContact, afterContact) {
+function fuse(state, starts, stepDays, beforeContact, afterContact, binary = null) {
   /** @type {import('../../types/simulation').CollisionEvent[]} */
   const events = [];
   let floorFraction = 0;
@@ -53,33 +72,42 @@ function fuse(state, starts, stepDays, beforeContact, afterContact) {
       for (let j = i + 1; j < bodies.length; j++) {
         const firstBody = bodies[i];
         const secondBody = bodies[j];
+        // A corda de uma órbita curva pode cruzar os horizontes mesmo quando
+        // o periastro calculado para o passo inteiro ficou fora deles.
+        if (binary && firstBody === binary[0] && secondBody === binary[1]) continue;
         const a0 = starts
           .get(firstBody.id)
           .map((v, k) => v + floorFraction * (firstBody.position[k] - v));
         const b0 = starts
           .get(secondBody.id)
           .map((v, k) => v + floorFraction * (secondBody.position[k] - v));
-        const local = contact(
-          a0,
-          firstBody.position,
-          b0,
-          secondBody.position,
-          (firstBody.radius + secondBody.radius) / AU,
-        );
+        const blackHole =
+          (firstBody.kind === 'black_hole' && firstBody.mass > 0) ||
+          (secondBody.kind === 'black_hole' && secondBody.mass > 0);
+        const thresholdKm = blackHole
+          ? encounterLimits(firstBody, secondBody).thresholdKm
+          : firstBody.radius + secondBody.radius;
+        const local = contact(a0, firstBody.position, b0, secondBody.position, thresholdKm / AU);
         const f = local === null ? null : floorFraction + (1 - floorFraction) * local;
-        if (f !== null && (!best || f < best.f)) best = { f, a: firstBody, b: secondBody };
+        if (f !== null && (!best || f < best.f))
+          best = { f, a: firstBody, b: secondBody, blackHole };
       }
     if (!best) break;
     let { a, b, f } = best;
     floorFraction = f;
     if (
       b.id === 'sun' ||
-      (a.id !== 'sun' && (b.mass > a.mass || (b.mass === a.mass && b.radius > a.radius)))
+      (a.id !== 'sun' &&
+        (best.blackHole
+          ? b.kind === 'black_hole' && b.mass > 0
+          : b.mass > a.mass || (b.mass === a.mass && b.radius > a.radius)))
     )
       [a, b] = [b, a];
     // Finish the preceding climate interval while both worlds still have
     // their original dimensions, reservoirs and gravity.
     beforeContact?.(state.time + f * stepDays);
+    // Uma frente estelar anterior ao contato pode ter dispersado uma lua.
+    if (!state.bodies.includes(a) || !state.bodies.includes(b)) continue;
     delete a.tidal_heating;
     delete b.tidal_heating;
     const oldMass = a.mass;
@@ -99,6 +127,15 @@ function fuse(state, starts, stepDays, beforeContact, afterContact) {
     const norm = Math.hypot(...normal);
     normal = norm ? normal.map((v) => v / norm) : [1, 0, 0];
     const incoming = b.velocity.map((x, k) => x - a.velocity[k]);
+    const capture = best.blackHole
+      ? captureInOrbit(
+          a,
+          b,
+          cb.map((x, k) => x - ca[k]),
+          incoming,
+          state.time + f * stepDays,
+        )
+      : null;
     const pre_contact = {
       target: bodyRecord(a),
       projectile: bodyRecord(b),
@@ -107,6 +144,7 @@ function fuse(state, starts, stepDays, beforeContact, afterContact) {
     const grazing = norm > 0 && grazingContact(a, b, normal, incoming);
     /** @type {ReturnType<typeof eject> | undefined} */
     let ejected;
+    let neutronEjecta = 0;
     if (grazing) {
       pre_contact.second_material = contactMaterial(
         b,
@@ -122,9 +160,25 @@ function fuse(state, starts, stepDays, beforeContact, afterContact) {
         a.id,
         starts.get(a.id).map((v, k) => wa * v + wb * starts.get(b.id)[k]),
       );
-      if ((a.mass > 0 && b.mass > 0) || total === 0)
-        a.radius = Math.cbrt(a.radius ** 3 + b.radius ** 3);
-      a.mass = total;
+      const merger = neutronContact(a, b, state.time + f * stepDays);
+      if (capture) {
+        Object.assign(a, capture.remnant);
+        if (a.id === 'sun' && state.stellar_experiment && capture.captured)
+          state.stellar_experiment.captured = [
+            ...state.stellar_experiment.captured,
+            capture.name,
+          ].slice(-1000);
+      } else if (merger) {
+        Object.assign(a, merger.result);
+        neutronEjecta = merger.report.ejected;
+      } else if (a.kind === 'star' && b.kind === 'star') {
+        Object.assign(a, stellarMerger(a, b, energy));
+      } else {
+        if ((a.mass > 0 && b.mass > 0) || total === 0)
+          a.radius = Math.cbrt(a.radius ** 3 + b.radius ** 3);
+        a.mass = total;
+      }
+      if (a.brown_dwarf && !brownDwarfMass(a.mass)) delete a.brown_dwarf;
       if (a.parent === a.id || a.parent === b.id) delete a.parent;
       // Preserve a launched world's satellites instead of deleting their mass.
       if (['planet', 'moon'].includes(a.kind))
@@ -162,7 +216,7 @@ function fuse(state, starts, stepDays, beforeContact, afterContact) {
         : b.environment?.water_liters || 0;
     events.push({
       pre_contact,
-      ejected_mass_solar: ejected ? ejected.mass : 0,
+      ejected_mass_solar: capture?.ejected ?? (ejected ? ejected.mass : neutronEjecta),
       ...(ejected && ejected.budget
         ? { ejecta_budget: ejected.budget, ejecta_batch: ejected.batch }
         : {}),

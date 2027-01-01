@@ -1,4 +1,5 @@
 import { compactKinds } from '../../domain/stars/model.js';
+import { ringExtent } from './apparent-size.js';
 import { createCompactBodyPainter } from './compact-body.js';
 import { drawStellarFrame } from './stellar-optics.js';
 import {
@@ -25,9 +26,6 @@ export function createObservatoryController({
   bodyLight,
 }) {
   const drawCompact = createCompactBodyPainter(rgba);
-  function ringExtent(p) {
-    return p.ringCount ? p.extent : p.type === 4 ? 2.34 : p.type === 7 ? 1.82 : 1;
-  }
   // Leave room for the stellar corona and the outermost rings at 1×.
   // Input and rendering share this radius, including on high-density displays.
   function observatoryFrame(body, w, h, dpr) {
@@ -192,7 +190,17 @@ export function createObservatoryController({
       });
     const seconds = planetRenderer.reducedMotion ? 0 : now / 1000;
     if (compactKinds.includes(body.kind))
-      drawCompact(context, body, cx, cy, radius * surfaceState.surfaceZoom * 0.44, seconds);
+      drawCompact(
+        context,
+        body,
+        cx,
+        cy,
+        radius * surfaceState.surfaceZoom * 0.44,
+        seconds,
+        impactView.time,
+        impactView.yaw,
+        impactView.pitch,
+      );
     else if (body.kind === 'star')
       drawStellarFrame(
         context,
@@ -203,7 +211,7 @@ export function createObservatoryController({
         radius * surfaceState.surfaceZoom,
         [canvasWidth, canvasHeight],
         drawSurface,
-        simulationSession.snapshot.stellar_experiment?.activity,
+        body.id === 'sun' ? simulationSession.snapshot.stellar_experiment?.activity : null,
         seconds,
       );
     else if (!drawSurface()) {
@@ -315,6 +323,7 @@ export function createObservatoryController({
     const { type, stellar } = getPlanetRenderer().profile(body);
     const categories = { moon: 'SATÉLITE NATURAL', comet: 'COMETA', asteroid: 'ASTEROIDE' };
     $('surface-kind').textContent =
+      (body.brown_dwarf && 'ANÃ MARROM · COMPANHEIRA SUBESTELAR') ||
       categories[body.kind] ||
       ([3, 4].includes(type)
         ? 'GIGANTE GASOSO'

@@ -40,6 +40,8 @@ async function buildOffline() {
     'lab-profiles.js',
     'window.ORBITA_LAB_PROFILES = ' +
       JSON.stringify(profiles) +
+      ';\nwindow.ORBITA_BINARY_PROFILES = ' +
+      JSON.stringify(JSON.parse(read('data/perfis-binarios.json'))) +
       ';\nwindow.ORBITA_EARTH_WATER = ' +
       JSON.stringify(geography) +
       ';\n',

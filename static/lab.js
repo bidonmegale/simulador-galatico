@@ -10,13 +10,16 @@
 
   // Orbital state uses AU, days and solar masses. Body radii stay in km.
   // See docs/tecnica/unidades.md for reference values and compatibility rounding.
+  const G = 0.0002959122082855911; // AU³ / (solar mass × day²)
   const KM_PER_AU = 149597870.7;
   const METERS_PER_AU = KM_PER_AU * 1000;
   const SECONDS_PER_DAY = 86400;
   const DAYS_PER_JULIAN_YEAR = 365.25;
   const LIGHT_YEARS_PER_PARSEC = 3.26156;
+  const LIGHT_KM_PER_SECOND = 299792.458;
 
   const EARTH_RADIUS_KM = 6371;
+  const SOLAR_RADIUS_KM = 695700;
   const SOLAR_MASS_KG = 1.98847e30;
   const SOLAR_LUMINOSITY_W = 3.828e26;
   const GRAVITATIONAL_CONSTANT_SI = 6.6743e-11; // m³ / (kg × s²)
@@ -26,6 +29,11 @@
   /** @param {number} kmPerSecond */
   function kmPerSecondToAuPerDay(kmPerSecond) {
     return (kmPerSecond * SECONDS_PER_DAY) / KM_PER_AU;
+  }
+
+  /** @param {number} auPerDay */
+  function auPerDayToKmPerSecond(auPerDay) {
+    return (auPerDay * KM_PER_AU) / SECONDS_PER_DAY;
   }
 
   /** @param {number} degrees */
@@ -62,15 +70,172 @@
 
   /** @import {CelestialBody} from '../../types/simulation' */
 
+  const compactKinds = ['black_hole', 'neutron_star', 'pulsar', 'magnetar'];
+  const solarTemperatureK = 5772;
+  // O mesmo emissor térmico ilustrativo vale para um remanescente criado
+  // na bancada ou adicionado à órbita sem luminosidade no cenário antigo.
+  const neutronRadiusKm = 12;
+  const neutronLuminosity = (neutronRadiusKm / SOLAR_RADIUS_KM) ** 2 * (1e6 / solarTemperatureK) ** 4;
+
+  /** @param {CelestialBody} body */
+  function luminositySolar(body) {
+    if (body.kind === 'star') return body.luminosity_solar ?? 1;
+    if (body.kind === 'black_hole' || !compactKinds.includes(body.kind)) return 0;
+    return body.luminosity_solar ?? neutronLuminosity;
+  }
+
   /** @param {CelestialBody} star
-   * @param {CelestialBody} planet */
-  function irradiance(star, planet) {
-    const distanceMeters =
-      Math.hypot(...planet.position.map((x, i) => x - star.position[i])) * METERS_PER_AU;
-    return distanceMeters > 0
-      ? ((star.luminosity_solar ?? 1) * SOLAR_LUMINOSITY_W) /
-          (4 * Math.PI * distanceMeters * distanceMeters)
-      : 0;
+   * @param {CelestialBody} planet
+   * @param {Map<string, number[]>} [positions] */
+  function irradiance(star, planet, positions) {
+    const luminosity = luminositySolar(star);
+    if (!luminosity || star === planet) return 0;
+    const [x, y, z] = positions?.get(planet.id) ?? planet.position;
+    const center = positions?.get(star.id) ?? star.position;
+    const distanceMeters = Math.hypot(x - center[0], y - center[1], z - center[2]) * METERS_PER_AU;
+    if (!distanceMeters) return 0;
+    // Um passo pode terminar dentro da fotosfera antes de resolver o contato.
+    const radiusMeters = Math.max(distanceMeters, star.radius * 1000);
+    return (luminosity * SOLAR_LUMINOSITY_W) / (4 * Math.PI * radiusMeters * radiusMeters);
+  }
+
+  /** @import {CelestialBody, StellarExposure} from '../../types/simulation' */
+
+  /** @param {CelestialBody} body */
+  function stellarSource(body) {
+    return body.kind === 'star' || compactKinds.includes(body.kind);
+  }
+
+  /** Fluxo incidente numa área perpendicular aos raios, em W/m².
+   * @param {CelestialBody} world
+   * @param {CelestialBody[]} sources
+   * @param {{sourceId:string, byWorld:Record<string, number>}} [orbitalMean]
+   * @param {Map<string, number[]>} [startPositions]
+   */
+  function incidentRadiation(world, sources, orbitalMean, startPositions) {
+    let total = 0;
+    const contributions = sources.map((source) => {
+      // O salto fornece a média orbital apenas para o primário. As outras
+      // fontes continuam nas posições da amostra, sem duplicar o primário.
+      const mean = orbitalMean?.sourceId === source.id ? orbitalMean.byWorld[world.id] : undefined;
+      let flux = Number.isFinite(mean) ? mean : irradiance(source, world);
+      // Regra do trapézio nos passos orbitais. Corpos recém-formados ainda
+      // não têm uma posição no início do intervalo.
+      if (!Number.isFinite(mean) && startPositions?.has(world.id) && startPositions.has(source.id))
+        flux = (flux + irradiance(source, world, startPositions)) / 2;
+      total += flux;
+      return { source, flux };
+    });
+    return { total, contributions };
+  }
+
+  /** @param {ReturnType<typeof incidentRadiation>} radiation
+   * @param {StellarExposure} [exposure] */
+  function radiationReport(radiation, exposure) {
+    const remaining = new Map(exposure?.sources.map((entry) => [entry.id, entry]));
+    const rows = radiation.contributions.map(({ source, flux }) => {
+      const entry = remaining.get(source.id);
+      const sameSource = entry?.kind === source.kind;
+      if (sameSource) remaining.delete(source.id);
+      return { source, flux, energy_j_m2: sameSource ? entry.energy_j_m2 : 0 };
+    });
+    // Uma estrela substituída não pode atribuir ao buraco negro a energia
+    // que já emitiu. Agrupar as fontes antigas também limita o tamanho do JSON.
+    let past = exposure?.past_j_m2 ?? 0;
+    for (const entry of remaining.values()) past += entry.energy_j_m2;
+    return { rows, past, total: radiation.total };
+  }
+
+  /** @param {StellarExposure} exposure
+   * @param {ReturnType<typeof incidentRadiation>} radiation
+   * @param {number} days */
+  function accumulateRadiation(exposure, radiation, days) {
+    // No instante de uma troca, atualizar só a identidade das fontes.
+    if (days < 0) return;
+    const { rows, past } = radiationReport(radiation, exposure);
+    exposure.past_j_m2 = past;
+    const seconds = days * SECONDS_PER_DAY;
+    exposure.sources = rows.map(({ source, flux, energy_j_m2 }) => ({
+      id: source.id,
+      kind: source.kind,
+      energy_j_m2: energy_j_m2 + flux * seconds,
+    }));
+  }
+
+  /** @import {StellarFront} from '../../types/simulation' */
+
+  // Duas componentes inspiradas em GW170817. Os máximos e a forma da curva
+  // são aproximações bolométricas, não filtros fotométricos. A largura cresce
+  // com a raiz da massa, a integral com a massa. Ver docs/astronomia/quilonova.md.
+  const referenceEjecta = 0.05;
+  const blueComponent = { peakDays: 0.55, peakWatts: 4.7e34 };
+  const redComponent = { peakDays: 3.5, peakWatts: 6e33 };
+  /** @param {number} ejected Massa total ejetada em M☉. */
+  const kilonovaScale = (ejected) => Math.sqrt(ejected / referenceEjecta);
+  /** @param {number} ejected */
+  const lightDurationDays = (ejected) => 60 * kilonovaScale(ejected);
+
+  /** @param {number} ejected
+   * @param {number} days Idade da emissão em dias. */
+  function kilonovaPower(ejected, days) {
+    const scale = kilonovaScale(ejected);
+    /** @param {typeof blueComponent} component */
+    const power = ({ peakDays, peakWatts }) => {
+      const x = days / (peakDays * scale);
+      return peakWatts * scale * x * Math.exp(1 - x);
+    };
+    if (days <= 0 || days >= lightDurationDays(ejected)) return { blue: 0, red: 0, total: 0 };
+    const blueW = power(blueComponent);
+    const redW = power(redComponent);
+    return { blue: blueW, red: redW, total: blueW + redW };
+  }
+
+  // Integral de x exp(1 − x) entre duas idades. Para intervalos curtos,
+  // 1 − (1 + h) exp(−h) perde precisão ao subtrair números quase iguais.
+  /** @param {typeof blueComponent} component
+   * @param {number} scale
+   * @param {number} startDays
+   * @param {number} endDays */
+  function componentEnergy(component, scale, startDays, endDays) {
+    const width = component.peakDays * scale;
+    const x = startDays / width;
+    const h = (endDays - startDays) / width;
+    const decay = -Math.expm1(-h);
+    const rise = h < 1e-4 ? h ** 2 * (0.5 - h / 3 + h ** 2 / 8) : decay - h * Math.exp(-h);
+    return (
+      component.peakWatts * scale * width * SECONDS_PER_DAY * Math.exp(1 - x) * (x * decay + rise)
+    );
+  }
+
+  /** @param {StellarFront} front */
+  const area = (front) => 4 * Math.PI * (front.distance_au * METERS_PER_AU) ** 2;
+
+  /** Fluxo instantâneo em W/m² com atraso de propagação até o mundo.
+   * @param {StellarFront[] | undefined} fronts
+   * @param {number} time */
+  function kilonovaFlux(fronts, time) {
+    let flux = 0;
+    for (const front of fronts ?? []) {
+      if (front.kind === 'kilonova')
+        flux += kilonovaPower(front.ejected, time - front.radiation_at).total / area(front);
+    }
+    return flux;
+  }
+
+  /** Energia incidente em J/m², inclusive em saltos que atravessam os dois picos.
+   * @param {StellarFront} front
+   * @param {number} start
+   * @param {number} end */
+  function kilonovaFluence(front, start, end) {
+    const scale = kilonovaScale(front.ejected);
+    const from = Math.max(0, start - front.radiation_at);
+    const to = Math.min(lightDurationDays(front.ejected), end - front.radiation_at);
+    if (to <= from) return 0;
+    return (
+      (componentEnergy(blueComponent, scale, from, to) +
+        componentEnergy(redComponent, scale, from, to)) /
+      area(front)
+    );
   }
 
   /** @param {Pick<import('../../types/simulation').CelestialBody, 'name'|'environment'>} body
@@ -129,7 +294,9 @@
   }
   function supported(b) {
     if (!b || !['planet', 'moon'].includes(b.kind) || b.mass <= 0 || b.radius_unknown) return false;
-    if (giant(b)) return true;
+    // O catálogo já escolheu um perfil didático, inclusive para estimativas
+    // fora dos limites de massa e densidade usados nos corpos personalizados.
+    if (giant(b) || (b.exoplanet_class === 'rock' && b.radius > 0)) return true;
     if (b.kind === 'moon' || ['Terra', 'Marte', 'Mercúrio', 'Vênus'].includes(b.name)) return true;
     const density = (b.mass * SOLAR_MASS_KG) / ((4 / 3) * Math.PI * (b.radius * 1000) ** 3);
     return b.mass * SOLAR_MASS_KG < 20 * classificationEarthMassKg && density >= 1200 && density <= 20000;
@@ -137,9 +304,15 @@
   function flux(body, state) {
     if (state.flux_overrides && Number.isFinite(state.flux_overrides[body.id]))
       return state.flux_overrides[body.id];
-    const sun = state.bodies.find((b) => b.id === 'sun');
-    if (!sun || sun.id === body.id) return 0;
-    return irradiance(sun, body);
+    return (
+      incidentRadiation(body, state.bodies.filter(stellarSource)).total +
+      kilonovaFlux(body.environment?.stellar_effects?.fronts, state.time)
+    );
+  }
+
+  // Relação entre o disco que intercepta a radiação e a área da esfera.
+  function absorbedFlux(irradiance, albedo) {
+    return (irradiance * (1 - albedo)) / 4;
   }
   /** @param {import('../../types/simulation').CelestialBody} body
    * @param {Pick<import('../../types/simulation').SimulationState,'bodies'|'time'>} state
@@ -153,7 +326,7 @@
       return body.environment;
     }
     let profile = inputs.profiles()?.[body.name] || {
-      temperature_k: Math.max(3, ((flux(body, state) * 0.7) / (4 * STEFAN_BOLTZMANN_SI)) ** 0.25),
+      temperature_k: clamp((absorbedFlux(flux(body, state), 0.3) / STEFAN_BOLTZMANN_SI) ** 0.25, 3, 1e7),
       dry_pressure_bar: 0,
       greenhouse_k: 0,
       albedo: 0.3,
@@ -162,12 +335,14 @@
     if (giant(body) && profile.model !== 'giant') {
       profile = clone(inputs.profiles()['Júpiter']);
       profile.family = 'Gigante personalizado';
-      profile.temperature_k =
+      profile.temperature_k = Math.min(
+        1e7,
         (2.725 ** 4 +
           ((0.5 + 0.75 * profile.optical_depth) *
-            ((flux(body, state) * (1 - profile.albedo)) / 4 + profile.internal_flux_w_m2)) /
+            (absorbedFlux(flux(body, state), profile.albedo) + profile.internal_flux_w_m2)) /
             STEFAN_BOLTZMANN_SI) **
-        0.25;
+          0.25,
+      );
     }
     body.environment = {
       version: 1,
@@ -189,12 +364,10 @@
     const area = 4 * Math.PI * (body.radius * 1000) ** 2;
     const surfaceGravity = (GRAVITATIONAL_CONSTANT_SI * body.mass * SOLAR_MASS_KG) / (body.radius * 1000) ** 2;
     const irradiance = flux(body, state);
+    const absorbed = absorbedFlux(irradiance, environment.albedo);
     const factor = 0.5 + 0.75 * environment.optical_depth;
     const target =
-      (2.725 ** 4 +
-        (factor * ((irradiance * (1 - environment.albedo)) / 4 + environment.internal_flux_w_m2)) /
-          STEFAN_BOLTZMANN_SI) **
-      0.25;
+      (2.725 ** 4 + (factor * (absorbed + environment.internal_flux_w_m2)) / STEFAN_BOLTZMANN_SI) ** 0.25;
     const gasConstant = 8314.462618 / environment.molecular_mass;
     const specificHeat = gasConstant * 3.5;
     const pressure = environment.probe_pressure_bar;
@@ -221,6 +394,7 @@
       scale_height_km: (gasConstant * probeT) / surfaceGravity / 1000,
       gravity: surfaceGravity,
       flux: irradiance,
+      absorbed_flux_w_m2: absorbed,
       internal_flux_w_m2: environment.internal_flux_w_m2,
       capacity_j_k: capacityArea * area,
       tau_days: relaxationDays,
@@ -295,8 +469,8 @@
       flux(body, state) *
       (1 + (environment.mirror_gain_percent ?? 0) / 100) *
       (1 - (environment.sunshade_percent || 0) / 100);
-    const equilibriumKelvin =
-      (2.725 ** 4 + (irradiance * (1 - environment.albedo)) / (4 * STEFAN_BOLTZMANN_SI)) ** 0.25;
+    const absorbed = absorbedFlux(irradiance, environment.albedo);
+    const equilibriumKelvin = (2.725 ** 4 + absorbed / STEFAN_BOLTZMANN_SI) ** 0.25;
     // Water vapor amplifies an already hot atmosphere; cold, dry worlds gain little.
     const gasFraction = environment.condensed_co2_bar
       ? clamp(1 - environment.condensed_co2_bar / co2Inventory(body), 0, 1)
@@ -394,6 +568,8 @@
         temperatureKelvin >= 2000
           ? 'Oceano de magma · resfriamento lento'
           : 'Crosta em formação · magma residual';
+    else if (environment.stellar_effects && temperatureKelvin > 1400)
+      status = temperatureKelvin >= 2000 ? 'Oceano de magma' : 'Superfície parcialmente fundida';
     return {
       supported: true,
       temperature_k: temperatureKelvin,
@@ -404,6 +580,7 @@
       liquid_liters: liquid,
       ice_liters: ice,
       vapor_liters: vapor,
+      melt_fraction: meltFraction(temperatureKelvin),
       impact_vapor_kg: impactVapor,
       coverage,
       ice_coverage: iceCoverage,
@@ -412,6 +589,7 @@
       outside,
       gravity: surfaceGravity,
       flux: irradiance,
+      absorbed_flux_w_m2: absorbed,
       capacity_j_k: thermal ? thermal.capacity_j_k : capacityArea * area,
       tau_days: thermal ? thermal.cooling_days : relaxationDays,
       added_layer_m: environment.added_water_liters / 1000 / area,
@@ -456,12 +634,11 @@
     record(body, birth, true);
   }
   const vaporDays = (e) => 1 + 9 * -Math.expm1(-e.dry_pressure_bar / 0.3);
-  function relaxTemperature(body, state, days) {
+  function relaxTemperature(body, state, days, climate = analyse(body, state)) {
     const environment = body.environment;
     const dust = environment.impact_dust || 0;
     const dustDays = DAYS_PER_JULIAN_YEAR * (1 + 19 * (environment.civilization?.ecological_stress || 0));
     const settle = Math.exp(-days / dustDays);
-    const climate = analyse(body, state);
     const fraction = Math.exp(-days / climate.tau_days);
     environment.impact_dust = dust * settle;
     if (environment.impact_vapor_kg)
@@ -477,7 +654,7 @@
         : (settle - fraction) / (1 - ratio);
     const cooling = (clear - climate.equilibrium_k) * response;
     environment.temperature_k = clamp(
-      environment.impact_thermal
+      environment.impact_thermal || (environment.stellar_effects && environment.model !== 'giant')
         ? rockTemperature(
             rockEnthalpy(clear) +
               (rockEnthalpy(climate.temperature_k) - rockEnthalpy(clear)) * fraction -
@@ -519,6 +696,18 @@
       mass: body.mass,
       environment: clone({
         ...environment,
+        stellar_exposure: undefined,
+        stellar_effects: environment.stellar_effects
+          ? {
+              ...environment.stellar_effects,
+              history: [],
+              fronts: [],
+              fragments: environment.stellar_effects.fragments.map((moon) => ({
+                ...moon,
+                history: [],
+              })),
+            }
+          : undefined,
         history: [],
         experiments: [],
         civilization: { ...environment.civilization, history: [] },
@@ -641,9 +830,8 @@
   const oxygenPressure = (body, c) => c.oxygen_percent * body.environment.dry_pressure_bar;
   const liquidWaterTarget = (body) =>
     4 * Math.PI * (body.radius * 1000) ** 2 * GAME_FACTOR_TARGETS.water;
-  function gameMetrics(body, state) {
+  function gameMetrics(body, state, metrics = analyse(body, state)) {
     const civilization = gameEnsure(body);
-    const metrics = analyse(body, state);
     const targets = GAME_FACTOR_TARGETS;
     const temperature = bandScore(metrics.temperature_k, targets.temperature, 45);
     const pressure = Math.exp(
@@ -771,7 +959,7 @@
       );
     if (civilization.recovery_years > 1)
       reasons.push(
-        `Séqu​elas do impacto: escala de recuperação ecológica de ${Math.ceil(civilization.recovery_years).toLocaleString('pt-BR')} anos, condicionada a clima e vida sobrevivente.`,
+        `Recuperação ecológica em cerca de ${Math.ceil(civilization.recovery_years).toLocaleString('pt-BR')} anos, condicionada a clima e vida sobrevivente.`,
       );
     reasons.push(
       'Fotossíntese aumenta o oxigênio gradualmente; fauna depende de produtores e oxigênio. Evolução inteligente não é garantida na natureza.',
@@ -1817,19 +2005,808 @@
     return body;
   }
 
-  function advance(state, days, landings = []) {
-    landings.sort((a, b) => a.time - b.time);
+  /** @import { Vector3 } from '../../types/simulation' */
+
+  /**
+   * Array.map preserva as três coordenadas, mas o tipo padrão perde o tamanho da tupla.
+   * @param {Vector3} vector
+   * @param {(component:number, axis:number)=>number} transform
+   * @returns {Vector3}
+   */
+  function mapVector(vector, transform) {
+    return /** @type {Vector3} */ (vector.map(transform));
+  }
+
+  /** @param {readonly number[]} a
+   * @param {readonly number[]} b */
+  const dot = (a, b) => a.reduce((sum, component, axis) => sum + component * b[axis], 0);
+  /** @param {Vector3} a
+   * @param {Vector3} b
+   * @returns {Vector3} */
+  const cross = (a, b) => [
+    a[1] * b[2] - a[2] * b[1],
+    a[2] * b[0] - a[0] * b[2],
+    a[0] * b[1] - a[1] * b[0],
+  ];
+
+  /** @import {CelestialBody} from '../../types/simulation' */
+
+  /** @typedef {Pick<CelestialBody, 'mass'|'position'|'velocity'>} Barycenter */
+
+  /** @template {CelestialBody | Barycenter} T
+   * @param {T} primary
+   * @param {CelestialBody} companion */
+  function describePair(primary, companion) {
+    const mass = primary.mass + companion.mass;
+    const fraction = companion.mass / mass;
+    const separation = mapVector(companion.position, (x, k) => x - primary.position[k]);
+    const relative = mapVector(companion.velocity, (v, k) => v - primary.velocity[k]);
+    const center = {
+      mass,
+      position: mapVector(primary.position, (x, k) => x + fraction * separation[k]),
+      velocity: mapVector(primary.velocity, (v, k) => v + fraction * relative[k]),
+    };
+    const distanceAu = Math.hypot(...separation);
+    // O centro de um grupo não tem superfície. O contato real é sempre
+    // verificado entre duas estrelas, inclusive nas órbitas externas.
+    const contactAu = 'radius' in primary ? (primary.radius + companion.radius) / KM_PER_AU : 0;
+    const mu = G * mass;
+    const speed = Math.hypot(...relative);
+    const angular = cross(separation, relative);
+    const parameter = dot(angular, angular) / mu;
+    const inverseAxis = distanceAu > 0 ? 2 / distanceAu - speed ** 2 / mu : 0;
+    // O vetor de excentricidade evita subtrair números quase iguais no caso circular.
+    const eccentricity = distanceAu
+      ? Math.hypot(...cross(relative, angular).map((x, k) => x / mu - separation[k] / distanceAu))
+      : 1;
+    const periapsisAu = parameter / (1 + eccentricity);
+    const bound = inverseAxis > 0 && periapsisAu > contactAu;
+    const periodDays = bound ? (2 * Math.PI) / Math.sqrt(mu * inverseAxis ** 3) : null;
+    const apoapsisAu = bound ? (1 + eccentricity) / inverseAxis : null;
+    return {
+      primary,
+      companion,
+      center,
+      fraction,
+      separation,
+      relative,
+      distanceAu,
+      contactAu,
+      speed,
+      eccentricity,
+      periapsisAu,
+      apoapsisAu,
+      periodDays,
+    };
+  }
+
+  /** Preservar o referencial de arquivos antigos com mais de uma fonte luminosa.
+   * Retornar na ordem do motor de gravidade, mesmo se a companheira vier primeiro.
+   * @param {CelestialBody[]} bodies */
+  function stellarMembers(bodies) {
+    if (!bodies.some((body) => body.binary_companion)) return null;
+    const members = bodies.filter(
+      (b) => (b.id === 'sun' || b.binary_companion) && b.kind === 'star' && !b.catalog && b.mass > 0,
+    );
+    return members.length >= 2 && members.some((b) => b.id === 'sun') ? members : null;
+  }
+
+  /** @param {string} id */
+  function companionNumber(id) {
+    const number = Number(/^stellar-companion-(\d+)$/.exec(id)?.[1] ?? 0);
+    return Number.isSafeInteger(number) ? number : 0;
+  }
+
+  /** Coordenadas de Jacobi. Cada órbita descreve uma estrela em relação
+   * ao baricentro das anteriores. A ordem é a de inclusão, mesmo quando
+   * o arquivo vem reordenado ou uma companheira foi removida.
+   * @param {CelestialBody[]} stars */
+  function describeSystem(stars) {
+    const inner = describePair(stars[0], stars[1]);
+    /** @type {Array<ReturnType<typeof describePair>>} */
+    const orbits = [inner];
+    let center = inner.center;
+    for (let i = 2; i < stars.length; i++) {
+      const orbit = describePair(center, stars[i]);
+      orbits.push(orbit);
+      center = orbit.center;
+    }
+    return { stars, orbits, inner, center };
+  }
+
+  /** @param {CelestialBody[]} bodies */
+  function stellarSystem(bodies) {
+    const members = stellarMembers(bodies);
+    if (!members) return null;
+    members.sort((a, b) => {
+      if (a.id === 'sun') return -1;
+      if (b.id === 'sun') return 1;
+      return companionNumber(a.id) - companionNumber(b.id) || a.id.localeCompare(b.id);
+    });
+    return describeSystem(members);
+  }
+
+  /** Referência osculante para diagnósticos e saltos keplerianos. Percorrer
+   * de fora para dentro até encontrar a estrela ou o grupo mais próximo.
+   * A integração em dias usa todas as atrações separadamente.
+   * @param {ReturnType<typeof describePair> | ReturnType<typeof describeSystem>} system
+   * @param {CelestialBody} body */
+  function orbitalReference(system, body) {
+    const orbits = 'orbits' in system ? system.orbits : [system];
+    for (let i = orbits.length - 1; i >= 0; i--) {
+      const { primary, companion, distanceAu, center } = orbits[i];
+      const outer = Math.hypot(...body.position.map((x, k) => x - companion.position[k]));
+      if (outer < distanceAu / 2) return companion;
+      const inner = Math.hypot(...body.position.map((x, k) => x - primary.position[k]));
+      if (inner >= distanceAu / 2) return center;
+      if (i === 0) return primary;
+    }
+    return system.center;
+  }
+
+  /** @import {StellarFront} from '../../types/simulation' */
+
+  const ejectaKmPerSecond = 10000;
+  const fast = { fraction: 0.2, speed: 0.3 * LIGHT_KM_PER_SECOND };
+  const slow = { fraction: 0.8, speed: 0.1 * LIGHT_KM_PER_SECOND };
+
+  // Aproximação balística. Fixar a distância na emissão torna a previsão
+  // independente dos passos orbitais, da câmera e de trocas futuras do Sol.
+  /** @returns {StellarFront} */
+  function stellarFront(emitted, distanceAu, ejected, kilonova) {
+    const arrival = (speed) => emitted + (distanceAu * KM_PER_AU) / speed / SECONDS_PER_DAY;
+    return {
+      emitted,
+      distance_au: distanceAu,
+      ejected,
+      radiation_at: arrival(LIGHT_KM_PER_SECOND),
+      matter_at: arrival(kilonova ? fast.speed : ejectaKmPerSecond),
+      ...(kilonova ? { kind: /** @type {const} */ ('kilonova'), slow_at: arrival(slow.speed) } : {}),
+      stage: 0,
+    };
+  }
+
+  function supernovaFront(emitted, distanceAu, ejected) {
+    return stellarFront(emitted, distanceAu, ejected, false);
+  }
+
+  function kilonovaFront(emitted, distanceAu, ejected) {
+    return stellarFront(emitted, distanceAu, ejected, true);
+  }
+
+  function frontEnergy(front, trailing = false) {
+    const area = 4 * Math.PI * (front.distance_au * METERS_PER_AU) ** 2;
+    const component = front.kind === 'kilonova' ? (trailing ? slow : fast) : null;
+    const columnKgM2 = (front.ejected * (component?.fraction ?? 1) * SOLAR_MASS_KG) / area;
+    const kineticJm2 = 0.5 * columnKgM2 * ((component?.speed ?? ejectaKmPerSecond) * 1000) ** 2;
+    // Só a supernova entrega um pulso luminoso. A quilonova tem curva de luz própria.
+    return { columnKgM2, kineticJm2, flashJm2: component ? 0 : kineticJm2 * 0.01 };
+  }
+
+  function arrivalsThrough(fronts, time) {
+    const arrivals = [];
+    for (const front of fronts) {
+      if (front.stage === 0 && front.radiation_at <= time)
+        arrivals.push({ time: front.radiation_at, type: 'radiation', front });
+      if (front.stage < 2 && front.matter_at <= time)
+        arrivals.push({ time: front.matter_at, type: 'matter', front });
+      if (front.kind === 'kilonova' && front.stage < 3 && front.slow_at <= time)
+        arrivals.push({ time: front.slow_at, type: 'matter', front, trailing: true });
+    }
+    return arrivals.sort((a, b) => a.time - b.time);
+  }
+
+  function frontPending(front, time) {
+    if (front.kind !== 'kilonova') return front.stage < 2;
+    return front.stage < 3 || time < front.radiation_at + lightDurationDays(front.ejected);
+  }
+
+  const maxStellarEvents = 64;
+
+  // A energia específica no referencial do centro também distingue órbitas
+  // radiais ligadas e em fuga, ambas com excentricidade igual a um.
+  function stellarOrbit(world, center) {
+    if (!center) return null;
+    const offset = mapVector(world.position, (x, i) => x - center.position[i]);
+    const distance = Math.hypot(...offset);
+    if (!distance || world.kind !== 'planet') return { distance_au: distance };
+    const velocity = mapVector(world.velocity, (v, i) => v - center.velocity[i]);
+    const mu = G * (world.mass + center.mass);
+    const potential = mu / distance;
+    const energy = dot(velocity, velocity) / 2 - potential;
+    const angular = cross(offset, velocity);
+    return {
+      distance_au: distance,
+      eccentricity: Math.sqrt(Math.max(0, 1 + (2 * energy * dot(angular, angular)) / (mu * mu))),
+      energy_km2_s2: energy * auPerDayToKmPerSecond(1) ** 2,
+      unbound: energy > 1e-9 * potential,
+    };
+  }
+
+  function worldValues(world, state, climate = analyse(world, state)) {
+    const environment = world.environment;
+    return {
+      temperature_k: climate.temperature_k,
+      pressure_bar: climate.pressure_bar,
+      dry_pressure_bar: environment.dry_pressure_bar,
+      liquid_liters: climate.liquid_liters,
+      ice_liters: climate.ice_liters,
+      vapor_liters: climate.vapor_liters,
+      melt_fraction: climate.melt_fraction ?? 0,
+      population: environment.civilization.population,
+      habitability: gameMetrics(world, state, climate).habitability,
+    };
+  }
+
+  // Só copiar as grandezas relevantes a cada marco. A série de amostras do
+  // clima pode se renovar sem apagar a origem ou o instante de uma chegada.
+  function stellarEvent(effects, time, type, before, after, source = undefined) {
+    const changes = {};
+    for (const [key, value] of Object.entries(before))
+      if (Number.isFinite(value) && value !== after[key] && Number.isFinite(after[key]))
+        changes[key] = [value, after[key]];
+    if (!Object.keys(changes).length) return;
+    const entry = { time, type, changes, ...(source ? { source } : {}) };
+    const history = effects.history;
+    // Um satélite pode ter recebido a frente antes de seu planeta no mesmo passo.
+    const index = history.findIndex((event) => event.time > time);
+    if (index === -1) history.push(entry);
+    else history.splice(index, 0, entry);
+    if (history.length > maxStellarEvents) history.shift();
+  }
+
+  function updateOrbit(world, orbit, time, previous = undefined) {
+    if (orbit?.unbound == null) return;
+    const effects = world.environment.stellar_effects;
+    const escaping = effects.unbound_since !== null;
+    if (orbit.unbound !== escaping) {
+      effects.unbound_since = orbit.unbound ? time : null;
+      stellarEvent(
+        effects,
+        time,
+        orbit.unbound ? 'escape' : 'capture',
+        { unbound: Number(escaping), energy_km2_s2: previous?.energy_km2_s2 },
+        { unbound: Number(orbit.unbound), energy_km2_s2: orbit.energy_km2_s2 },
+      );
+    }
+    if (previous)
+      stellarEvent(
+        effects,
+        time,
+        'orbit',
+        { eccentricity: previous.eccentricity, energy_km2_s2: previous.energy_km2_s2 },
+        orbit,
+      );
+  }
+
+  function startExposure(environment, time) {
+    return (environment.stellar_exposure ??= {
+      since: time,
+      initial_temperature_k: environment.temperature_k,
+      past_j_m2: 0,
+      sources: [],
+    });
+  }
+
+  function startStellarEffects(world, state, orbit) {
+    const environment = world.environment;
+    return (environment.stellar_effects ??= {
+      initial: {
+        ...worldValues(world, state),
+        base_water_liters: environment.base_water_liters,
+        distance_au: orbit?.distance_au ?? 0,
+        eccentricity: orbit?.eccentricity ?? 0,
+        energy_km2_s2: orbit?.energy_km2_s2 ?? 0,
+      },
+      history: [],
+      fronts: [],
+      lost_dry_kg: 0,
+      lost_water_kg: 0,
+      radiation_j_m2: 0,
+      matter_j_m2: 0,
+      resurfaced: 0,
+      unbound_since: orbit?.unbound ? state.time : null,
+      rings_dispersed: false,
+      fragments: [],
+    });
+  }
+
+  // Algumas luas e os corpos personalizados ainda não tiveram o laboratório
+  // aberto. Inicializá-los com a luz anterior evita um salto de temperatura.
+  // A cópia usada por Desfazer deve conservar inclusive a ausência do ambiente.
+  function trackStellarWorlds(state, previous = undefined, contact = undefined) {
+    const originals = new Map(previous?.map((body) => [body.id, body]));
+    const previousSources = previous?.filter(stellarSource);
+    const oldCenter = originals.get('sun');
+    const sources = state.bodies.filter(stellarSource);
+    const center = sources.find((body) => body.id === 'sun');
+    const system = stellarSystem(sources);
+    const oldSystem = previousSources && stellarSystem(previousSources);
+    const kilonova = previous && state.stellar_experiment.kilonova;
+    const explosion = kilonova || (previous && state.stellar_experiment.supernova);
     for (const body of state.bodies) {
       if (!supported(body)) continue;
-      const start = Math.max(0, state.time - days);
-      ensure(body, { ...state, time: start });
+      const original = originals.get(body.id);
+      if (!body.environment && original)
+        body.environment = ensure(original, { ...state, bodies: previous });
+      const environment = ensure(body, state);
+      const exposure = startExposure(environment, state.time);
+      const radiation = incidentRadiation(body, sources);
+      accumulateRadiation(exposure, radiation, 0);
+      const orbit = stellarOrbit(body, system ? orbitalReference(system, body) : center);
+      const prior =
+        original &&
+        stellarOrbit(original, oldSystem ? orbitalReference(oldSystem, original) : oldCenter);
+      const effects = startStellarEffects(body, state, prior ?? orbit);
+      // Em órbita livre o local da fusão pode ficar longe da estrela central.
+      // O evento já contém o baricentro no instante exato do toque.
+      if (contact) {
+        const distanceAu = Math.hypot(...body.position.map((x, k) => x - contact.position[k]));
+        const ejected = contact.ejected_mass_solar;
+        stellarEvent(effects, state.time, 'kilonova', { ejected: 0 }, { ejected });
+        if (distanceAu > 0) effects.fronts.push(kilonovaFront(state.time, distanceAu, ejected));
+        continue;
+      }
+      // Reabrir, retomar no worker e adicionar corpos nunca repetem uma explosão.
+      if (!previous) continue;
+      if (original && oldCenter && center) {
+        stellarEvent(
+          effects,
+          state.time,
+          kilonova ? 'kilonova' : explosion ? 'supernova' : 'source',
+          {
+            flux: incidentRadiation(original, previousSources).total,
+            central_mass: oldCenter.mass,
+            ...(kilonova ? { ejected: 0 } : {}),
+          },
+          { flux: radiation.total, central_mass: center.mass, ejected: explosion?.ejected },
+        );
+        updateOrbit(body, orbit, state.time, prior);
+      }
+      if (explosion && center) {
+        const distanceAu = Math.hypot(...body.position.map((x, k) => x - center.position[k]));
+        const createFront = kilonova ? kilonovaFront : supernovaFront;
+        if (distanceAu > 0)
+          effects.fronts.push(createFront(state.time, distanceAu, explosion.ejected));
+      }
+    }
+  }
+
+  // A prévia só substitui as fontes. Temperatura e energia acumulada sempre
+  // pertencem ao mundo real, mesmo durante a edição dos campos da estrela.
+  function stellarReading(world, state, sources = state.bodies.filter(stellarSource)) {
+    const radiation = incidentRadiation(world, sources);
+    const body = { ...world };
+    if (!body.environment) ensure(body, state);
+    const exposure = body.environment?.stellar_exposure;
+    const effects = body.environment?.stellar_effects;
+    const transient = kilonovaFlux(effects?.fronts, state.time);
+    const total = radiation.total + transient;
+    const climate = analyse(body, { ...state, flux_overrides: { [body.id]: total } });
+    const system = stellarSystem(state.bodies);
+    const reference = system
+      ? orbitalReference(system, body)
+      : state.bodies.find((source) => source.id === 'sun');
+    return {
+      ...radiationReport(radiation, exposure),
+      total,
+      transient,
+      climate,
+      exposure,
+      effects,
+      orbit: stellarOrbit(body, reference),
+      orbitalReference: system ? (reference.name ?? 'baricentro') : null,
+      values: climate.supported && !climate.pending ? worldValues(body, state, climate) : null,
+      history: body.environment?.history ?? [],
+    };
+  }
+
+  const areaMeters2 = (world) => 4 * Math.PI * (world.radius * 1000) ** 2;
+
+  // Só a parcela gasosa escapa. O CO₂ condensado continua no solo e a
+  // composição do gás restante conserva a proporção de oxigênio.
+  function removeDryGas(world, fraction) {
+    const env = world.environment;
+    const native = env.native_co2_bar ?? inputs.profiles()?.[world.name]?.native_co2_bar ?? 0;
+    const co2 = native + (env.added_co2_bar || 0);
+    if (co2) {
+      const gaseous = Math.max(0, co2 - (env.condensed_co2_bar || 0));
+      const retained = 1 - fraction * (gaseous / co2);
+      env.native_co2_bar = native * retained;
+      if (env.added_co2_bar) env.added_co2_bar *= retained;
+    }
+    env.dry_pressure_bar *= 1 - fraction;
+    if (!env.dry_pressure_bar) env.civilization.oxygen_percent = 0;
+  }
+
+  function removeWater(env, kg) {
+    // Um litro de água no inventário equivale a um kg, em qualquer fase.
+    const retained = 1 - kg / env.water_liters;
+    env.water_liters *= retained;
+    env.base_water_liters *= retained;
+    env.added_water_liters *= retained;
+    if (env.impact_vapor_kg) env.impact_vapor_kg *= retained;
+  }
+
+  function escapeGas(world, climate, availableJm2) {
+    const env = world.environment;
+    if (env.model === 'giant' || availableJm2 <= 0) return;
+    const effects = env.stellar_effects;
+    const area = areaMeters2(world);
+    const dryKg = (env.dry_pressure_bar * 1e5 * area) / climate.gravity;
+    const steamKg = climate.vapor_liters;
+    if (!dryKg && !steamKg) return;
+    // Energia de escape por kg = GM/R. Limitar a 5% da massa original
+    // protege o núcleo em cenários livres com pressões desproporcionais.
+    const bindingJkg = climate.gravity * world.radius * 1000;
+    const budget = Math.min(
+      (availableJm2 * area) / bindingJkg,
+      0.05 * env.base_mass_kg - effects.lost_dry_kg - effects.lost_water_kg,
+      world.mass * SOLAR_MASS_KG * 0.05,
+    );
+    if (budget <= 0) return;
+    // Reservar metade para cada componente e aproveitar a sobra do outro.
+    const dryLost = Math.min(dryKg, Math.max(budget / 2, budget - steamKg));
+    const steamLost = Math.min(steamKg, budget - dryLost);
+    if (dryLost) removeDryGas(world, dryLost / dryKg);
+    if (steamLost) removeWater(env, steamLost);
+    effects.lost_dry_kg += dryLost;
+    effects.lost_water_kg += steamLost;
+    // Escape isotrópico no referencial local, sem impulso no mundo restante.
+    world.mass -= (dryLost + steamLost) / SOLAR_MASS_KG;
+  }
+
+  // Regras de sobrevivência do jogo. Habitats intactos amortecem a dose,
+  // micróbios resistem mais e a reconstrução usa o modelo de civilização.
+  function damageLife(env, dose) {
+    if (dose <= 0) return;
+    const life = env.civilization;
+    const protection = 0.95 * life.habitats * (1 - life.infrastructure_damage);
+    const survival = Math.exp(-dose);
+    life.population *= Math.exp(-dose * (1 - protection));
+    life.vegetation *= Math.exp(-0.6 * dose);
+    life.animals *= survival;
+    life.microbial_life *= Math.exp(-0.03 * dose);
+    life.biosphere = Math.sqrt(life.vegetation * life.animals);
+    life.evolution *= survival;
+    life.space.health *= Math.exp(-0.2 * dose);
+    life.ecological_stress = 1 - (1 - life.ecological_stress) * survival;
+    life.infrastructure_damage = 1 - (1 - life.infrastructure_damage) * Math.exp(-0.2 * dose);
+    life.recovery_years = Math.min(1e8, life.recovery_years + 2e5 * (1 - survival));
+    if (life.population < 1) {
+      life.population = 0;
+      life.evolution = 0;
+    }
+  }
+
+  function rememberMelt(env) {
+    if (env.model === 'giant') return;
+    env.stellar_effects.resurfaced = Math.max(
+      env.stellar_effects.resurfaced,
+      meltFraction(env.temperature_k),
+    );
+  }
+
+  const maxEscapeEfficiency = 0.08;
+
+  // Sem ar seco e com o oceano em vapor, a perda da última água remove
+  // a realimentação térmica em uma fração de dia. Resolver em porções de
+  // até 25% do reservatório, com piso de 1,44 minuto para o resíduo.
+  function steamStepDays(world, climate) {
+    const env = world.environment;
+    const excess = climate.absorbed_flux_w_m2 - 400;
+    if (
+      env.model === 'giant' ||
+      !env.water_liters ||
+      env.dry_pressure_bar ||
+      climate.temperature_k < 1200 ||
+      excess <= 0
+    )
+      return Infinity;
+    const lost = env.stellar_effects.lost_dry_kg + env.stellar_effects.lost_water_kg;
+    if (lost >= 0.05 * env.base_mass_kg) return Infinity;
+    const bindingJkg = climate.gravity * world.radius * 1000;
+    const lossKgDay =
+      (maxEscapeEfficiency * excess * SECONDS_PER_DAY * areaMeters2(world)) / bindingJkg;
+    return Math.max(0.001, env.water_liters / (4 * lossKgDay));
+  }
+
+  function evolveSurface(world, state, days, previous) {
+    const env = world.environment;
+    if (env.model === 'giant') return;
+    const meanKelvin = (previous.temperature_k + env.temperature_k) / 2;
+    // Sem espectro XUV, usar apenas o excesso de fluxo absorvido acima
+    // de 400 W/m² e ativar o escape gradualmente entre 400 e 1.200 K.
+    const excess = Math.max(0, previous.absorbed_flux_w_m2 - 400);
+    const efficiency = maxEscapeEfficiency * clamp((meanKelvin - 400) / 800, 0, 1);
+    if (efficiency * excess > 0 && (env.dry_pressure_bar || env.water_liters))
+      escapeGas(world, analyse(world, state), efficiency * excess * days * SECONDS_PER_DAY);
+    damageLife(env, days * (Math.max(0, meanKelvin - 350) / 600) ** 2);
+    rememberMelt(env);
+  }
+
+  function depositPulse(world, state, type, incidentJm2) {
+    const env = world.environment;
+    const climate = analyse(world, state);
+    const light = type === 'radiation';
+    // Um disco intercepta a frente, uma esfera reparte o efeito. Os fatores
+    // de acoplamento são escalas jogáveis, não uma simulação hidrodinâmica.
+    const meanJm2 = incidentJm2 / 4;
+    const heatJm2 = meanJm2 * (light ? 2e-6 * (1 - env.albedo) : 1e-8);
+    const increase = (heatJm2 * areaMeters2(world)) / climate.capacity_j_k;
+    env.temperature_k = Math.min(
+      1e7,
+      env.model === 'giant'
+        ? env.temperature_k + increase
+        : rockTemperature(rockEnthalpy(env.temperature_k) + increase),
+    );
+    settleCO2(world);
+    escapeGas(world, analyse(world, state), meanJm2 * (light ? 2e-6 : 4e-8));
+    damageLife(env, heatJm2 / 1e10);
+    rememberMelt(env);
+  }
+
+  function hasRings(world) {
+    return (
+      world.kind === 'planet' &&
+      (world.name === 'Saturno' ||
+        world.name === 'Urano' ||
+        (world.name === 'J1407b' && world.exoplanet_class === 'gas'))
+    );
+  }
+
+  function disperseRings(world, columnKgM2, time) {
+    const effects = world.environment.stellar_effects;
+    // Limiar do jogo para dispersão das partículas dos anéis nativos.
+    if (!hasRings(world) || effects.rings_dispersed || columnKgM2 < 1e4) return;
+    effects.rings_dispersed = true;
+    stellarEvent(effects, time, 'rings', { rings: 1 }, { rings: 0 });
+  }
+
+  function breaksMoon(moon, state, kineticJm2) {
+    if (moon.kind !== 'moon' || !moon.parent || moon.debris || moon.stream) return false;
+    const radius = moon.radius * 1000;
+    // Energia de ligação de uma esfera uniforme. Apenas 0,01% da energia
+    // interceptada produz trabalho de fragmentação neste modelo ilustrativo.
+    const binding = (3 * GRAVITATIONAL_CONSTANT_SI * (moon.mass * SOLAR_MASS_KG) ** 2) / (5 * radius);
+    if (kineticJm2 * Math.PI * radius ** 2 * 1e-4 < binding) return false;
+    const host = state.bodies.find((body) => body.id === moon.parent);
+    // Um sistema local de fragmentos em evolução ainda depende do satélite.
+    return (
+      host?.kind === 'planet' &&
+      host.environment?.stellar_effects &&
+      !state.bodies.some((body) => body.parent === moon.id)
+    );
+  }
+
+  // Resolver depois da atualização de todos os mundos para não depender
+  // da ordem no catálogo. Uma faixa representa a massa inteira de cada lua.
+  function formBelt(state, moon, time) {
+    const planet = state.bodies.find((body) => body.id === moon.parent);
+    const effects = planet.environment.stellar_effects;
+    const orbit =
+      moon.kepler?.a ?? Math.hypot(...moon.position.map((x, k) => x - planet.position[k]));
+    const massKg = moon.mass * SOLAR_MASS_KG;
+    const satellite = moon.environment.stellar_effects;
+    stellarEvent(satellite, time, 'fragmentation', { moon_kg: massKg }, { moon_kg: 0 });
+    effects.fragments.push({
+      id: moon.id,
+      name: moon.name,
+      since: moon.environment.stellar_exposure.since,
+      time,
+      mass_kg: massKg,
+      orbit_km: Math.max(planet.radius, orbit * KM_PER_AU),
+      history: satellite.history,
+    });
+    stellarEvent(effects, time, 'belt', { debris_kg: 0 }, { debris_kg: massKg }, moon.name);
+    // As luas de catálogo nunca contribuíam para a gravidade coletiva.
+    // Nas dinâmicas, o monopolo do cinturão acompanha o planeta e conserva
+    // o momento linear do par, sem adicionar uma partícula por fragmento.
+    if (!moon.catalog) {
+      const total = planet.mass + moon.mass;
+      planet.velocity = planet.velocity.map(
+        (v, k) => v + ((moon.velocity[k] - v) * moon.mass) / total,
+      );
+      planet.mass = total;
+    }
+    state.bodies.splice(state.bodies.indexOf(moon), 1);
+  }
+
+  function recordTransitions(world, state, previous, current) {
+    const effects = world.environment.stellar_effects;
+    const note = (type, fields) => {
+      const before = Object.fromEntries(fields.map((key) => [key, previous[key]]));
+      stellarEvent(effects, state.time, type, before, current);
+    };
+    const water = ['temperature_k', 'liquid_liters', 'ice_liters', 'vapor_liters'];
+    if (current.ice_liters && !previous.ice_liters) note('freeze', water);
+    if (previous.ice_liters && current.liquid_liters) note('thaw', water);
+    const condensed = (m) => m.liquid_liters + m.ice_liters;
+    if (condensed(previous) && !condensed(current)) note('evaporation', water);
+    if (!condensed(previous) && condensed(current)) note('condensation', water);
+    if (!previous.melt_fraction && current.melt_fraction)
+      note('melting', ['temperature_k', 'melt_fraction']);
+    if (previous.melt_fraction && !current.melt_fraction)
+      note('solidification', ['temperature_k', 'melt_fraction']);
+    if (previous.dry_pressure_bar && !current.dry_pressure_bar)
+      note('airLoss', ['dry_pressure_bar', 'pressure_bar']);
+    if (previous.population >= 1 && current.population < 1) {
+      note('extinction', ['population', 'habitability']);
+      recordGame(world, state, true);
+    }
+  }
+
+  // O tempo de relaxação depende de T³. Extrapolar o valor de uma superfície
+  // incandescente pelo dia inteiro faria uma explosão mais forte esfriar mais.
+  // Reavaliar o balanço a cada ~2% de variação, sem alterar o passo da órbita.
+  function evolveTemperature(world, state, days, initial) {
+    let climate = initial;
+    let remaining = days;
+    for (let step = 0; remaining > 0; step++) {
+      const temperature = climate.temperature_k;
+      const difference = Math.abs(climate.equilibrium_k - temperature);
+      const limit = 0.02 * Math.max(temperature, 30);
+      const thermal = difference <= limit ? remaining : (climate.tau_days * limit) / difference;
+      const interval =
+        step >= 768 ? remaining : Math.min(remaining, thermal, steamStepDays(world, climate));
+      relaxTemperature(world, state, interval, climate);
+      evolveSurface(world, state, interval, climate);
+      remaining -= interval;
+      if (remaining > 0) climate = analyse(world, state);
+    }
+  }
+
+  function elapsedClimate(world, state, days) {
+    const env = world.environment;
+    const effects = env.stellar_effects;
+    const initial = analyse(world, state);
+    const previous = worldValues(world, state, initial);
+    const loss = effects.lost_dry_kg + effects.lost_water_kg;
+    evolveTemperature(world, state, days, initial);
+    gameAdvance(world, state, days / DAYS_PER_JULIAN_YEAR);
+    const current = worldValues(world, state);
+    if (!loss && effects.lost_dry_kg + effects.lost_water_kg)
+      stellarEvent(effects, state.time, 'gasEscape', { lost_dry_kg: 0, lost_water_kg: 0 }, effects);
+    recordTransitions(world, state, previous, current);
+  }
+
+  // A média orbital não inclui a luz transitória. Integrar a curva no
+  // intervalo retardado evita perder um pico inteiro em um salto de anos.
+  // Subdividir só a fase luminosa para o clima acompanhar o aquecimento.
+  function evolveInLight(world, interval, start, end, fronts) {
+    const effects = world.environment.stellar_effects;
+    const baseline = interval.flux_overrides[world.id];
+    while (start < end) {
+      let until = end;
+      for (const front of fronts) {
+        const age = start - front.radiation_at;
+        const duration = lightDurationDays(front.ejected);
+        if (age >= 0 && age < duration)
+          until = Math.min(until, start + duration / 4000 + age / 24, front.radiation_at + duration);
+      }
+      // Na última fração de dia a soma pode arredondar para a própria data.
+      if (until <= start) until = end;
+      let energy = 0;
+      for (const front of fronts) energy += kilonovaFluence(front, start, until);
+      if (energy) effects.kilonova_j_m2 = (effects.kilonova_j_m2 ?? 0) + energy;
+      interval.time = until;
+      interval.flux_overrides[world.id] = baseline + energy / ((until - start) * SECONDS_PER_DAY);
+      elapsedClimate(world, interval, until - start);
+      start = until;
+    }
+    interval.flux_overrides[world.id] = baseline;
+  }
+
+  function receiveFront(world, state, arrival) {
+    const { type, front, time, trailing } = arrival;
+    const effects = world.environment.stellar_effects;
+    const light = type === 'radiation';
+    const kilonova = front.kind === 'kilonova';
+    if (kilonova && light) {
+      front.stage = 1;
+      stellarEvent(effects, time, type, { light_received: 0 }, { light_received: 1 }, 'Quilonova');
+      return false;
+    }
+    const { flashJm2, kineticJm2, columnKgM2 } = frontEnergy(front, trailing);
+    const energy = light ? flashJm2 : kineticJm2;
+    const energyKey = light ? 'radiation_j_m2' : 'matter_j_m2';
+    const measure = () => ({
+      ...worldValues(world, state),
+      lost_dry_kg: effects.lost_dry_kg,
+      lost_water_kg: effects.lost_water_kg,
+      [energyKey]: effects[energyKey],
+    });
+    const previous = measure();
+    depositPulse(world, state, type, energy);
+    effects[energyKey] += energy;
+    front.stage = light ? 1 : trailing ? 3 : 2;
+    const current = measure();
+    const source = kilonova ? (trailing ? 'Lenta' : 'Rápida') : undefined;
+    stellarEvent(effects, time, type, previous, current, source);
+    recordTransitions(world, state, previous, current);
+    record(world, state, true);
+    recordGame(world, state, true);
+    if (light) return false;
+    disperseRings(world, columnKgM2, time);
+    return breaksMoon(world, state, kineticJm2);
+  }
+
+  function advanceStellarWorld(world, state, start, radiation, center, landings) {
+    const env = world.environment;
+    let elapsed = Math.max(start, world.impact_origin?.formed ?? 0);
+    const exposure = startExposure(env, elapsed);
+    const orbit = stellarOrbit(world, center);
+    const effects = startStellarEffects(world, state, orbit);
+    const fronts = effects.fronts.filter(
+      (front) =>
+        front.kind === 'kilonova' && front.radiation_at < state.time && frontPending(front, start),
+    );
+    const interval = { ...state };
+    const evolveTo = (time) => {
+      interval.time = time;
+      const days = time - elapsed;
+      if (days <= 0) return;
+      accumulateRadiation(exposure, radiation, days);
+      if (fronts.length) evolveInLight(world, interval, elapsed, time, fronts);
+      else elapsedClimate(world, interval, days);
+      elapsed = time;
+    };
+    // Atravessar um pulso em um salto longo ainda registra o instante exato.
+    // Calor, vida e energia incidente evoluem em ambos os lados de cada chegada.
+    const events = [
+      ...arrivalsThrough(effects.fronts, state.time),
+      ...landings.filter((landing) => landing.host === world),
+    ];
+    if (events.length) {
+      events.sort((a, b) => a.time - b.time);
+      for (const event of events) {
+        evolveTo(event.time);
+        if ('host' in event) returnHeat(world, interval, event);
+        else if (receiveFront(world, interval, event)) return event.time;
+      }
+    }
+    evolveTo(state.time);
+    // A emissão pode continuar por semanas após a chegada da matéria.
+    if (effects.fronts.length > 1)
+      effects.fronts = effects.fronts.filter(
+        (front, index, all) => index === all.length - 1 || frontPending(front, state.time),
+      );
+    updateOrbit(world, orbit, state.time);
+    record(world, state);
+    return null;
+  }
+
+  function advance(state, days, landings = [], startPositions = undefined) {
+    landings.sort((a, b) => a.time - b.time);
+    const start = Math.max(0, state.time - days);
+    const sources = state.bodies.filter(stellarSource);
+    const center = sources.find((body) => body.id === 'sun');
+    const system = stellarSystem(sources);
+    const brokenMoons = [];
+    let massChanged = false;
+    // Reutilizar o mesmo fluxo nas consultas de clima, vida e projetos deste
+    // intervalo. A tabela temporária não faz parte do cenário salvo.
+    const interval = { ...state, flux_overrides: Object.create(null) };
+    for (const body of state.bodies) {
+      if (!supported(body)) continue;
+      const radiation = incidentRadiation(body, sources, state.orbitalMean, startPositions);
+      interval.flux_overrides[body.id] = state.flux_overrides?.[body.id] ?? radiation.total;
+      ensure(body, { ...interval, time: start });
       gameEnsure(body).years = start / DAYS_PER_JULIAN_YEAR;
+      if (state.stellar_experiment || body.environment.stellar_effects) {
+        const mass = body.mass;
+        const reference = system ? orbitalReference(system, body) : center;
+        const brokenAt = advanceStellarWorld(body, interval, start, radiation, reference, landings);
+        if (brokenAt != null) brokenMoons.push({ body, time: brokenAt });
+        if (body.mass !== mass && !body.catalog) massChanged = true;
+        continue;
+      }
       let elapsed = 0;
       for (const landing of landings) {
         if (landing.host !== body) continue;
         const at = clamp(landing.time - start, elapsed, days);
-        relaxTemperature(body, state, at - elapsed);
-        returnHeat(body, state, landing);
+        relaxTemperature(body, interval, at - elapsed);
+        returnHeat(body, interval, landing);
         elapsed = at;
       }
       const coolingDays = Math.min(
@@ -1838,12 +2815,217 @@
       );
       relaxTemperature(
         body,
-        state,
+        interval,
         body.impact_origin?.formed != null ? coolingDays : days - elapsed,
       );
-      gameAdvance(body, state, days / DAYS_PER_JULIAN_YEAR);
-      record(body, state);
+      gameAdvance(body, interval, days / DAYS_PER_JULIAN_YEAR);
+      record(body, interval);
     }
+    brokenMoons.sort((a, b) => a.time - b.time);
+    for (const { body, time } of brokenMoons) formBelt(state, body, time);
+    return massChanged || brokenMoons.length > 0;
+  }
+
+  const types = new Set([
+    'source',
+    'supernova',
+    'kilonova',
+    'radiation',
+    'matter',
+    'escape',
+    'capture',
+    'orbit',
+    'freeze',
+    'thaw',
+    'evaporation',
+    'condensation',
+    'melting',
+    'solidification',
+    'airLoss',
+    'gasEscape',
+    'extinction',
+    'belt',
+    'rings',
+    'fragmentation',
+  ]);
+  const initialValues = {
+    temperature_k: 1e7,
+    pressure_bar: 1e10,
+    dry_pressure_bar: 200,
+    liquid_liters: 1e30,
+    ice_liters: 1e30,
+    vapor_liters: 1e30,
+    melt_fraction: 1,
+    population: 1e15,
+    habitability: 100,
+    base_water_liters: 1e30,
+    distance_au: 4e8,
+    eccentricity: 1e40,
+    energy_km2_s2: 1e40,
+  };
+  const limits = {
+    ...initialValues,
+    flux: 1e50,
+    central_mass: 600,
+    ejected: 0.1,
+    light_received: 1,
+    unbound: 1,
+    rings: 1,
+    lost_dry_kg: 1e33,
+    lost_water_kg: 1e33,
+    radiation_j_m2: 1e50,
+    kilonova_j_m2: 1e50,
+    matter_j_m2: 1e50,
+    moon_kg: 2e33,
+    debris_kg: 2e33,
+  };
+  function measurement(key, value) {
+    if (!Object.hasOwn(limits, key)) throw new Error('Grandeza estelar desconhecida.');
+    const minimum = key === 'temperature_k' ? 2.725 : key === 'energy_km2_s2' ? -limits[key] : 0;
+    return finite(value, key, minimum, limits[key]);
+  }
+
+  function nameOf(text, max = 40) {
+    if (typeof text !== 'string' || !text || text.length > max)
+      throw new Error('Origem dos detritos inválida.');
+    return text;
+  }
+
+  function historyOf(history, time) {
+    if (!Array.isArray(history) || history.length > maxStellarEvents)
+      throw new Error('Histórico estelar inválido.');
+    let last = 0;
+    return history.map((event) => {
+      if (
+        !types.has(event?.type) ||
+        !event.changes ||
+        typeof event.changes !== 'object' ||
+        !Object.keys(event.changes).length
+      )
+        throw new Error('Evento estelar inválido.');
+      last = finite(event.time, 'Data do evento estelar', last, time);
+      const changes = {};
+      for (const [key, pair] of Object.entries(event.changes)) {
+        if (!Array.isArray(pair) || pair.length !== 2)
+          throw new Error('Comparação estelar inválida.');
+        changes[key] = pair.map((value) => measurement(key, value));
+      }
+      return {
+        time: last,
+        type: event.type,
+        changes,
+        ...(event.source != null ? { source: nameOf(event.source) } : {}),
+      };
+    });
+  }
+
+  function frontsOf(fronts, time) {
+    if (!Array.isArray(fronts) || fronts.length > 128) throw new Error('Lista de frentes inválida.');
+    let emitted = 0;
+    return fronts.map((item) => {
+      emitted = finite(item?.emitted, 'Data da emissão', emitted, time);
+      const kilonova = item.kind === 'kilonova';
+      if (item.kind != null && !kilonova) throw new Error('Tipo de frente inválido.');
+      const createFront = kilonova ? kilonovaFront : supernovaFront;
+      const front = createFront(
+        emitted,
+        finite(item.distance_au, 'Distância da explosão', 1e-15, 4e8),
+        finite(item.ejected, 'Massa ejetada', 0.000001, kilonova ? 0.1 : 600),
+      );
+      // Não permitir adiantar, adiar ou repetir os efeitos ao editar o arquivo.
+      front.stage =
+        kilonova && time >= front.slow_at
+          ? 3
+          : time >= front.matter_at
+            ? 2
+            : time >= front.radiation_at
+              ? 1
+              : 0;
+      if (
+        item.radiation_at !== front.radiation_at ||
+        item.matter_at !== front.matter_at ||
+        item.slow_at !== front.slow_at ||
+        item.stage !== front.stage
+      )
+        throw new Error(
+          kilonova ? 'Chegada da quilonova inconsistente.' : 'Chegada da supernova inconsistente.',
+        );
+      return front;
+    });
+  }
+
+  function validateStellarEffects(raw, time) {
+    if (
+      typeof raw.rings_dispersed !== 'boolean' ||
+      !Array.isArray(raw.fragments) ||
+      raw.fragments.length > 1000
+    )
+      throw new Error('Cinturão de detritos inválido.');
+    const ids = new Set();
+    const fragments = raw.fragments.map((moon) => {
+      const id = nameOf(moon?.id, 80);
+      if (ids.has(id)) throw new Error('Lua fragmentada duplicada.');
+      ids.add(id);
+      const at = finite(moon.time, 'Data de fragmentação', 0, time);
+      return {
+        id,
+        name: nameOf(moon.name),
+        since: finite(moon.since, 'Início da medição da lua', 0, at),
+        time: at,
+        mass_kg: finite(moon.mass_kg, 'Massa fragmentada', Number.MIN_VALUE, 2e33),
+        orbit_km: finite(moon.orbit_km, 'Órbita do cinturão', 0.001, 1e17),
+        history: historyOf(moon.history, at),
+      };
+    });
+    return {
+      initial: Object.fromEntries(
+        Object.keys(initialValues).map((key) => [key, measurement(key, raw.initial?.[key])]),
+      ),
+      history: historyOf(raw.history, time),
+      fronts: frontsOf(raw.fronts, time),
+      lost_dry_kg: measurement('lost_dry_kg', raw.lost_dry_kg),
+      lost_water_kg: measurement('lost_water_kg', raw.lost_water_kg),
+      radiation_j_m2: measurement('radiation_j_m2', raw.radiation_j_m2),
+      ...(raw.kilonova_j_m2 != null
+        ? { kilonova_j_m2: measurement('kilonova_j_m2', raw.kilonova_j_m2) }
+        : {}),
+      matter_j_m2: measurement('matter_j_m2', raw.matter_j_m2),
+      resurfaced: finite(raw.resurfaced, 'Crosta fundida', 0, 1),
+      unbound_since:
+        raw.unbound_since === null ? null : finite(raw.unbound_since, 'Início da fuga', 0, time),
+      rings_dispersed: raw.rings_dispersed,
+      fragments,
+    };
+  }
+
+  function validateExposure(raw, time) {
+    // Há no máximo 60 corpos dinâmicos. As fontes extintas já estão somadas
+    // em past_j_m2 e não precisam de um registro novo por evento.
+    if (!Array.isArray(raw.sources) || raw.sources.length > 60)
+      throw new Error('Lista de fontes estelares inválida.');
+    const ids = new Set();
+    const sources = raw.sources.map((source) => {
+      const id = source?.id;
+      if (typeof id !== 'string' || !id || id.length > 80 || ids.has(id) || !stellarSource(source))
+        throw new Error('Fonte estelar inválida.');
+      ids.add(id);
+      return {
+        id,
+        kind: source.kind,
+        energy_j_m2: finite(
+          source.energy_j_m2,
+          'Energia incidente',
+          0,
+          source.kind === 'black_hole' ? 0 : 1e50,
+        ),
+      };
+    });
+    return {
+      since: finite(raw.since, 'Início da medição', 0, time),
+      initial_temperature_k: finite(raw.initial_temperature_k, 'Temperatura inicial', 2.725, 1e7),
+      past_j_m2: finite(raw.past_j_m2, 'Energia de fontes anteriores', 0, 1e50),
+      sources,
+    };
   }
 
   function validateSite(x, gas = false) {
@@ -1911,9 +3093,13 @@
     }
     return site;
   }
-  function validate(raw) {
+  function validate(raw, time = 1e10) {
     if (!raw || raw.version !== 1) throw new Error('Estado ambiental inválido.');
     const e = { version: 1, impact_dust: finite(raw.impact_dust ?? 0, 'Poeira de impacto', 0, 1) };
+    if (raw.stellar_exposure != null)
+      e.stellar_exposure = validateExposure(raw.stellar_exposure, time);
+    if (raw.stellar_effects != null)
+      e.stellar_effects = validateStellarEffects(raw.stellar_effects, time);
     if (raw.impact_thermal != null) {
       const t = raw.impact_thermal;
       if (!t || typeof t !== 'object' || raw.model === 'giant')
@@ -2634,6 +3820,8 @@
     supported,
     ensure,
     analyse,
+    stellarReading,
+    trackStellarWorlds,
     advance,
     apply,
     impact,

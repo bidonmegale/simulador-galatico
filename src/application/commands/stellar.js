@@ -1,3 +1,5 @@
+import { predictSupernova } from '../../domain/stars/supernova.js';
+import { predictKilonova } from '../../domain/stars/kilonova.js';
 import { predictEncounter } from '../../domain/stars/encounter.js';
 import { mapVector } from '../../core/math/vectors.js';
 
@@ -9,11 +11,12 @@ import { predictExperiment } from '../../domain/stars/model.js';
 export function applyStellarExperiment(state, input) {
   const star = state.bodies.find((body) => body.id === 'sun');
   if (!star) throw new Error('O sistema não tem estrela central.');
-  const { result, captured } = predictExperiment(star, state.bodies, input);
+  const { result, captured } = predictExperiment(star, state.bodies, input, state.time);
   state.stellar_experiment = {
     before: state.stellar_experiment?.before ?? cloneJson(state),
     mode: input.mode,
     activity: input.activity || null,
+    blackHole: result.kind === 'black_hole' ? state.stellar_experiment?.blackHole : undefined,
     captured: [
       ...(state.stellar_experiment?.captured ?? []),
       ...captured.map((body) => body.name),
@@ -26,14 +29,16 @@ export function applyStellarExperiment(state, input) {
 /** @param {import('../../types/simulation').SimulationState} state
  * @param {import('../../types/commands').CommandData['stellar-launch']} input */
 export function launchAtStar(state, input) {
-  const { star, source, mass, radius, path, report, incoming, outgoing } = predictEncounter(
-    state.bodies,
-    input,
-  );
-  const captured = report.incorporated > 0;
-  const removed = new Set(source && captured ? [source.id] : []);
-  for (const body of state.bodies)
-    if (body.parent === source?.id && source && captured) removed.add(body.id);
+  const { star, source, companion, result, captured, mass, radius, path, report, outgoing } =
+    predictEncounter(state.bodies, input);
+  const hit = report.incorporated > 0;
+  // Validar a explosão antes de remover o projétil ou aplicar o recuo.
+  const explosion = hit && input.supernova ? predictSupernova(result, input.supernova) : null;
+  const removed = new Set(captured.map((body) => body.id));
+  if (source && hit) {
+    removed.add(source.id);
+    for (const body of state.bodies) if (body.parent === source.id) removed.add(body.id);
+  }
   state.stellar_experiment = {
     before: state.stellar_experiment?.before ?? cloneJson(state),
     mode: input.mode,
@@ -43,31 +48,46 @@ export function launchAtStar(state, input) {
       ...state.bodies.filter((b) => removed.has(b.id)).map((b) => b.name),
     ].slice(-1000),
     encounter: report,
+    supernova: explosion?.report,
   };
-  // A ejeção é isotrópica no referencial do centro de massa. Na passagem
-  // o recuo compensa a deflexão do projétil na bancada.
-  star.velocity = mapVector(
-    star.velocity,
-    (v, k) => v + (mass / (star.mass + mass)) * (incoming[k] - (captured ? 0 : outgoing[k])),
-  );
-  star.mass += report.incorporated;
-  if (captured) {
+  Object.assign(star, explosion?.result ?? result);
+  if (hit) {
     state.bodies = state.bodies.filter((b) => !removed.has(b.id));
     return;
   }
+  finishPassage(
+    state,
+    star,
+    source,
+    companion ?? {
+      id: source?.id ?? '',
+      name: report.name,
+      color: '#efb780',
+      kind: 'planet',
+      ...source,
+      mass,
+      radius,
+      position: star.position,
+      velocity: star.velocity,
+    },
+    path[path.length - 1],
+    outgoing,
+  );
+}
+
+/** @param {import('../../types/simulation').SimulationState} state
+ * @param {import('../../types/simulation').CelestialBody} star
+ * @param {import('../../types/simulation').CelestialBody | undefined} source
+ * @param {import('../../types/simulation').CelestialBody} projectile
+ * @param {{x:number,y:number}} end
+ * @param {import('../../types/simulation').Vector3} outgoing */
+export function finishPassage(state, star, source, projectile, end, outgoing) {
   let serial = 1;
   while (state.bodies.some((b) => b.id === 'stellar-projectile-' + serial)) serial++;
-  const id = 'stellar-projectile-' + serial;
-  const end = path[path.length - 1];
-  /** @type {import('../../types/simulation').CelestialBody} */
   const body = {
-    id,
-    name: report.name,
-    color: '#efb780',
-    kind: 'planet',
-    ...source,
-    mass,
-    radius,
+    ...projectile,
+    id:
+      source?.id ?? (projectile.binary_companion ? projectile.id : 'stellar-projectile-' + serial),
     position: mapVector(star.position, (x, k) => x + [end.x, end.y, 0][k]),
     velocity: mapVector(star.velocity, (v, k) => v + outgoing[k]),
   };
@@ -81,4 +101,36 @@ export function launchAtStar(state, input) {
     }
     state.bodies[state.bodies.indexOf(source)] = body;
   } else state.bodies.push(body);
+}
+
+/** @param {import('../../types/simulation').SimulationState} state
+ * @param {import('../../types/commands').CommandData['supernova']} input */
+export function explodeStar(state, input) {
+  const star = state.bodies.find((body) => body.id === 'sun');
+  if (!star) throw new Error('O sistema não tem estrela central.');
+  const { report, result } = predictSupernova(star, input);
+  state.stellar_experiment = {
+    before: state.stellar_experiment?.before ?? cloneJson(state),
+    mode: 'free',
+    activity: null,
+    captured: state.stellar_experiment?.captured ?? [],
+    supernova: report,
+  };
+  Object.assign(star, result);
+}
+
+/** @param {import('../../types/simulation').SimulationState} state
+ * @param {import('../../types/commands').CommandData['kilonova']} input */
+export function mergeNeutronStars(state, input) {
+  const star = state.bodies.find((body) => body.id === 'sun');
+  if (!star) throw new Error('O sistema não tem estrela central.');
+  const { report, result } = predictKilonova(star, input, state.time);
+  state.stellar_experiment = {
+    before: state.stellar_experiment?.before ?? cloneJson(state),
+    mode: 'free',
+    activity: null,
+    captured: state.stellar_experiment?.captured ?? [],
+    kilonova: report,
+  };
+  Object.assign(star, result);
 }

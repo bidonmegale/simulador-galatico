@@ -1,0 +1,23 @@
+# Índice de código do simulador. Manter static/index.html e os shaders de src/.
+/index.html
+/static/*.js
+/static/assets/
+/static/vendor/
+/dist/
+/artifacts/
+node_modules/
+vendor/
+/graphify-out/
+/package-lock.json
+/.graphifyignore
+/.gitignore
+/.prettierignore
+
+# Conteúdo e instruções consultados separadamente, fora da extração de código.
+/.agents/
+/.codex/
+/.aws/
+/AGENTS.md
+/README.md
+/docs/
+/data/

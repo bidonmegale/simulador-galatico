@@ -11,6 +11,12 @@ Esta instrução vale também para futuros experimentos em que uma IA tenha auto
 
 Ao alterar a renderização, reconstruir `index.html` e executar os testes pertinentes. Manter README e prévias coerentes com a iluminação sem sombras.
 
+# Testes no navegador
+
+- Execute testes no navegador somente quando o usuário pedir explicitamente esse tipo de teste na tarefa atual. Isso inclui testes manuais, Playwright, Chrome sem interface gráfica e verificações visuais ou de desempenho que abram um navegador.
+- Pedidos genéricos para testar, validar ou executar a suíte completa e itens de verificação dos planos não autorizam testes no navegador. Sem pedido explícito, prossiga com os testes pertinentes fora do navegador, sem pedir confirmação.
+- A suíte `node tests/run.cjs` continua valendo para refatorações. Reserve `npm run test:browser` e `node tests/browser.cjs` para pedidos explícitos.
+
 # Legibilidade e manutenção
 
 - Escreva o código-fonte para leitura humana. Use nomes descritivos e indique unidades quando houver conversões. Reserve abreviações para índices locais e notação matemática clara.

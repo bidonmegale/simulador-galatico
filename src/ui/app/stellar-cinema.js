@@ -1,5 +1,6 @@
 import { KM_PER_AU, EARTH_MASS_IN_SOLAR_MASSES } from '../../core/physics/units.js';
 import { drawStellarFrame } from './stellar-optics.js';
+import { drawCompanionEncounter } from './stellar-merger.js';
 
 export const encounterSeconds = 8.2;
 export const contactFraction = 0.64;
@@ -54,6 +55,20 @@ function plasma(ctx, radius, phase, scale) {
 }
 
 export function drawEncounter(ctx, width, height, scene, progress, renderer, rgba, camera, normal) {
+  if (scene.companion)
+    return drawCompanionEncounter(
+      ctx,
+      width,
+      height,
+      scene,
+      progress,
+      contactFraction,
+      encounterSeconds,
+      renderer,
+      rgba,
+      camera,
+      normal,
+    );
   const { path, star, source, material, radius, mass, report, rocheKm } = scene;
 
   const aiming = progress === null;
@@ -65,8 +80,8 @@ export function drawEncounter(ctx, width, height, scene, progress, renderer, rgb
   const blend = sample % 1;
   const distance = a.r + (b.r - a.r) * blend;
   const starAU = star.radius / KM_PER_AU;
-  const yaw = camera?.yaw ?? 0;
-  const pitch = camera?.pitch ?? Math.PI / 2;
+  const yaw = camera?.yaw ?? normal.yaw;
+  const pitch = camera?.pitch ?? normal.pitch;
   const theta = a.theta + (b.theta - a.theta) * blend + yaw;
   const dx = Math.cos(theta),
     dy = -Math.sin(theta) * Math.sin(pitch);
@@ -99,6 +114,8 @@ export function drawEncounter(ctx, width, height, scene, progress, renderer, rgb
     );
     cx = normal.sx - ((left + right) / 2) * scale;
     cy = normal.sy + ((top + bottom) / 2) * scale;
+    // Manter a estrela no lugar ao ampliar ou girar a órbita.
+    scale *= normal.zoom;
   }
   const r = starAU * scale;
   const options = {
@@ -125,14 +142,21 @@ export function drawEncounter(ctx, width, height, scene, progress, renderer, rgb
     (progress ?? 0) * encounterSeconds,
   );
   if (aiming) {
+    function projectOrbit(point) {
+      const angle = point.theta + yaw;
+      return [
+        cx + point.r * scale * Math.cos(angle),
+        cy - point.r * scale * Math.sin(angle) * Math.sin(pitch),
+      ];
+    }
     ctx.beginPath();
-    for (const point of path) ctx.lineTo(cx + point.x * scale, cy - point.y * scale);
+    for (const point of path) ctx.lineTo(...projectOrbit(point));
     ctx.setLineDash([8, 7]);
     ctx.strokeStyle = '#8afbf1';
     ctx.lineWidth = 3;
     ctx.stroke();
     ctx.setLineDash([]);
-    circle(ctx, cx + path[120].x * scale, cy - path[120].y * scale, 6, '#ffffff');
+    circle(ctx, ...projectOrbit(path[120]), 6, '#ffffff');
   }
   ctx.save();
   ctx.translate(cx, cy);

@@ -1,3 +1,5 @@
+import { isKilonovaContact } from '../../domain/stars/kilonova.js';
+
 export function createSimulationController({
   simulationSession,
   galaxyState,
@@ -47,6 +49,11 @@ export function createSimulationController({
         path === 'lab-action' ||
         path === 'time-jump' ||
         path === 'stellar' ||
+        path === 'stellar-binary' ||
+        path === 'stellar-binary-impact' ||
+        path === 'black-hole-encounter' ||
+        path === 'supernova' ||
+        path === 'kilonova' ||
         path === 'stellar-launch'
       )
         stopOrbitComparison();
@@ -62,8 +69,21 @@ export function createSimulationController({
           payload.bodies.find((body) => body.id === data.source),
         );
       if (path === 'tides') planetRenderer.tideSettings = { ...localSimulation.tideSettings };
+      if (path === 'stellar-binary' || path === 'stellar-binary-impact') {
+        sceneState.trails.delete('sun');
+        for (const star of payload.bodies.filter((b) => b.kind === 'star'))
+          sceneState.trails.delete(star.id);
+        sceneState.lastTrail = -Infinity;
+      }
+      if (path === 'black-hole-encounter' || path === 'stellar-launch') {
+        // A bancada reposiciona o participante. Não ligar as duas órbitas
+        // com um segmento que nunca foi percorrido.
+        if (data.source) sceneState.trails.delete(data.source);
+        sceneState.lastTrail = -Infinity;
+      }
       if (replacing) {
         genesis.close();
+        sceneState.stellarShot?.cancel?.();
         simulationSession.effectivePlaybackSpeed = null;
         stopOrbitComparison();
         if (!options.keepLabUndo) labUI.resetUndo();
@@ -141,7 +161,9 @@ export function createSimulationController({
       if (newImpacts.length) {
         const e = newImpacts.at(-1);
         toast(
-          `${e.names[1]} colidiu com ${e.names[0]} · ${number(e.speed_kms, 1)} km/s${e.second_survivor ? ' · ambos sobreviveram' : ''}`,
+          isKilonovaContact(e)
+            ? `Quilonova · ${e.names[0]} e ${e.names[1]} · ${number(e.ejected_mass_solar, 3)} M☉ ejetadas`
+            : `${e.names[1]} colidiu com ${e.names[0]} · ${number(e.speed_kms, 1)} km/s${e.second_survivor ? ' · ambos sobreviveram' : ''}`,
         );
       }
     }

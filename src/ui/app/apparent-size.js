@@ -1,4 +1,17 @@
 import { KM_PER_AU as AU, EARTH_RADIUS_KM, SOLAR_RADIUS_KM } from '../../core/physics/units.js';
+
+export function ringExtent(profile) {
+  if (profile.belt && !profile.ringCount) return 2.6;
+  if (profile.ringsDispersed) return 1;
+  return profile.ringCount
+    ? profile.extent
+    : profile.type === 4
+      ? 2.34
+      : profile.type === 7
+        ? 1.82
+        : 1;
+}
+
 export function projectedBodyRadius(body, projection, navigationState, sceneState) {
   const exotic = ['neutron_star', 'black_hole', 'pulsar', 'magnetar'].includes(body.kind);
   const fakeRadius = exotic
@@ -16,4 +29,24 @@ export function projectedBodyRadius(body, projection, navigationState, sceneStat
       : 0;
   const radius = sceneState.realScale ? Math.max(0.08, physical) : Math.max(overview, close);
   return radius;
+}
+
+// Ao enquadrar uma órbita externa, os marcadores ampliados do par interno
+// podem esconder um ao outro. Respeitar o tamanho físico e o centro de cada
+// estrela, reduzindo somente a ampliação e a área extra de seleção.
+export function separateStellarMarkers(items) {
+  const stars = items.filter(
+    ({ body }) => body.kind === 'star' && (body.id === 'sun' || body.binary_companion),
+  );
+  if (stars.length < 2) return;
+  for (const item of stars) {
+    const { x, y, scale } = item.projection;
+    let nearest = Infinity;
+    for (const other of stars)
+      if (other !== item)
+        nearest = Math.min(nearest, Math.hypot(x - other.projection.x, y - other.projection.y));
+    const physical = (item.body.radius / AU) * scale;
+    item.radius = Math.min(item.radius, Math.max(physical, 2, nearest * 0.36));
+    item.hitLimit = Math.max(item.radius, nearest / 2);
+  }
 }

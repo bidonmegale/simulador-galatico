@@ -160,3 +160,60 @@ assert.throws(() =>
     stellar_experiment: { ...impact.stellar_experiment, encounter: { ...report, ejected: -1 } },
   }),
 );
+
+const supernova = { kind: 'magnetar', intensity: 50 };
+const terra = earth(original);
+const collision = {
+  ...shot,
+  mode: 'free',
+  source: terra.id,
+  radius: terra.radius,
+  mass: terra.mass / EARTH_MASS_IN_SOLAR_MASSES,
+  material: 'air',
+  supernova,
+};
+const nova = new Sim();
+const initial = nova.request('state');
+for (const invalid of [
+  { kind: 'star', intensity: 50 },
+  { ...supernova, intensity: 100 },
+]) {
+  assert.throws(() => nova.request('stellar-launch', { ...collision, supernova: invalid }));
+  assert.deepEqual(vectors(nova.request('state')), vectors(initial));
+}
+const flyby = nova.request('stellar-launch', { ...collision, clearance: 1 });
+assert.equal(central(flyby).kind, 'star');
+assert(!flyby.stellar_experiment.supernova);
+nova.request('stellar-undo');
+const result = nova.request('stellar-launch', collision);
+const balance = result.stellar_experiment.supernova;
+assert.equal(central(result).mass, balance.initialMass / 2);
+assert.equal(central(result).kind, 'magnetar');
+assert(!earth(result));
+assert(
+  Math.abs(
+    central(result).mass +
+      balance.ejected +
+      result.stellar_experiment.encounter.ejected -
+      central(initial).mass -
+      terra.mass,
+  ) < 1e-14,
+);
+assert.throws(() => nova.request('supernova', supernova));
+assert.deepEqual(nova.request('load', result).stellar_experiment.supernova, balance);
+assert.deepEqual(vectors(nova.request('stellar-undo')), vectors(initial));
+for (const simulation of [nova, extra]) {
+  const baseline = simulation.request('state');
+  const after = simulation.request('supernova', { kind: 'black_hole', intensity: 80 });
+  assert.deepEqual(vectors(after), vectors(baseline));
+  assert.equal(central(after).mass, central(baseline).mass * 0.2);
+  const reference = new Sim();
+  reference.load(baseline);
+  reference.advance(12);
+  simulation.advance(12);
+  assert.notDeepEqual(vectors(simulation.request('state')), vectors(reference.request('state')));
+  assert.deepEqual(vectors(simulation.request('stellar-undo')), vectors(baseline));
+}
+console.log(
+  'Supernova OK — disparo direto, impacto terrestre, passagem, massa, órbitas e restauração.',
+);

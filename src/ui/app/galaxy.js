@@ -111,17 +111,18 @@ export function createGalaxyController({
     if (id !== 'sun' && !exoplanetSystem(id)) return;
     galaxyState.switchingSystem = true;
     try {
-      if (planetRenderer.graphicsDeferred) {
+      if (planetRenderer.graphicsDeferred || planetRenderer.graphicsPreparation) {
         await window.preparePlanetTextures?.();
         const stages = {
           overview: 'Preparando a visão geral…',
           exploration: 'Preparando as superfícies dos planetas…',
           impact: 'Preparando os efeitos de colisão…',
+          recovering: 'Restabelecendo a conexão com a placa de vídeo…',
         };
         const progress = $('loading-progress');
         await planetRenderer.prepareSystem(galaxyRenderer.get(id), (stage) => {
           $('loading-label').textContent = stages[stage];
-          progress.value = Object.keys(stages).indexOf(stage) + 1;
+          progress.value = stage === 'recovering' ? 0 : Object.keys(stages).indexOf(stage) + 1;
         });
         progress.value = progress.max;
       }
@@ -299,7 +300,14 @@ export function createGalaxyController({
     updateInspector();
   };
   $('explore-close').onclick = () => {
-    const body = simulationSession.snapshot?.bodies.find((b) => b.id === navigationState.selected);
+    let body = simulationSession.snapshot?.bodies.find((b) => b.id === navigationState.selected);
+    // Todas as companheiras abrem a mesma bancada e o mesmo histórico.
+    if (body?.binary_companion) {
+      body = simulationSession.snapshot.bodies.find((b) => b.id === 'sun' && b.kind === 'star');
+      if (!body) return;
+      navigationState.selected = body.id;
+      buildList();
+    }
     if (
       navigationState.viewMode !== 'solar' ||
       !body ||
@@ -316,6 +324,13 @@ export function createGalaxyController({
   };
   $('stellar-simple').onclick = () => {
     if (!simulationSession.snapshot?.bodies.some((b) => b.id === 'sun')) return;
+    // A prévia 2D pula a preparação de WebGL. Carregar só os mapas locais
+    // em segundo plano e preservar a superfície simples se faltarem arquivos.
+    if (!planetRenderer.earthPixels)
+      window
+        .preparePlanetTextures?.({ background: true })
+        .then(() => planetRenderer.loadEarthPixels())
+        .catch(() => toast('Mapa terrestre indisponível. Usando superfície simplificada.'));
     leaveGalaxy();
     navigationState.systemRoot = null;
     navigationState.selected = 'sun';

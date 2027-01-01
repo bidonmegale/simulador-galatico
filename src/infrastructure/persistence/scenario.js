@@ -1,4 +1,9 @@
+import { massBalance } from '../../domain/stars/supernova.js';
+import { kilonovaBalance } from '../../domain/stars/kilonova.js';
+import { advanceAccretion } from '../../domain/stars/accretion.js';
 import { compactKinds, activities } from '../../domain/stars/model.js';
+import { stellarMembers } from '../../domain/stars/stellar-pair.js';
+import { brownDwarfMass } from '../../domain/stars/merger.js';
 import { DAYS_PER_JULIAN_YEAR } from '../../core/physics/units.js';
 import {
   validateSimulationSpeed,
@@ -39,6 +44,7 @@ export function parseScenario(data, { collisions, lab, expeditions }) {
   )
     throw new Error('Cenário inválido.');
   const ids = new Set();
+  const time = validateNumber(data.time, 'Tempo', 0, 1e10);
   const bodies = data.bodies.map((b, index) => {
     if (!b || typeof b !== 'object') throw new Error('Corpo inválido.');
     const id = String(b.id || '').slice(0, 80);
@@ -66,6 +72,22 @@ export function parseScenario(data, { collisions, lab, expeditions }) {
       throw new Error('Corpo inválido.');
     if (id === 'sun' && ((b.kind !== 'star' && !compactKinds.includes(b.kind)) || mass <= 0))
       throw new Error('O centro deve ser uma estrela ou remanescente de massa positiva.');
+    if (b.binary_companion != null) {
+      if (
+        b.binary_companion !== true ||
+        b.kind !== 'star' ||
+        mass <= 0 ||
+        id === 'sun' ||
+        b.catalog ||
+        b.parent != null
+      )
+        throw new Error('Estrela companheira inválida.');
+    }
+    if (
+      b.brown_dwarf != null &&
+      (b.brown_dwarf !== true || !b.binary_companion || !brownDwarfMass(mass))
+    )
+      throw new Error('Anã marrom inválida.');
     let catalogFields = {};
     if (b.catalog && b.stream) catalogFields = { catalog: true };
     else if (b.catalog) {
@@ -98,9 +120,9 @@ export function parseScenario(data, { collisions, lab, expeditions }) {
           }
         : {};
     const stellar =
-      b.kind === 'black_hole' && id === 'sun'
+      b.kind === 'black_hole' && (id === 'sun' || b.accretion || b.luminosity_solar != null)
         ? { luminosity_solar: 0 }
-        : (b.kind === 'star' || id === 'sun') && b.luminosity_solar != null
+        : (b.kind === 'star' || compactKinds.includes(b.kind)) && b.luminosity_solar != null
           ? { luminosity_solar: validateNumber(b.luminosity_solar, 'Luminosidade solar', 0, 1e8) }
           : {};
     const exoplanet =
@@ -113,7 +135,10 @@ export function parseScenario(data, { collisions, lab, expeditions }) {
       ...(b.composition != null ? { composition: lab.projectileComposition(b.composition) } : {}),
       ...exoplanet,
       ...stellar,
-      ...(b.environment != null ? { environment: lab.validate(b.environment) } : {}),
+      ...(b.binary_companion ? { binary_companion: true } : {}),
+      ...(b.brown_dwarf ? { brown_dwarf: true } : {}),
+      ...(b.accretion != null ? { accretion: parseAccretion(b, mass, time) } : {}),
+      ...(b.environment != null ? { environment: lab.validate(b.environment, time) } : {}),
       ...catalogFields,
       ...rotation,
       ...(b.parent != null ? { parent: String(b.parent).slice(0, 80) } : {}),
@@ -132,7 +157,7 @@ export function parseScenario(data, { collisions, lab, expeditions }) {
   for (const b of bodies)
     if (b.parent && (!ids.has(b.parent) || b.parent === b.id))
       throw new Error('Corpo principal do satélite inválido.');
-  const time = validateNumber(data.time, 'Tempo', 0, 1e10);
+  advanceAccretion(bodies, time);
   const speed = validateSimulationSpeed(data.speed ?? 35);
   const epoch = data.epoch ?? '2000-01-01T12:00:00Z';
   if (
@@ -185,11 +210,36 @@ export function parseScenario(data, { collisions, lab, expeditions }) {
     const restored = parseScenario(before, { collisions, lab, expeditions });
     if (restored.system_id !== system_id || !restored.bodies.some((body) => body.id === 'sun'))
       throw new Error('Sistema de origem inválido.');
+    const checkpoint = experiment.beforeBinaryImpact;
+    let beforeBinaryImpact;
+    if (checkpoint != null) {
+      if (checkpoint.stellar_experiment != null || typeof checkpoint.paused !== 'boolean')
+        throw new Error('Histórico da colisão binária inválido.');
+      const prior = parseScenario(checkpoint, { collisions, lab, expeditions });
+      if (prior.system_id !== system_id || prior.time > time || !stellarMembers(prior.bodies))
+        throw new Error('Sistema estelar anterior inválido.');
+      beforeBinaryImpact = { ...prior, version: 1, paused: checkpoint.paused };
+    }
     stellar_experiment = {
       before: { ...restored, version: 1, paused: before.paused },
+      beforeBinaryImpact,
       mode,
       activity,
       captured: [...captured],
+      blackHole: parseBlackHoleEncounter(experiment.blackHole),
+      kilonova: parseKilonova(experiment, restored.time, time),
+      supernova:
+        experiment.supernova == null
+          ? undefined
+          : massBalance(
+              validateNumber(
+                experiment.supernova.initialMass,
+                'Massa antes da supernova',
+                0.001,
+                600,
+              ),
+              experiment.supernova.intensity,
+            ),
       encounter: parseEncounter(experiment.encounter),
     };
   }
@@ -209,6 +259,72 @@ export function parseScenario(data, { collisions, lab, expeditions }) {
   };
 }
 
+function parseKilonova(experiment, start, time) {
+  const saved = experiment.kilonova;
+  if (saved == null) return undefined;
+  const emitted = validateNumber(saved.emitted, 'Data da quilonova', start, time);
+  const report = kilonovaBalance(saved, emitted);
+  if (
+    saved.kind !== report.kind ||
+    saved.remaining !== report.remaining ||
+    experiment.mode !== 'free' ||
+    experiment.activity ||
+    experiment.supernova ||
+    experiment.blackHole ||
+    experiment.encounter
+  )
+    throw new Error('Relatório da quilonova inconsistente.');
+  return report;
+}
+
+function parseAccretion(body, mass, time) {
+  const { source, since, stream, disk } = body.accretion;
+  if (body.kind !== 'black_hole' || typeof source !== 'string' || !source || source.length > 40)
+    throw new Error('Origem da acreção inválida.');
+  const supply = {
+    source,
+    since: validateNumber(since, 'Início da acreção', 0, time),
+    stream: validateNumber(stream, 'Massa em trânsito', 0, mass),
+    disk: validateNumber(disk, 'Massa no disco', 0, mass),
+  };
+  if (supply.stream + supply.disk >= mass)
+    throw new Error('Massa insuficiente para o núcleo do buraco negro.');
+  return supply;
+}
+
+function parseBlackHoleEncounter(report) {
+  if (report == null) return undefined;
+  const { name, outcome } = report;
+  if (
+    typeof name !== 'string' ||
+    !name ||
+    name.length > 40 ||
+    !['capture', 'disruption', 'merger', 'flyby', 'escape'].includes(outcome)
+  )
+    throw new Error('Encontro com buraco negro inválido.');
+  const periapsisKm = validateNumber(report.periapsisKm, 'Periastro', 0, 1e40);
+  const thresholdKm = validateNumber(report.thresholdKm, 'Limite do encontro', 0.001, 1e40);
+  const captured = validateNumber(report.captured, 'Massa capturada', 0, 600);
+  const ejected = validateNumber(report.ejected, 'Massa em fuga', 0, 600);
+  const passage = ['flyby', 'escape'].includes(outcome);
+  if (
+    passage !== periapsisKm > thresholdKm ||
+    (passage && (captured || ejected)) ||
+    (outcome !== 'disruption' && ejected) ||
+    captured + ejected > 600
+  )
+    throw new Error('Balanço do encontro inválido.');
+  return {
+    name,
+    outcome,
+    periapsisKm,
+    thresholdKm,
+    captured,
+    ejected,
+    speedKms: validateNumber(report.speedKms, 'Velocidade do encontro', 0, 1e6),
+  };
+}
+
 function parseEncounter(report) {
   if (report == null) return undefined;
   if (
@@ -217,12 +333,38 @@ function parseEncounter(report) {
     typeof report.fragmented !== 'boolean'
   )
     throw new Error('Relatório estelar inválido.');
-  return {
+  const result = {
     name: report.name,
     fragmented: report.fragmented,
     distanceKm: validateNumber(report.distanceKm, 'Distância', 0, 1e10),
-    incorporated: validateNumber(report.incorporated, 'Massa incorporada', 0, 1),
+    incorporated: validateNumber(
+      report.incorporated,
+      'Massa incorporada',
+      0,
+      report.stellar == null ? 1 : 600,
+    ),
     ejected: validateNumber(report.ejected, 'Massa ejetada', 0, 1),
     energy: validateNumber(report.energy, 'Energia', 0, 1e60),
+  };
+  if (report.stellar == null) return result;
+  const { kind, speedKms, beforeK, afterK } = report.stellar;
+  const hit = result.incorporated > 0;
+  if (
+    !['star', 'brown-dwarf'].includes(kind) ||
+    result.fragmented ||
+    result.ejected ||
+    hit !== result.energy > 0 ||
+    (!hit && beforeK !== afterK) ||
+    (hit && kind === 'brown-dwarf' && !brownDwarfMass(result.incorporated))
+  )
+    throw new Error('Balanço da colisão estelar inválido.');
+  return {
+    ...result,
+    stellar: {
+      kind,
+      speedKms: validateNumber(speedKms, 'Velocidade do encontro', 1, 1e9),
+      beforeK: validateNumber(beforeK, 'Temperatura inicial', 0, 1e11),
+      afterK: validateNumber(afterK, 'Temperatura do resultado', 0, 1e11),
+    },
   };
 }

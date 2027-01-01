@@ -63,6 +63,11 @@
     return (kmPerSecond * SECONDS_PER_DAY) / KM_PER_AU;
   }
 
+  /** @param {number} auPerDay */
+  function auPerDayToKmPerSecond(auPerDay) {
+    return (auPerDay * KM_PER_AU) / SECONDS_PER_DAY;
+  }
+
   /** @param {number} degrees */
   function degreesToRadians(degrees) {
     return (degrees * Math.PI) / 180;
@@ -73,141 +78,6 @@
   function auPerDayToMetersPerSecond(auPerDay) {
     return (auPerDay * METERS_PER_AU) / SECONDS_PER_DAY;
   }
-
-  /** @import {CelestialBody,Vector3} from '../../types/simulation' */
-
-  /** @param {CelestialBody} body */
-  function launchable(body) {
-    return (
-      ['planet', 'moon', 'asteroid', 'comet'].includes(body.kind) &&
-      !body.debris &&
-      !body.stream &&
-      body.mass > 0
-    );
-  }
-
-  /** @param {CelestialBody[]} bodies
-   * @param {import('../../types/commands').CommandData['stellar-launch']} input */
-  function predictEncounter(bodies, input) {
-    const star = bodies.find((b) => b.id === 'sun');
-    if (!star || star.kind !== 'star')
-      throw new Error('O lançamento exige uma estrela com fotosfera.');
-    const source = bodies.find((b) => b.id === input.source);
-    if (input.source !== '' && (!source || !launchable(source)))
-      throw new Error('Projétil indisponível.');
-    if (
-      !['physical', 'free'].includes(input.mode) ||
-      !['rock', 'air', 'gas'].includes(input.material)
-    )
-      throw new Error('Modo ou material inválido.');
-    const mass =
-      validateNumber(input.mass, 'Massa terrestre', 1e-15, 4000) * EARTH_MASS_IN_SOLAR_MASSES;
-    const radius = validateNumber(input.radius, 'Raio em km', 0.001, 200000);
-    const speed = kmPerSecondToAuPerDay(validateNumber(input.speed, 'Velocidade em km/s', 1, 10000));
-    const direction = degreesToRadians(validateNumber(input.direction, 'Direção', -360, 360));
-    const angle = degreesToRadians(validateNumber(input.angle, 'Incidência', 0, 90));
-    const clearance = validateNumber(input.clearance, 'Folga em raios estelares', 0, 4);
-    const hit = clearance === 0;
-    const distanceKm = star.radius * (1 + clearance) + radius;
-    const closest = distanceKm / KM_PER_AU;
-    const start = (6 * (star.radius + radius)) / KM_PER_AU;
-    const mu = G * (star.mass + mass);
-    // Energia específica e momento angular fixam o primeiro contato na perna
-    // de entrada, inclusive na tangência. Na passagem, a mira fixa o periastro.
-    const terminalSpeed = Math.sqrt(speed ** 2 + 2 * mu * (1 / closest - 1 / start));
-    const momentum = closest * terminalSpeed * (hit ? Math.sin(angle) : 1);
-    if (momentum >= start * speed)
-      throw new Error('Aumente a velocidade ou reduza a folga ou o ângulo.');
-    const parameter = momentum ** 2 / mu;
-    const eccentricity = Math.hypot(
-      parameter / start - 1,
-      (momentum * Math.sqrt(speed ** 2 - (momentum / start) ** 2)) / mu,
-    );
-    /** @param {number} r */
-    const anomaly = (r) => Math.acos(Math.max(-1, Math.min(1, (parameter / r - 1) / eccentricity)));
-    const initial = anomaly(start);
-    // Amostrar em raio concentra pontos no periastro sem singularidade no tiro radial.
-    const path = [];
-    for (let i = 0; i <= (hit ? 120 : 240); i++) {
-      const r = closest + (start - closest) * ((i - 120) / 120) ** 2;
-      const theta = direction + initial + (i > 120 ? 1 : -1) * anomaly(r);
-      path.push({ x: r * Math.cos(theta), y: r * Math.sin(theta), r, theta });
-    }
-    /** @param {number} theta @param {number} sign @returns {Vector3} */
-    function velocity(theta, sign) {
-      const tangent = momentum / start;
-      const radial = sign * Math.sqrt(speed ** 2 - tangent ** 2);
-      return [
-        radial * Math.cos(theta) - tangent * Math.sin(theta),
-        radial * Math.sin(theta) + tangent * Math.cos(theta),
-        0,
-      ];
-    }
-    // Limite de Roche fluido para gás, aproximação rígida para rocha.
-    const rocheKm = (input.material === 'gas' ? 2.44 : 1.26) * radius * Math.cbrt(star.mass / mass);
-    const fragmented = rocheKm > distanceKm;
-    const energy = hit
-      ? ((0.5 * SOLAR_MASS_KG * mass * star.mass) / (star.mass + mass)) *
-        auPerDayToMetersPerSecond(terminalSpeed) ** 2
-      : 0;
-    // Fração ilustrativa limitada, crescente com a energia e a incidência rasante.
-    const bindingEnergy =
-      mass * SOLAR_MASS_KG * auPerDayToMetersPerSecond(Math.sqrt(mu / closest)) ** 2;
-    const ejected =
-      mass * Math.min(0.45, (energy / bindingEnergy) * (0.05 + 0.1 * Math.sin(angle) ** 2));
-    const incorporated = hit ? mass - ejected : 0;
-    if (star.mass + incorporated > 600) throw new Error('Massa final acima de 600 M☉.');
-    if (
-      !hit &&
-      ((!source && bodies.length >= 1000) ||
-        ((!source || source.catalog) && bodies.filter((b) => !b.catalog).length >= 60))
-    )
-      throw new Error('Sem espaço para mais um corpo dinâmico.');
-    const report = {
-      name: source?.name ?? 'Projétil estelar',
-      fragmented,
-      distanceKm,
-      incorporated,
-      ejected,
-      energy,
-    };
-    return {
-      star,
-      source,
-      mass,
-      radius,
-      path,
-      report,
-      rocheKm,
-      material: input.material,
-      incoming: velocity(direction, -1),
-      outgoing: velocity(path[path.length - 1].theta, 1),
-    };
-  }
-
-  /** @import { Vector3 } from '../../types/simulation' */
-
-  /**
-   * Array.map preserva as três coordenadas, mas o tipo padrão perde o tamanho da tupla.
-   * @param {Vector3} vector
-   * @param {(component:number, axis:number)=>number} transform
-   * @returns {Vector3}
-   */
-  function mapVector(vector, transform) {
-    return /** @type {Vector3} */ (vector.map(transform));
-  }
-
-  /** @param {readonly number[]} a
-   * @param {readonly number[]} b */
-  const dot = (a, b) => a.reduce((sum, component, axis) => sum + component * b[axis], 0);
-  /** @param {Vector3} a
-   * @param {Vector3} b
-   * @returns {Vector3} */
-  const cross = (a, b) => [
-    a[1] * b[2] - a[2] * b[1],
-    a[2] * b[0] - a[0] * b[2],
-    a[0] * b[1] - a[1] * b[0],
-  ];
 
   /** @type {Record<string,string>} */
   const colors = {
@@ -261,15 +131,130 @@
     return colors.O;
   }
 
+  /** @import {CelestialBody, Accretion} from '../../types/simulation' */
+
+  /** @param {number} massSolar */
+  function schwarzschildKm(massSolar) {
+    return (2 * GRAVITATIONAL_CONSTANT_SI * SOLAR_MASS_KG * massSolar) / 299792458 ** 2 / 1000;
+  }
+
+  // Tempos ilustrativos em dias de simulação. A massa em trânsito já gravita
+  // no centro. Só o material que chegou ao núcleo altera o raio do horizonte.
+  const returnDays = 10;
+  const drainDays = 60;
+
+  /** @param {CelestialBody} body
+   * @param {number} time */
+  function accretionAt(body, time) {
+    const supply = body.accretion;
+    if (!supply) return { stream: 0, disk: 0, core: body.mass };
+    const elapsed = Math.max(0, time - supply.since);
+    // Solução analítica de S' = -S/T e D' = S/T - D/U. Saltos e passos
+    // curtos consultam a mesma origem, sem acumular erro a cada quadro.
+    const returning = Math.exp(-elapsed / returnDays);
+    const draining = Math.exp(-elapsed / drainDays);
+    const stream = supply.stream * returning;
+    const disk =
+      supply.disk * draining +
+      (supply.stream * drainDays * (draining - returning)) / (drainDays - returnDays);
+    return { stream, disk, core: body.mass - (stream + disk) };
+  }
+
+  /** @param {CelestialBody[]} bodies
+   * @param {number} time */
+  function advanceAccretion(bodies, time) {
+    for (const body of bodies) {
+      if (!body.accretion) continue;
+      // Após 20 tempos de drenagem resta menos de três bilionésimos da oferta.
+      if (time - body.accretion.since >= 20 * drainDays) delete body.accretion;
+      body.radius = schwarzschildKm(accretionAt(body, time).core);
+    }
+  }
+
+  /** @param {CelestialBody} first
+   * @param {CelestialBody} second */
+  function encounterLimits(first, second) {
+    const hole = first.kind === 'black_hole' ? first : second;
+    const other = first === hole ? second : first;
+    const binary = other.kind === 'black_hole';
+    const contactKm = first.radius + second.radius;
+    // Escala de ruptura por marés. Ignora resistência, rotação e estrutura interna.
+    const tidalKm = binary || !other.mass ? 0 : other.radius * Math.cbrt(hole.mass / other.mass);
+    return { hole, other, binary, contactKm, tidalKm, thresholdKm: Math.max(contactKm, tidalKm) };
+  }
+
+  /** @param {ReturnType<typeof encounterLimits>} limits
+   * @param {number} captured Massa ligada, em M☉.
+   * @param {number} time
+   * @returns {Accretion | undefined} */
+  function combinedSupply({ hole, other, binary }, captured, time) {
+    const current = accretionAt(hole, time);
+    // Uma fusão soma os reservatórios já presentes sem criar gás dos horizontes.
+    const incoming = binary ? accretionAt(other, time) : null;
+    const stellarStream = other.kind === 'star' ? captured * 0.9 : 0;
+    const stream = current.stream + (incoming?.stream ?? stellarStream);
+    const disk = current.disk + (incoming?.disk ?? captured - stellarStream);
+    if (!(stream + disk > 0)) return undefined;
+    const source = binary
+      ? (hole.accretion?.source ?? other.accretion?.source)
+      : captured
+        ? other.name
+        : hole.accretion?.source;
+    return { since: time, stream, disk, source: source ?? other.name };
+  }
+
+  /** @param {ReturnType<typeof encounterLimits>} limits
+   * @param {number} captured
+   * @param {number} time */
+  function accretingRemnant(limits, captured, time) {
+    const { hole } = limits;
+    const mass = hole.mass + captured;
+    const accretion = combinedSupply(limits, captured, time);
+    const core = mass - ((accretion?.disk ?? 0) + (accretion?.stream ?? 0));
+    return {
+      kind: /** @type {const} */ ('black_hole'),
+      mass,
+      radius: schwarzschildKm(core),
+      luminosity_solar: 0,
+      rotation_period_days: undefined,
+      color: hole.color,
+      accretion,
+    };
+  }
+
+  /** @param {ReturnType<typeof encounterLimits>} limits
+   * @param {number} periapsisKm
+   * @param {number} specificEnergy Energia orbital relativa em UA²/dia². */
+  function massTransfer(limits, periapsisKm, specificEnergy) {
+    const { hole, other, binary, contactKm, tidalKm } = limits;
+    if (binary || periapsisKm <= contactKm) return other.mass;
+    // Na ruptura sem contato, distribuir a massa uniformemente em energia
+    // entre ε - Δε e ε + Δε. A parte com energia negativa fica ligada.
+    const spread = (G * hole.mass * other.radius * KM_PER_AU) / tidalKm ** 2;
+    const bound = Math.min(1, Math.max(0, 0.5 - specificEnergy / (2 * spread)));
+    return other.mass * bound;
+  }
+
   /** @import {CelestialBody} from '../../types/simulation' */
 
   const compactKinds = ['black_hole', 'neutron_star', 'pulsar', 'magnetar'];
   const activities = ['flare', 'arc', 'cme'];
   const solarTemperatureK = 5772;
+  // O mesmo emissor térmico ilustrativo vale para um remanescente criado
+  // na bancada ou adicionado à órbita sem luminosidade no cenário antigo.
+  const neutronRadiusKm = 12;
+  const neutronLuminosity = (neutronRadiusKm / SOLAR_RADIUS_KM) ** 2 * (1e6 / solarTemperatureK) ** 4;
+
+  /** @param {CelestialBody} body */
+  function luminositySolar(body) {
+    if (body.kind === 'star') return body.luminosity_solar ?? 1;
+    if (body.kind === 'black_hole' || !compactKinds.includes(body.kind)) return 0;
+    return body.luminosity_solar ?? neutronLuminosity;
+  }
 
   /** @param {CelestialBody} body */
   function stellarValues(body) {
-    const luminosity = body.luminosity_solar ?? 1;
+    const luminosity = luminositySolar(body);
     const radius = body.radius / SOLAR_RADIUS_KM;
     return {
       mass: body.mass,
@@ -288,8 +273,9 @@
   }
 
   /** @param {CelestialBody} star
-   * @param {import('../../types/commands').CommandData['stellar']} input */
-  function predictStar(star, input) {
+   * @param {import('../../types/commands').CommandData['stellar']} input
+   * @param {number} time */
+  function predictStar(star, input, time) {
     const { mode, kind, activity } = input;
     if (!['physical', 'free'].includes(mode)) throw new Error('Modo estelar inválido.');
     const mass = validateNumber(input.mass ?? star.mass, 'Massa solar', 0.001, 600);
@@ -303,14 +289,21 @@
       const blackHole = kind === 'black_hole';
       // Raio de Schwarzschild em km. Remanescentes de nêutrons usam um raio
       // ilustrativo fixo e emissão térmica de corpo negro, sem aquecimento por feixes.
-      const radius = blackHole
-        ? (2 * GRAVITATIONAL_CONSTANT_SI * SOLAR_MASS_KG * mass) / 299792458 ** 2 / 1000
-        : 12;
-      const luminosity_solar = blackHole
-        ? 0
-        : (radius / SOLAR_RADIUS_KM) ** 2 * (1e6 / solarTemperatureK) ** 4;
+      let accretion = blackHole ? star.accretion : undefined;
+      // Alterar a massa atua no núcleo atual. Registrar o gás restante na data
+      // da edição evita salvar mais matéria inicial do que a nova massa total.
+      if (accretion && mass !== star.mass) {
+        const { stream, disk } = accretionAt(star, time);
+        accretion = { ...accretion, since: time, stream, disk };
+      }
+      const coreMass = accretion ? accretionAt({ ...star, mass, accretion }, time).core : mass;
+      if (coreMass < 0.001 - Number.EPSILON * mass)
+        throw new Error('Reserve ao menos 0,001 M☉ para o núcleo além da matéria em trânsito.');
+      const radius = blackHole ? schwarzschildKm(coreMass) : neutronRadiusKm;
+      const luminosity_solar = blackHole ? 0 : neutronLuminosity;
       return {
         ...star,
+        accretion,
         kind,
         mass,
         radius,
@@ -350,6 +343,7 @@
     );
     return {
       ...star,
+      accretion: undefined,
       kind,
       mass,
       radius: radiusKm,
@@ -382,9 +376,18 @@
 
   /** @param {CelestialBody} star
    * @param {CelestialBody[]} bodies
-   * @param {import('../../types/commands').CommandData['stellar']} input */
-  function predictExperiment(star, bodies, input) {
-    const result = predictStar(star, input);
+   * @param {import('../../types/commands').CommandData['stellar']} input
+   * @param {number} [time] */
+  function predictExperiment(star, bodies, input, time = 0) {
+    return predictExpansion(star, bodies, predictStar(star, input, time));
+  }
+
+  /** A fotosfera pode crescer por edição direta ou pela fusão de duas estrelas.
+   * @param {CelestialBody} star
+   * @param {CelestialBody[]} bodies
+   * @param {CelestialBody} candidate */
+  function predictExpansion(star, bodies, candidate) {
+    const result = { ...candidate };
     const captured =
       result.kind === 'star' && result.radius > star.radius ? engulfedBodies(result, bodies) : [];
     // Expansão instantânea com absorção inelástica dos corpos dinâmicos.
@@ -403,16 +406,597 @@
     return { result, captured };
   }
 
+  /** @param {number} initialMass
+   * @param {unknown} percent */
+  function massBalance(initialMass, percent) {
+    const intensity = validateNumber(percent, 'Intensidade (%)', 1, 99);
+    // No modo livre a intensidade é a fração de massa expulsa isotropicamente.
+    // A massa inicial já inclui o material incorporado no contato.
+    const remaining = initialMass * ((100 - intensity) / 100);
+    if (remaining < 0.001) throw new Error('Reduza a intensidade para preservar ao menos 0,001 M☉.');
+    return { initialMass, intensity, ejected: initialMass - remaining, remaining };
+  }
+
+  /** @param {import('../../types/simulation').CelestialBody} star
+   * @param {import('../../types/commands').CommandData['supernova']} input
+   * @param {number} [incorporated] */
+  function predictSupernova(star, input, incorporated = 0) {
+    if (star.kind !== 'star' || !compactKinds.includes(input.kind))
+      throw new Error('A supernova exige uma estrela e um remanescente compacto.');
+    const report = massBalance(star.mass + incorporated, input.intensity);
+    const { result } = predictExperiment(star, [], {
+      mode: 'free',
+      kind: input.kind,
+      mass: report.remaining,
+    });
+    return { report, result };
+  }
+
+  /** @import {BodyKind, CelestialBody, CollisionEvent} from '../../types/simulation' */
+  /** @import {CommandData} from '../../types/commands' */
+
+  // Limiar didático para o resultado final, sem prever o tempo de colapso,
+  // a equação de estado nuclear ou as perdas de massa por ondas e neutrinos.
+  const neutronMassLimit = 2.3;
+
+  /** @param {BodyKind | undefined} kind */
+  function neutronKind(kind) {
+    return kind === 'neutron_star' || kind === 'pulsar' || kind === 'magnetar';
+  }
+
+  /** @param {CollisionEvent} event */
+  function isKilonovaContact(event) {
+    return (
+      (event.ejected_mass_solar ?? 0) > 0 &&
+      neutronKind(event.pre_contact?.target.kind) &&
+      neutronKind(event.pre_contact?.projectile.kind)
+    );
+  }
+
+  /** @param {number} primaryMass Massa A em M☉.
+   * @param {number} secondaryMass Massa B em M☉.
+   * @param {number} ejected Massa ejetada em M☉.
+   * @param {number} emitted Dias do cenário no contato. */
+  function remnantBalance(primaryMass, secondaryMass, ejected, emitted) {
+    const remaining = primaryMass + secondaryMass - ejected;
+    // Evitar mudar de classe por um erro de arredondamento na soma decimal.
+    /** @type {'black_hole' | 'neutron_star'} */
+    const kind = remaining > neutronMassLimit + 4 * Number.EPSILON ? 'black_hole' : 'neutron_star';
+    return { primaryMass, secondaryMass, ejected, remaining, kind, emitted };
+  }
+
+  /** @param {CommandData['kilonova']} input
+   * @param {number} emitted Dias do cenário no contato. */
+  function kilonovaBalance(input, emitted) {
+    const primaryMass = validateNumber(input.primaryMass, 'Massa A (M☉)', 1, neutronMassLimit);
+    const secondaryMass = validateNumber(input.secondaryMass, 'Massa B (M☉)', 1, neutronMassLimit);
+    const ejected = validateNumber(input.ejected, 'Massa ejetada (M☉)', 0.001, 0.1);
+    return remnantBalance(primaryMass, secondaryMass, ejected, emitted);
+  }
+
+  /** @param {CelestialBody} center
+   * @param {ReturnType<typeof remnantBalance>} report */
+  function neutronRemnant(center, report) {
+    const result = predictStar(
+      center,
+      { mode: 'free', kind: report.kind, mass: report.remaining },
+      report.emitted,
+    );
+    return { report, result };
+  }
+
+  /** O par de laboratório tem o baricentro e o movimento da estrela original.
+   * A ejeção é simétrica nesse referencial. Não há impulso residual.
+   * @param {CelestialBody | undefined} center
+   * @param {CommandData['kilonova']} input
+   * @param {number} time */
+  function predictKilonova(center, input, time) {
+    if (!center || (center.kind !== 'star' && !neutronKind(center.kind)))
+      throw new Error('Escolha uma estrela ou uma estrela de nêutrons no centro do sistema.');
+    return neutronRemnant(center, kilonovaBalance(input, time));
+  }
+
+  /** @import { Vector3 } from '../../types/simulation' */
+
+  /**
+   * Array.map preserva as três coordenadas, mas o tipo padrão perde o tamanho da tupla.
+   * @param {Vector3} vector
+   * @param {(component:number, axis:number)=>number} transform
+   * @returns {Vector3}
+   */
+  function mapVector(vector, transform) {
+    return /** @type {Vector3} */ (vector.map(transform));
+  }
+
+  /** @param {readonly number[]} a
+   * @param {readonly number[]} b */
+  const dot = (a, b) => a.reduce((sum, component, axis) => sum + component * b[axis], 0);
+  /** @param {Vector3} a
+   * @param {Vector3} b
+   * @returns {Vector3} */
+  const cross = (a, b) => [
+    a[1] * b[2] - a[2] * b[1],
+    a[2] * b[0] - a[0] * b[2],
+    a[0] * b[1] - a[1] * b[0],
+  ];
+
+  /** @import {CelestialBody} from '../../types/simulation' */
+
+  /** Faixa aproximada adotada pelo perfil. A massa sozinha não classifica um corpo do catálogo.
+   * @param {number} massSolar */
+  function brownDwarfMass(massSolar) {
+    return massSolar >= 0.012 && massSolar <= 0.08;
+  }
+
+  /** Fusão inelástica, sem ejeção. A velocidade é resolvida no referencial de cada encontro.
+   * @param {CelestialBody} first
+   * @param {CelestialBody} second
+   * @param {number} energyJ */
+  function stellarMerger(first, second, energyJ) {
+    const mass = first.mass + second.mass;
+    const radius = Math.cbrt(first.radius ** 3 + second.radius ** 3);
+    let luminosity = luminositySolar(first) + luminositySolar(second);
+    if (first.brown_dwarf || second.brown_dwarf) {
+      // A razão entre o choque e a escala gravitacional GM²/R controla o
+      // aquecimento ilustrativo. Limitar o ganho de potência a 50% evita
+      // extrapolar impactos rápidos. Não há curva de resfriamento estelar.
+      const bindingJ = (GRAVITATIONAL_CONSTANT_SI * (mass * SOLAR_MASS_KG) ** 2) / (radius * 1000);
+      const gain = Math.min(0.5, (2 * energyJ) / bindingJ);
+      luminosity = Math.min(1e8, luminosity * (1 + gain));
+    }
+    return {
+      mass,
+      radius,
+      luminosity_solar: luminosity,
+      color: stellarColor('', luminosity, radius / SOLAR_RADIUS_KM, first.color),
+    };
+  }
+
+  /** @import {CelestialBody} from '../../types/simulation' */
+
+  /** @typedef {Pick<CelestialBody, 'mass'|'position'|'velocity'>} Barycenter */
+
+  /** @template {CelestialBody | Barycenter} T
+   * @param {T} primary
+   * @param {CelestialBody} companion */
+  function describePair(primary, companion) {
+    const mass = primary.mass + companion.mass;
+    const fraction = companion.mass / mass;
+    const separation = mapVector(companion.position, (x, k) => x - primary.position[k]);
+    const relative = mapVector(companion.velocity, (v, k) => v - primary.velocity[k]);
+    const center = {
+      mass,
+      position: mapVector(primary.position, (x, k) => x + fraction * separation[k]),
+      velocity: mapVector(primary.velocity, (v, k) => v + fraction * relative[k]),
+    };
+    const distanceAu = Math.hypot(...separation);
+    // O centro de um grupo não tem superfície. O contato real é sempre
+    // verificado entre duas estrelas, inclusive nas órbitas externas.
+    const contactAu = 'radius' in primary ? (primary.radius + companion.radius) / KM_PER_AU : 0;
+    const mu = G * mass;
+    const speed = Math.hypot(...relative);
+    const angular = cross(separation, relative);
+    const parameter = dot(angular, angular) / mu;
+    const inverseAxis = distanceAu > 0 ? 2 / distanceAu - speed ** 2 / mu : 0;
+    // O vetor de excentricidade evita subtrair números quase iguais no caso circular.
+    const eccentricity = distanceAu
+      ? Math.hypot(...cross(relative, angular).map((x, k) => x / mu - separation[k] / distanceAu))
+      : 1;
+    const periapsisAu = parameter / (1 + eccentricity);
+    const bound = inverseAxis > 0 && periapsisAu > contactAu;
+    const periodDays = bound ? (2 * Math.PI) / Math.sqrt(mu * inverseAxis ** 3) : null;
+    const apoapsisAu = bound ? (1 + eccentricity) / inverseAxis : null;
+    return {
+      primary,
+      companion,
+      center,
+      fraction,
+      separation,
+      relative,
+      distanceAu,
+      contactAu,
+      speed,
+      eccentricity,
+      periapsisAu,
+      apoapsisAu,
+      periodDays,
+    };
+  }
+
+  /** Preservar o referencial de arquivos antigos com mais de uma fonte luminosa.
+   * Retornar na ordem do motor de gravidade, mesmo se a companheira vier primeiro.
+   * @param {CelestialBody[]} bodies */
+  function stellarMembers(bodies) {
+    if (!bodies.some((body) => body.binary_companion)) return null;
+    const members = bodies.filter(
+      (b) => (b.id === 'sun' || b.binary_companion) && b.kind === 'star' && !b.catalog && b.mass > 0,
+    );
+    return members.length >= 2 && members.some((b) => b.id === 'sun') ? members : null;
+  }
+
+  /** @param {string} id */
+  function companionNumber(id) {
+    const number = Number(/^stellar-companion-(\d+)$/.exec(id)?.[1] ?? 0);
+    return Number.isSafeInteger(number) ? number : 0;
+  }
+
+  /** Uma companheira removida pode ter emitido energia até o último passo.
+   * Não reutilizar sua identidade enquanto essa exposição estiver registrada.
+   * @param {CelestialBody[]} bodies */
+  function nextCompanionId(bodies) {
+    let last = 0;
+    for (const body of bodies) {
+      last = Math.max(last, companionNumber(body.id));
+      for (const source of body.environment?.stellar_exposure?.sources ?? [])
+        last = Math.max(last, companionNumber(source.id));
+    }
+    if (!Number.isSafeInteger(last + 1)) throw new Error('Identificador de companheira inválido.');
+    return 'stellar-companion-' + (last + 1);
+  }
+
+  /** Coordenadas de Jacobi. Cada órbita descreve uma estrela em relação
+   * ao baricentro das anteriores. A ordem é a de inclusão, mesmo quando
+   * o arquivo vem reordenado ou uma companheira foi removida.
+   * @param {CelestialBody[]} stars */
+  function describeSystem(stars) {
+    const inner = describePair(stars[0], stars[1]);
+    /** @type {Array<ReturnType<typeof describePair>>} */
+    const orbits = [inner];
+    let center = inner.center;
+    for (let i = 2; i < stars.length; i++) {
+      const orbit = describePair(center, stars[i]);
+      orbits.push(orbit);
+      center = orbit.center;
+    }
+    return { stars, orbits, inner, center };
+  }
+
+  /** @param {CelestialBody[]} bodies */
+  function stellarSystem(bodies) {
+    const members = stellarMembers(bodies);
+    if (!members) return null;
+    members.sort((a, b) => {
+      if (a.id === 'sun') return -1;
+      if (b.id === 'sun') return 1;
+      return companionNumber(a.id) - companionNumber(b.id) || a.id.localeCompare(b.id);
+    });
+    return describeSystem(members);
+  }
+
+  /** Referência osculante para diagnósticos e saltos keplerianos. Percorrer
+   * de fora para dentro até encontrar a estrela ou o grupo mais próximo.
+   * A integração em dias usa todas as atrações separadamente.
+   * @param {ReturnType<typeof describePair> | ReturnType<typeof describeSystem>} system
+   * @param {CelestialBody} body */
+  function orbitalReference(system, body) {
+    const orbits = 'orbits' in system ? system.orbits : [system];
+    for (let i = orbits.length - 1; i >= 0; i--) {
+      const { primary, companion, distanceAu, center } = orbits[i];
+      const outer = Math.hypot(...body.position.map((x, k) => x - companion.position[k]));
+      if (outer < distanceAu / 2) return companion;
+      const inner = Math.hypot(...body.position.map((x, k) => x - primary.position[k]));
+      if (inner >= distanceAu / 2) return center;
+      if (i === 0) return primary;
+    }
+    return system.center;
+  }
+
+  /** Verificar a fusão de todas as componentes para que até um encontro
+   * em sequência produza um corpo que caiba no arquivo do cenário.
+   * @param {CelestialBody[]} stars */
+  function checkMergerLimits(stars) {
+    if (stars.reduce((sum, star) => sum + star.mass, 0) > 600)
+      throw new Error('A massa combinada não pode ultrapassar 600 M☉.');
+    if (stars.reduce((sum, star) => sum + luminositySolar(star), 0) > 1e8)
+      throw new Error('A luminosidade combinada ultrapassa 100 milhões de L☉.');
+    if (Math.cbrt(stars.reduce((sum, star) => sum + star.radius ** 3, 0)) > 1e9)
+      throw new Error('O raio da fusão ultrapassaria o limite do cenário.');
+  }
+
+  /** @param {CelestialBody[]} bodies
+   * @param {import('../../types/commands').StellarCompanionInput} input */
+  function newCompanion(bodies, input) {
+    const name = typeof input.name === 'string' ? input.name.trim() : '';
+    if (!name || name.length > 40) throw new Error('Use um nome de 1 a 40 caracteres.');
+    const duplicate = bodies.find((b) => b.name.toLowerCase() === name.toLowerCase());
+    if (duplicate)
+      throw new Error(
+        duplicate.kind === 'star'
+          ? 'Já existe outra estrela com esse nome.'
+          : 'Escolha um nome diferente dos outros corpos.',
+      );
+    const mass = validateNumber(input.mass, 'Massa solar', 0.001, 600);
+    if (input.brownDwarf != null && (input.brownDwarf !== true || !brownDwarfMass(mass)))
+      throw new Error('Use de 0,012 a 0,08 M☉ para uma anã marrom.');
+    // Usar o modelo da bancada sem copiar atividade, composição ou reservas da primária.
+    return predictStar(
+      {
+        id: nextCompanionId(bodies),
+        name,
+        kind: 'star',
+        color: '#ffdf9d',
+        binary_companion: true,
+        ...(input.brownDwarf ? { brown_dwarf: true } : {}),
+        mass: 1,
+        radius: SOLAR_RADIUS_KM,
+        position: [0, 0, 0],
+        velocity: [0, 0, 0],
+      },
+      {
+        kind: 'star',
+        mode: 'free',
+        mass,
+        radius: input.radius,
+        temperature: input.temperature,
+        period: 25.05,
+      },
+      0,
+    );
+  }
+
+  /** @param {CelestialBody[]} bodies
+   * @param {import('../../types/commands').CommandData['stellar-binary']} input */
+  function predictBinary(bodies, input) {
+    const host = bodies.find((body) => body.id === 'sun');
+    if (!host || host.kind !== 'star' || !(host.mass > 0))
+      throw new Error('Escolha um sistema com uma estrela central.');
+    const system = stellarSystem(bodies);
+    const members = system?.stars ?? [host];
+    if (bodies.some((body) => body.kind === 'star' && !members.includes(body)))
+      throw new Error('Já existe outra estrela fora do grupo criado na bancada.');
+    if (bodies.length >= 1000 || bodies.filter((b) => !b.catalog).length >= 60)
+      throw new Error('Sem espaço para mais um corpo dinâmico.');
+    const companion = newCompanion(bodies, input);
+    checkMergerLimits([...members, companion]);
+    const distance = validateNumber(input.separationAu, 'Separação em UA', 0.0001, 1000);
+    if (!system && distance <= (host.radius + companion.radius) / KM_PER_AU)
+      throw new Error('As superfícies se tocam. Aumente a separação ou reduza os raios.');
+    const phase = degreesToRadians(validateNumber(input.phaseDegrees, 'Fase em graus', -360, 360));
+    const ratio = validateNumber(input.speedRatio, 'Velocidade relativa à circular', 0.01, 1.4);
+    const center = system?.center ?? host;
+    const mass = center.mass + companion.mass;
+    const speed = ratio * Math.sqrt((G * mass) / distance);
+    const direction = [Math.cos(phase), Math.sin(phase), 0];
+    const tangent = [-Math.sin(phase), Math.cos(phase), 0];
+    // Aplicar o mesmo recuo a todas as estrelas internas preserva os vetores
+    // relativos e o movimento do baricentro, sem deslocar planetas nem luas.
+    const stars = [...members, companion].map((star) => {
+      const adding = star === companion;
+      const origin = adding ? center : star;
+      const weight = (adding ? center.mass : -companion.mass) / mass;
+      return {
+        ...star,
+        position: mapVector(origin.position, (x, k) => x + weight * distance * direction[k]),
+        velocity: mapVector(origin.velocity, (v, k) => v + weight * speed * tangent[k]),
+      };
+    });
+    const others = bodies.filter((body) => !members.includes(body));
+    for (const star of stars) {
+      for (const body of others) {
+        const gap = Math.hypot(...star.position.map((x, k) => x - body.position[k]));
+        if (gap <= (star.radius + body.radius) / KM_PER_AU)
+          throw new Error(star.name + ' atingiria ' + body.name + '. Mude a separação ou a fase.');
+      }
+      others.push(star);
+    }
+    const preview = describeSystem(stars);
+    const outer = preview.orbits[preview.orbits.length - 1];
+    if (!system && outer.periapsisAu <= outer.contactAu)
+      throw new Error('Haveria contato no periastro. Aumente a velocidade em direção a 1×.');
+    // Manter os campos da prévia binária na órbita que acaba de ser configurada.
+    return { ...outer, ...preview };
+  }
+
+  /** Queda radial com a velocidade de escape, mantendo o momento do par.
+   * A duração é a integral de dr / sqrt(2GM/r) até o toque das fotosferas.
+   * Serve para enquadrar o avanço, o contato é resolvido pelo motor de colisões.
+   * @param {NonNullable<ReturnType<typeof stellarPair>>} pair */
+  function headOnApproach(pair) {
+    const { primary, companion, center, fraction, separation, distanceAu, contactAu } = pair;
+    checkMergerLimits([primary, companion]);
+    if (distanceAu <= contactAu) throw new Error('As estrelas já estão em contato.');
+    const escapeSpeed = Math.sqrt((2 * G * center.mass) / distanceAu);
+    const speeds = [-fraction, 1 - fraction].map((weight) =>
+      mapVector(center.velocity, (v, k) => v - (weight * escapeSpeed * separation[k]) / distanceAu),
+    );
+    const days = (2 * (distanceAu ** 1.5 - contactAu ** 1.5)) / (3 * Math.sqrt(2 * G * center.mass));
+    return { speeds, days };
+  }
+
+  /** @import {CelestialBody,Vector3} from '../../types/simulation' */
+
+  /** @param {CelestialBody} body */
+  function launchable(body) {
+    return (
+      ['planet', 'moon', 'asteroid', 'comet'].includes(body.kind) &&
+      !body.debris &&
+      !body.stream &&
+      body.mass > 0
+    );
+  }
+
+  /** @typedef {import('../../types/commands').CommandData['stellar-launch']} Launch */
+
+  /** As entradas planetárias usam M⊕ e km. Os perfis da bancada usam M☉ e R☉.
+   * @param {CelestialBody[]} bodies
+   * @param {Launch} input */
+  function prepareProjectile(bodies, input) {
+    if ('companion' in input) {
+      if (input.source !== '' || input.mode !== 'free' || !input.companion)
+        throw new Error('Escolha uma nova companheira no modo livre.');
+      const companion = newCompanion(bodies, input.companion);
+      checkMergerLimits([...bodies.filter((body) => body.kind === 'star'), companion]);
+      return {
+        source: undefined,
+        companion,
+        mass: companion.mass,
+        radius: companion.radius,
+        material: 'star',
+      };
+    }
+    const source = bodies.find((b) => b.id === input.source);
+    if (input.source !== '' && (!source || !launchable(source)))
+      throw new Error('Projétil indisponível.');
+    if (
+      !['physical', 'free'].includes(input.mode) ||
+      !['rock', 'air', 'gas'].includes(input.material)
+    )
+      throw new Error('Modo ou material inválido.');
+    const mass =
+      validateNumber(input.mass, 'Massa terrestre', 1e-15, 4000) * EARTH_MASS_IN_SOLAR_MASSES;
+    const radius = validateNumber(input.radius, 'Raio em km', 0.001, 200000);
+    return { source, companion: undefined, mass, radius, material: input.material };
+  }
+
+  /** @param {CelestialBody[]} bodies
+   * @param {Launch} input */
+  function predictEncounter(bodies, input) {
+    const star = bodies.find((b) => b.id === 'sun');
+    if (!star || star.kind !== 'star')
+      throw new Error('O lançamento exige uma estrela com fotosfera.');
+    const { source, companion, mass, radius, material } = prepareProjectile(bodies, input);
+    const speed = kmPerSecondToAuPerDay(validateNumber(input.speed, 'Velocidade em km/s', 1, 10000));
+    const direction = degreesToRadians(validateNumber(input.direction, 'Direção', -360, 360));
+    const angle = degreesToRadians(validateNumber(input.angle, 'Incidência', 0, 90));
+    const clearance = validateNumber(input.clearance, 'Folga em raios estelares', 0, 4);
+    const hit = clearance === 0;
+    const distanceKm = star.radius * (1 + clearance) + radius;
+    const closest = distanceKm / KM_PER_AU;
+    const start = (6 * (star.radius + radius)) / KM_PER_AU;
+    const mu = G * (star.mass + mass);
+    // Energia específica e momento angular fixam o primeiro contato na perna
+    // de entrada, inclusive na tangência. Na passagem, a mira fixa o periastro.
+    const terminalSpeed = Math.sqrt(speed ** 2 + 2 * mu * (1 / closest - 1 / start));
+    const momentum = closest * terminalSpeed * (hit ? Math.sin(angle) : 1);
+    const { path, incoming, outgoing } = encounterArc({
+      start,
+      closest,
+      speed,
+      direction,
+      mu,
+      momentum,
+      hit,
+    });
+    // O limite de Roche e a ejeção de fragmentos valem só para projéteis planetários.
+    const rocheKm = companion
+      ? 0
+      : (material === 'gas' ? 2.44 : 1.26) * radius * Math.cbrt(star.mass / mass);
+    const fragmented = rocheKm > distanceKm;
+    const energy = hit
+      ? ((0.5 * SOLAR_MASS_KG * mass * star.mass) / (star.mass + mass)) *
+        auPerDayToMetersPerSecond(terminalSpeed) ** 2
+      : 0;
+    // Fração ilustrativa limitada, crescente com a energia e a incidência rasante.
+    const bindingEnergy =
+      mass * SOLAR_MASS_KG * auPerDayToMetersPerSecond(Math.sqrt(mu / closest)) ** 2;
+    const ejected = companion
+      ? 0
+      : mass * Math.min(0.45, (energy / bindingEnergy) * (0.05 + 0.1 * Math.sin(angle) ** 2));
+    const incorporated = hit ? mass - ejected : 0;
+    if (star.mass + incorporated > 600) throw new Error('Massa final acima de 600 M☉.');
+    if (
+      !hit &&
+      ((!source && bodies.length >= 1000) ||
+        ((!source || source.catalog) && bodies.filter((b) => !b.catalog).length >= 60))
+    )
+      throw new Error('Sem espaço para mais um corpo dinâmico.');
+    // A ejeção é isotrópica no referencial do centro de massa. Na passagem
+    // o recuo compensa a deflexão do projétil na bancada.
+    const velocity = mapVector(
+      star.velocity,
+      (v, k) => v + (mass / (star.mass + mass)) * (incoming[k] - (hit ? 0 : outgoing[k])),
+    );
+    const properties =
+      companion && hit ? stellarMerger(star, companion, energy) : { mass: star.mass + incorporated };
+    const { result, captured } = predictExpansion(star, bodies, { ...star, ...properties, velocity });
+    /** @type {NonNullable<import('../../types/simulation').Scenario['stellar_experiment']>['encounter']} */
+    const report = {
+      name: companion?.name ?? source?.name ?? 'Projétil estelar',
+      fragmented,
+      distanceKm,
+      incorporated,
+      ejected,
+      energy,
+    };
+    if (companion) {
+      const beforeK = stellarValues(star).temperature;
+      report.stellar = {
+        kind: companion.brown_dwarf ? 'brown-dwarf' : 'star',
+        speedKms: auPerDayToKmPerSecond(terminalSpeed),
+        beforeK,
+        afterK: stellarValues(result).temperature,
+      };
+    }
+    return {
+      star,
+      source,
+      companion,
+      result,
+      captured,
+      merger: companion && hit ? result : undefined,
+      mass,
+      radius,
+      path,
+      report,
+      rocheKm,
+      material,
+      incoming,
+      outgoing,
+    };
+  }
+
+  /** @param {{start:number,closest:number,speed:number,direction:number,mu:number,momentum:number,hit:boolean}} orbit */
+  function encounterArc({ start, closest, speed, direction, mu, momentum, hit }) {
+    if (momentum >= start * speed)
+      throw new Error('Aumente a velocidade ou reduza a folga ou o ângulo.');
+    const parameter = momentum ** 2 / mu;
+    const eccentricity = Math.hypot(
+      parameter / start - 1,
+      (momentum * Math.sqrt(speed ** 2 - (momentum / start) ** 2)) / mu,
+    );
+    /** @param {number} r */
+    const anomaly = (r) => Math.acos(Math.max(-1, Math.min(1, (parameter / r - 1) / eccentricity)));
+    const initial = anomaly(start);
+    // Amostrar em raio concentra pontos no periastro sem singularidade no tiro radial.
+    const path = [];
+    for (let i = 0; i <= (hit ? 120 : 240); i++) {
+      const u = Math.abs(i - 120) / 120;
+      // Entre dois horizontes a faixa de distâncias pode cobrir muitas ordens de grandeza.
+      const r =
+        start > closest * 100
+          ? closest * (start / closest) ** u
+          : closest + (start - closest) * u ** 2;
+      const theta = direction + initial + (i > 120 ? 1 : -1) * anomaly(r);
+      path.push({ x: r * Math.cos(theta), y: r * Math.sin(theta), r, theta });
+    }
+    /** @param {number} theta @param {number} sign @returns {Vector3} */
+    function velocity(theta, sign) {
+      const tangent = momentum / start;
+      const radial = sign * Math.sqrt(speed ** 2 - tangent ** 2);
+      return [
+        radial * Math.cos(theta) - tangent * Math.sin(theta),
+        radial * Math.sin(theta) + tangent * Math.cos(theta),
+        0,
+      ];
+    }
+    return {
+      path,
+      incoming: velocity(direction, -1),
+      outgoing: velocity(path[path.length - 1].theta, 1),
+    };
+  }
+
   /** @param {import('../../types/simulation').SimulationState} state
    * @param {import('../../types/commands').CommandData['stellar']} input */
   function applyStellarExperiment(state, input) {
     const star = state.bodies.find((body) => body.id === 'sun');
     if (!star) throw new Error('O sistema não tem estrela central.');
-    const { result, captured } = predictExperiment(star, state.bodies, input);
+    const { result, captured } = predictExperiment(star, state.bodies, input, state.time);
     state.stellar_experiment = {
       before: state.stellar_experiment?.before ?? cloneJson(state),
       mode: input.mode,
       activity: input.activity || null,
+      blackHole: result.kind === 'black_hole' ? state.stellar_experiment?.blackHole : undefined,
       captured: [
         ...(state.stellar_experiment?.captured ?? []),
         ...captured.map((body) => body.name),
@@ -425,14 +1009,16 @@
   /** @param {import('../../types/simulation').SimulationState} state
    * @param {import('../../types/commands').CommandData['stellar-launch']} input */
   function launchAtStar(state, input) {
-    const { star, source, mass, radius, path, report, incoming, outgoing } = predictEncounter(
-      state.bodies,
-      input,
-    );
-    const captured = report.incorporated > 0;
-    const removed = new Set(source && captured ? [source.id] : []);
-    for (const body of state.bodies)
-      if (body.parent === source?.id && source && captured) removed.add(body.id);
+    const { star, source, companion, result, captured, mass, radius, path, report, outgoing } =
+      predictEncounter(state.bodies, input);
+    const hit = report.incorporated > 0;
+    // Validar a explosão antes de remover o projétil ou aplicar o recuo.
+    const explosion = hit && input.supernova ? predictSupernova(result, input.supernova) : null;
+    const removed = new Set(captured.map((body) => body.id));
+    if (source && hit) {
+      removed.add(source.id);
+      for (const body of state.bodies) if (body.parent === source.id) removed.add(body.id);
+    }
     state.stellar_experiment = {
       before: state.stellar_experiment?.before ?? cloneJson(state),
       mode: input.mode,
@@ -442,31 +1028,46 @@
         ...state.bodies.filter((b) => removed.has(b.id)).map((b) => b.name),
       ].slice(-1e3),
       encounter: report,
+      supernova: explosion?.report,
     };
-    // A ejeção é isotrópica no referencial do centro de massa. Na passagem
-    // o recuo compensa a deflexão do projétil na bancada.
-    star.velocity = mapVector(
-      star.velocity,
-      (v, k) => v + (mass / (star.mass + mass)) * (incoming[k] - (captured ? 0 : outgoing[k])),
-    );
-    star.mass += report.incorporated;
-    if (captured) {
+    Object.assign(star, explosion?.result ?? result);
+    if (hit) {
       state.bodies = state.bodies.filter((b) => !removed.has(b.id));
       return;
     }
+    finishPassage(
+      state,
+      star,
+      source,
+      companion ?? {
+        id: source?.id ?? '',
+        name: report.name,
+        color: '#efb780',
+        kind: 'planet',
+        ...source,
+        mass,
+        radius,
+        position: star.position,
+        velocity: star.velocity,
+      },
+      path[path.length - 1],
+      outgoing,
+    );
+  }
+
+  /** @param {import('../../types/simulation').SimulationState} state
+   * @param {import('../../types/simulation').CelestialBody} star
+   * @param {import('../../types/simulation').CelestialBody | undefined} source
+   * @param {import('../../types/simulation').CelestialBody} projectile
+   * @param {{x:number,y:number}} end
+   * @param {import('../../types/simulation').Vector3} outgoing */
+  function finishPassage(state, star, source, projectile, end, outgoing) {
     let serial = 1;
     while (state.bodies.some((b) => b.id === 'stellar-projectile-' + serial)) serial++;
-    const id = 'stellar-projectile-' + serial;
-    const end = path[path.length - 1];
-    /** @type {import('../../types/simulation').CelestialBody} */
     const body = {
-      id,
-      name: report.name,
-      color: '#efb780',
-      kind: 'planet',
-      ...source,
-      mass,
-      radius,
+      ...projectile,
+      id:
+        source?.id ?? (projectile.binary_companion ? projectile.id : 'stellar-projectile-' + serial),
       position: mapVector(star.position, (x, k) => x + [end.x, end.y, 0][k]),
       velocity: mapVector(star.velocity, (v, k) => v + outgoing[k]),
     };
@@ -480,6 +1081,228 @@
       }
       state.bodies[state.bodies.indexOf(source)] = body;
     } else state.bodies.push(body);
+  }
+
+  /** @param {import('../../types/simulation').SimulationState} state
+   * @param {import('../../types/commands').CommandData['supernova']} input */
+  function explodeStar(state, input) {
+    const star = state.bodies.find((body) => body.id === 'sun');
+    if (!star) throw new Error('O sistema não tem estrela central.');
+    const { report, result } = predictSupernova(star, input);
+    state.stellar_experiment = {
+      before: state.stellar_experiment?.before ?? cloneJson(state),
+      mode: 'free',
+      activity: null,
+      captured: state.stellar_experiment?.captured ?? [],
+      supernova: report,
+    };
+    Object.assign(star, result);
+  }
+
+  /** @param {import('../../types/simulation').SimulationState} state
+   * @param {import('../../types/commands').CommandData['kilonova']} input */
+  function mergeNeutronStars(state, input) {
+    const star = state.bodies.find((body) => body.id === 'sun');
+    if (!star) throw new Error('O sistema não tem estrela central.');
+    const { report, result } = predictKilonova(star, input, state.time);
+    state.stellar_experiment = {
+      before: state.stellar_experiment?.before ?? cloneJson(state),
+      mode: 'free',
+      activity: null,
+      captured: state.stellar_experiment?.captured ?? [],
+      kilonova: report,
+    };
+    Object.assign(star, result);
+  }
+
+  /** @import {CelestialBody, BlackHoleEncounter} from '../../types/simulation' */
+  /** @typedef {import('../../types/commands').CommandData['black-hole-encounter']} EncounterInput */
+
+  /** @param {CelestialBody} center
+   * @param {CelestialBody} body */
+  function canApproach(center, body) {
+    if (center.id === body.id || !(body.mass > 0)) return false;
+    if (body.kind === 'black_hole') return body.mass >= 0.001;
+    return center.kind === 'black_hole' && (body.kind === 'star' || launchable(body));
+  }
+
+  /** @param {CelestialBody} center
+   * @param {CelestialBody[]} bodies
+   * @param {EncounterInput} input
+   * @returns {CelestialBody} */
+  function companion(center, bodies, input) {
+    if (input.projectile === 'existing') {
+      const source = bodies.find((body) => body.id === input.source);
+      if (!source || !canApproach(center, source))
+        throw new Error('Corpo indisponível para o encontro.');
+      return source;
+    }
+    const location = { id: '', position: center.position, velocity: center.velocity };
+    if (input.projectile === 'star' && center.kind === 'black_hole')
+      return {
+        ...location,
+        kind: 'star',
+        name: 'Estrela solar',
+        mass: 1,
+        radius: SOLAR_RADIUS_KM,
+        luminosity_solar: 1,
+        color: '#ffdf9d',
+      };
+    if (input.projectile !== 'black_hole') throw new Error('O encontro exige um buraco negro.');
+    const mass = validateNumber(input.mass, 'Massa do buraco negro', 0.001, 600);
+    return {
+      ...location,
+      kind: 'black_hole',
+      name: 'Buraco negro',
+      mass,
+      radius: schwarzschildKm(mass),
+      luminosity_solar: 0,
+      color: '#ffb653',
+    };
+  }
+
+  /** @param {CelestialBody[]} bodies
+   * @param {EncounterInput} input
+   * @param {number} time */
+  function predictBlackHoleEncounter(bodies, input, time) {
+    const center = bodies.find((body) => body.id === 'sun');
+    if (!center || !['star', 'black_hole'].includes(center.kind))
+      throw new Error('Escolha uma estrela ou um buraco negro central.');
+    const projectile = companion(center, bodies, input);
+    const limits = encounterLimits(center, projectile);
+    const { other, binary, contactKm, thresholdKm } = limits;
+    const periapsisKm = thresholdKm * validateNumber(input.periapsis, 'Periastro', 0, 4);
+    const speedRatio = validateNumber(input.speedRatio, 'Velocidade relativa à de escape', 0.65, 2);
+    const direction = degreesToRadians(validateNumber(input.direction, 'Direção', -360, 360));
+    const total = center.mass + projectile.mass;
+    const mu = G * total;
+    // A distância inicial mínima evita inserir um par de buracos negros na
+    // órbita comum a poucos km do periastro. O trecho próximo é analítico.
+    const start = Math.max((8 * thresholdKm) / KM_PER_AU, 0.08 * Math.cbrt(total));
+    const speed = speedRatio * Math.sqrt((2 * mu) / start);
+    const specificEnergy = ((speedRatio ** 2 - 1) * mu) / start;
+    const periapsis = periapsisKm / KM_PER_AU;
+    const momentum = Math.sqrt(2 * periapsis * (mu + specificEnergy * periapsis));
+    const hit = periapsisKm <= thresholdKm;
+    const closest = Math.max(periapsisKm, thresholdKm) / KM_PER_AU;
+    const arc = encounterArc({ start, closest, speed, direction, mu, momentum, hit });
+    const captured = hit ? massTransfer(limits, periapsisKm, specificEnergy) : 0;
+    const remnant = hit ? accretingRemnant(limits, captured, time) : null;
+    if (remnant && remnant.mass > 600) throw new Error('Massa final acima de 600 M☉.');
+    if (
+      !hit &&
+      ((!projectile.id && bodies.length >= 1000) ||
+        ((!projectile.id || projectile.catalog) && bodies.filter((b) => !b.catalog).length >= 60))
+    )
+      throw new Error('Sem espaço para mais um corpo dinâmico.');
+
+    /** @type {BlackHoleEncounter} */
+    const report = {
+      name: hit ? other.name : projectile.name,
+      outcome: !hit
+        ? speedRatio >= 1
+          ? 'escape'
+          : 'flyby'
+        : binary
+          ? 'merger'
+          : periapsisKm <= contactKm
+            ? 'capture'
+            : 'disruption',
+      periapsisKm,
+      thresholdKm,
+      speedKms: auPerDayToKmPerSecond(speed),
+      captured,
+      ejected: hit ? other.mass - captured : 0,
+    };
+    return { center, projectile, limits, report, remnant, ...arc };
+  }
+
+  /** @import {SimulationState} from '../../types/simulation' */
+
+  /** @param {SimulationState} state
+   * @param {import('../../types/commands').CommandData['black-hole-encounter']} input */
+  function encounterBlackHole(state, input) {
+    const { center, projectile, remnant, report, path, incoming, outgoing } =
+      predictBlackHoleEncounter(state.bodies, input, state.time);
+    const source = input.projectile === 'existing' ? projectile : undefined;
+    const previous = state.stellar_experiment;
+    state.stellar_experiment = {
+      before: previous?.before ?? cloneJson(state),
+      mode: 'free',
+      activity: null,
+      captured: [...(previous?.captured ?? []), ...(report.captured ? [report.name] : [])].slice(
+        -1e3,
+      ),
+      blackHole: report,
+    };
+    // Como nos lançamentos estelares, a bancada impõe o vetor relativo inicial.
+    // O material ejetado leva a velocidade do baricentro (sem impulso assimétrico).
+    const fraction = projectile.mass / (center.mass + projectile.mass);
+    center.velocity = mapVector(
+      center.velocity,
+      (v, k) => v + fraction * (incoming[k] - (remnant ? 0 : outgoing[k])),
+    );
+    if (!remnant) {
+      finishPassage(state, center, source, projectile, path[path.length - 1], outgoing);
+      return;
+    }
+    // O centro continua identificável como 'sun' mesmo quando a vítima foi a estrela.
+    Object.assign(center, remnant);
+    if (!source) return;
+    const removed = new Set([source.id]);
+    for (const body of state.bodies) {
+      if (body.parent !== source.id) continue;
+      if (body.catalog) removed.add(body.id);
+      else delete body.parent;
+    }
+    state.bodies = state.bodies.filter((body) => !removed.has(body.id));
+  }
+
+  /** @import {SimulationState} from '../../types/simulation' */
+
+  /** @param {SimulationState} state
+   * @param {import('../../types/commands').CommandData['stellar-binary']} input */
+  function createStellarBinary(state, input) {
+    const { stars, companion } = predictBinary(state.bodies, input);
+    const experiment = state.stellar_experiment;
+    state.stellar_experiment = {
+      before: experiment?.before ?? cloneJson(state),
+      beforeBinaryImpact: experiment?.beforeBinaryImpact,
+      mode: 'free',
+      activity: experiment?.activity ?? null,
+      captured: experiment?.captured ?? [],
+    };
+    const updated = new Map(stars.map((star) => [star.id, star]));
+    state.bodies = state.bodies.map((body) => updated.get(body.id) ?? body);
+    state.bodies.push(companion);
+  }
+
+  /** @param {SimulationState} state */
+  function directBinaryImpact(state) {
+    const pair = stellarSystem(state.bodies)?.inner;
+    if (!pair) throw new Error('Crie o sistema binário antes de provocar a colisão.');
+    if (!state.collisions) throw new Error('Ative as colisões no cenário.');
+    const { speeds, days } = headOnApproach(pair);
+    // Um único nível adicional, sem copiar recursivamente o experimento original.
+    const checkpoint = cloneJson({ ...state, stellar_experiment: null });
+    if (state.stellar_experiment) {
+      state.stellar_experiment.beforeBinaryImpact ??= checkpoint;
+    } else {
+      state.stellar_experiment = { before: checkpoint, mode: 'free', activity: null, captured: [] };
+    }
+    [pair.primary.velocity, pair.companion.velocity] = speeds;
+    return days;
+  }
+
+  /** @param {SimulationState} state */
+  function undoStellarExperiment(state) {
+    const experiment = state.stellar_experiment;
+    if (!experiment) throw new Error('Não há experimento estelar para desfazer.');
+    const { beforeBinaryImpact, ...original } = experiment;
+    Object.assign(state, beforeBinaryImpact ?? experiment.before, {
+      revision: state.revision,
+      stellar_experiment: beforeBinaryImpact ? original : null,
+    });
   }
 
   /** @import {Vector3} from '../../types/simulation' */
@@ -628,7 +1451,77 @@
     return { a, e, period, mean, u, v };
   }
 
-  // Long jumps and debris trajectories use two-body motion. Regular steps use Verlet.
+  // Perto da parábola, calcular a anomalia por sqrt(|1-e²|) perde precisão.
+  // Resolver o tempo de voo em variável universal χ, inclusive em energia zero.
+  // Os termos de Stumpff já incluem os fatores χ² e χ³, respectivamente.
+  /** @param {number} chi @param {number} inverseAxis */
+  function universalTerms(chi, inverseAxis) {
+    const z = inverseAxis * chi ** 2;
+    if (Math.abs(z) < 0.001)
+      return {
+        second: chi ** 2 * (1 / 2 - z / 24 + z ** 2 / 720 - z ** 3 / 40320),
+        third: chi ** 3 * (1 / 6 - z / 120 + z ** 2 / 5040 - z ** 3 / 362880),
+      };
+    const angle = Math.sqrt(Math.abs(z));
+    const cosine = z > 0 ? Math.cos(angle) : Math.cosh(angle);
+    const sine = z > 0 ? Math.sin(angle) : Math.sinh(angle);
+    return {
+      second: (1 - cosine) / inverseAxis,
+      third: (chi * (1 - sine / angle)) / inverseAxis,
+    };
+  }
+
+  /** @param {Vector3} position
+   * @param {Vector3} velocity
+   * @param {number} mu
+   * @param {number} days
+   * @returns {OrbitStep} */
+  function nearParabolicDrift(position, velocity, mu, days) {
+    const initialRadius = Math.hypot(...position);
+    const rootMu = Math.sqrt(mu);
+    const radial = dot(position, velocity) / rootMu;
+    const inverseAxis = 2 / initialRadius - dot(velocity, velocity) / mu;
+    const shape = 1 - inverseAxis * initialRadius;
+    const period = inverseAxis > 0 ? (2 * Math.PI) / (rootMu * inverseAxis ** 1.5) : Infinity;
+    const elapsed = days % period;
+    const target = rootMu * elapsed;
+    /** @param {number} chi */
+    function equation(chi) {
+      const { second, third } = universalTerms(chi, inverseAxis);
+      const residual = initialRadius * chi + radial * second + shape * third - target;
+      // A derivada é o raio orbital. Manter a raiz cercada evita que uma
+      // iteração de Newton junto ao periastro ultrapasse a outra extremidade.
+      const radius = initialRadius + radial * (chi - inverseAxis * third) + shape * second;
+      return { residual, radius };
+    }
+    const sign = elapsed < 0 ? -1 : 1;
+    let high = Math.min(Math.abs(target) / initialRadius, Math.cbrt(6 * Math.abs(target)));
+    for (let i = 0; i < 64 && sign * equation(sign * high).residual < 0; i++) high *= 2;
+    let low = 0;
+    let estimate = high * 0.5;
+    for (let i = 0; i < 60; i++) {
+      const { residual, radius } = equation(sign * estimate);
+      if (Math.abs(residual) <= Math.abs(target) * 2e-15) break;
+      if (sign * residual > 0) high = estimate;
+      else low = estimate;
+      const next = estimate - (sign * residual) / radius;
+      estimate = next > low && next < high ? next : (low + high) / 2;
+    }
+    const chi = sign * estimate;
+    const { second, third } = universalTerms(chi, inverseAxis);
+    const f = 1 - second / initialRadius;
+    const g = elapsed - third / rootMu;
+    const nextPosition = mapVector(position, (x, k) => f * x + g * velocity[k]);
+    const radius = Math.hypot(...nextPosition);
+    const fdot = (rootMu * (inverseAxis * third - chi)) / (initialRadius * radius);
+    const gdot = 1 - second / radius;
+    return {
+      position: nextPosition,
+      velocity: mapVector(velocity, (v, k) => fdot * position[k] + gdot * v),
+    };
+  }
+
+  // Long jumps, debris and close black hole pairs use two-body motion.
   /** @param {Vector3} position Posição relativa em UA.
    * @param {Vector3} velocity Velocidade relativa em UA por dia.
    * @param {number} gravitationalParameter Parâmetro gravitacional em UA³ por dia².
@@ -641,7 +1534,18 @@
       velocity: [...velocity],
     });
     const orbit = instantaneousOrbit(position, velocity, gravitationalParameter);
-    if (!orbit) return linearMotion();
+    if (!orbit) {
+      if (
+        gravitationalParameter <= 0 ||
+        Math.hypot(...position) < 1e-12 ||
+        Math.hypot(...cross(position, velocity)) < 1e-14
+      )
+        return linearMotion();
+      const result = nearParabolicDrift(position, velocity, gravitationalParameter, days);
+      if (![...result.position, ...result.velocity].every(Number.isFinite))
+        throw new Error('Não foi possível calcular a passagem quase parabólica.');
+      return result;
+    }
     const { inverseSemiMajorAxis, eccentricity, periapsisAxis, transverseAxis } = orbit;
     let orbitalState;
     if (inverseSemiMajorAxis > 0 && eccentricity < 1) {
@@ -670,6 +1574,126 @@
     return result;
   }
 
+  /** @import { PhysicalBody, Vector3 } from '../../types/simulation' */
+  /** @param {readonly PhysicalBody[]} allBodies */
+  function totalEnergy(allBodies) {
+    const bodies = allBodies.filter((body) => !body.catalog);
+    let energy = 0;
+    for (let i = 0; i < bodies.length; i++) {
+      const firstBody = bodies[i];
+      energy +=
+        0.5 *
+        firstBody.mass *
+        firstBody.velocity.reduce((sum, component) => sum + component * component, 0);
+      for (let j = i + 1; j < bodies.length; j++) {
+        const secondBody = bodies[j];
+        const distance = Math.hypot(
+          ...firstBody.position.map((component, axis) => component - secondBody.position[axis]),
+        );
+        if (distance > 1e-12) energy -= (G * firstBody.mass * secondBody.mass) / distance;
+      }
+    }
+    return energy;
+  }
+
+  /** @param {readonly PhysicalBody[]} allBodies
+   * @param {readonly PhysicalBody[]} [binary] Par cuja atração mútua já é integrada por Kepler. */
+  function accelerationsFor(allBodies, binary) {
+    const bodies = allBodies.filter((body) => !body.catalog);
+    /** @type {Vector3[]} */
+    const accelerations = bodies.map(() => [0, 0, 0]);
+    for (let i = 0; i < bodies.length; i++)
+      for (let j = i + 1; j < bodies.length; j++) {
+        const firstBody = bodies[i];
+        const secondBody = bodies[j];
+        if (binary && firstBody === binary[0] && secondBody === binary[1]) continue;
+        const displacement = secondBody.position.map(
+          (component, axis) => component - firstBody.position[axis],
+        );
+        // Limit acceleration when bodies overlap during a collision.
+        const minimumDistance = Math.max(
+          ((firstBody.radius + secondBody.radius) / KM_PER_AU) * 0.1,
+          1e-9,
+        );
+        const distanceSquared = Math.max(
+          displacement.reduce((sum, component) => sum + component * component, 0),
+          minimumDistance * minimumDistance,
+        );
+        const gravityFactor = G / (distanceSquared * Math.sqrt(distanceSquared));
+        for (let axis = 0; axis < 3; axis++) {
+          accelerations[i][axis] += gravityFactor * secondBody.mass * displacement[axis];
+          accelerations[j][axis] -= gravityFactor * firstBody.mass * displacement[axis];
+        }
+      }
+    return accelerations;
+  }
+
+  /** @import {CelestialBody, Vector3} from '../../types/simulation' */
+
+  /** @param {CelestialBody[]} bodies */
+  function closestBinary(bodies) {
+    const holes = bodies.filter((body) => body.kind === 'black_hole' && body.mass > 0);
+    const neutrons = bodies.filter((body) => neutronKind(body.kind) && body.mass > 0);
+    // Prioridade aos pares compactos, que exigem passos muito menores. Manter a
+    // ordem dos corpos usada pela gravidade e pela detecção de contato.
+    const candidates =
+      holes.length >= 2 ? holes : neutrons.length >= 2 ? neutrons : stellarMembers(bodies);
+    if (!candidates || candidates.length === 2) return candidates;
+    // Só a interação mútua do par de menor tempo dinâmico sai da soma
+    // de acelerações. As demais, inclusive as perturbações sobre ele, ficam.
+    let fastest = Infinity;
+    let pair = null;
+    for (let i = 0; i < candidates.length; i++) {
+      for (let j = i + 1; j < candidates.length; j++) {
+        const first = candidates[i],
+          second = candidates[j];
+        const distance = Math.hypot(...first.position.map((x, k) => x - second.position[k]));
+        const timescaleSquared = distance ** 3 / (first.mass + second.mass);
+        if (timescaleSquared < fastest) {
+          fastest = timescaleSquared;
+          pair = [first, second];
+        }
+      }
+    }
+    return pair;
+  }
+
+  // Nas passagens de poucos quilômetros, um passo comum de Verlet pode inverter
+  // o sinal da energia. Aplicar meio impulso externo, propagar a órbita relativa
+  // e transportar o baricentro. O integrador aplica o outro meio impulso ao fim.
+  /** @param {CelestialBody[]} binary
+   * @param {CelestialBody[]} bodies
+   * @param {Vector3[]} external Acelerações sem a interação mútua do par.
+   * @param {number} days */
+  function binaryDrift(binary, bodies, external, days) {
+    const [a, b] = binary;
+    const total = a.mass + b.mass;
+    const mu = G * total;
+    const [va, vb] = binary.map((body) => {
+      const acceleration = external[bodies.indexOf(body)];
+      return mapVector(body.velocity, (v, k) => v + days * 0.5 * acceleration[k]);
+    });
+    const position = mapVector(b.position, (x, k) => x - a.position[k]);
+    const velocity = mapVector(vb, (v, k) => v - va[k]);
+    const distance = Math.hypot(...position);
+    const contact = (a.radius + b.radius) / KM_PER_AU;
+    if (distance <= contact) return null;
+    const momentum = cross(position, velocity);
+    const parameter = dot(momentum, momentum) / mu;
+    const inverseAxis = 2 / distance - dot(velocity, velocity) / mu;
+    const eccentricity = Math.sqrt(Math.max(0, 1 - parameter * inverseAxis));
+    // Se houver contato, preservar a detecção varrida e a hora da fusão.
+    if (parameter / (1 + eccentricity) <= contact) return null;
+    const relative = driftConic(position, velocity, mu, days);
+    const offset = b.mass / total;
+    const speed = mapVector(va, (v, k) => v + offset * (vb[k] - v));
+    const center = mapVector(a.position, (x, k) => x + offset * position[k] + days * speed[k]);
+    return [-offset, 1 - offset].map((weight) => ({
+      position: mapVector(center, (x, k) => x + weight * relative.position[k]),
+      velocity: mapVector(speed, (v, k) => v + weight * relative.velocity[k]),
+    }));
+  }
+
   /** @import {CelestialBody} from '../types/simulation' */
   /**
    * @param {InstanceType<ReturnType<typeof import('./simulation.js').createSimulation>>} simulation
@@ -680,17 +1704,29 @@
   function integrate(simulation, days, lab, collisions) {
     let remaining = days;
     let steps = 0;
-    let accelerations = simulation.acceleration();
     let bodies = simulation.state.bodies.filter((b) => !b.catalog);
+    let binary = closestBinary(bodies);
+    let accelerations = binary ? accelerationsFor(bodies, binary) : simulation.acceleration();
     const tides = collisions;
     let labTime = simulation.state.time;
+    let changedMass = false;
+    let measuring =
+      !!simulation.state.stellar_experiment ||
+      simulation.state.bodies.some((body) => body.environment?.stellar_effects);
+    /** @type {Map<string, number[]> | undefined} */
+    let startPositions;
     const evolveEnvironmentTo = (time, landings) => {
       const elapsed = time - labTime;
       if (elapsed <= 1e-12) return;
       const previous = simulation.state.time;
       try {
         simulation.state.time = time;
-        lab?.advance(simulation.state, elapsed, landings);
+        if (lab?.advance(simulation.state, elapsed, landings, startPositions)) {
+          changedMass = true;
+          bodies = simulation.state.bodies.filter((body) => !body.catalog);
+          simulation.state.revision++;
+        }
+        startPositions = undefined;
       } finally {
         simulation.state.time = previous;
       }
@@ -698,12 +1734,34 @@
     };
     const applyContact = (event, host, other) => {
       const atContact = { ...simulation.state, time: event.time };
+      if (isKilonovaContact(event)) {
+        measuring = true;
+        lab?.trackStellarWorlds(atContact, undefined, event);
+      }
       lab?.impact(host, event, atContact);
       if (other) lab?.impact(other, event, atContact);
     };
+    const sampleWorlds = () => {
+      const landings = [];
+      simulation.updateCatalog(landings);
+      evolveEnvironmentTo(simulation.state.time, landings);
+      // Retorno de matéria, escape de gás e ruptura de luas alteram as massas.
+      if ((landings.length || changedMass) && remaining > 1e-12)
+        accelerations = binary ? accelerationsFor(bodies, binary) : simulation.acceleration();
+      if (changedMass) simulation.referenceEnergy = simulation.energy();
+      changedMass = false;
+    };
     while (remaining > 1e-12 && steps < 1600) {
       const starts = new Map(bodies.map((b) => [b.id, [...b.position]]));
+      if (measuring && !startPositions) {
+        startPositions = starts;
+        for (const body of simulation.state.bodies)
+          if (body.catalog && body.environment?.stellar_exposure)
+            startPositions.set(body.id, [...body.position]);
+      }
+      let sampleDays = 1;
       let stepDays = Math.min(0.25, remaining);
+      let binaryStep = stepDays;
       /** @type {Array<[CelestialBody,CelestialBody,number]>} */
       const encounters = [];
       for (let i = 0; i < bodies.length; i++)
@@ -714,14 +1772,39 @@
             ...firstBody.position.map((x, k) => x - secondBody.position[k]),
           );
           const combinedMass = firstBody.mass + secondBody.mass;
-          if (combinedMass > 0 && separation > 1e-9)
-            stepDays = Math.min(
-              stepDays,
-              Math.max(
-                1e-5,
-                0.025 * Math.sqrt((separation * separation * separation) / (G * combinedMass)),
-              ),
+          if (binary && firstBody === binary[0] && secondBody === binary[1]) {
+            // Resolver o contato até escalas menores que um segundo, mesmo
+            // quando a separação for inferior ao piso dos passos planetários.
+            if (separation > 0)
+              binaryStep = Math.max(1e-13, 0.025 * Math.sqrt(separation ** 3 / (G * combinedMass)));
+            if (firstBody.kind === 'star' && bodies.length > 2) {
+              // Com outra estrela, resolver a perturbação sobre a órbita
+              // interna a cada ~0,05 rad de fase circular. A amostragem da
+              // iluminação mantém o limite de ~0,2 rad usado no par isolado.
+              const perturbed = bodies.some(
+                (body) => body.kind === 'star' && body !== firstBody && body !== secondBody,
+              );
+              const phaseStep = Math.max(1e-5, binaryStep * (perturbed ? 2 : 8));
+              stepDays = Math.min(stepDays, phaseStep);
+              sampleDays = Math.min(sampleDays, Math.max(1e-5, binaryStep * 8));
+            }
+          } else if (combinedMass > 0 && separation > 1e-9) {
+            const pairStep = Math.max(
+              1e-5,
+              0.025 * Math.sqrt((separation * separation * separation) / (G * combinedMass)),
             );
+            stepDays = Math.min(stepDays, pairStep);
+            // Quatro passos locais correspondem a cerca de 0,1 rad numa
+            // órbita circular. Evita medir sempre a mesma fase em órbitas
+            // curtas e resolve a passagem pelo periastro nas excêntricas.
+            if (
+              measuring &&
+              pairStep * 4 < sampleDays &&
+              ((firstBody.environment?.stellar_exposure && luminositySolar(secondBody)) ||
+                (secondBody.environment?.stellar_exposure && luminositySolar(firstBody)))
+            )
+              sampleDays = pairStep * 4;
+          }
           if (
             (firstBody.kind === 'planet' || firstBody.kind === 'moon') &&
             (secondBody.kind === 'planet' || secondBody.kind === 'moon')
@@ -742,11 +1825,20 @@
               encounters.push([firstBody, secondBody, separation * KM_PER_AU]);
           }
         }
+      const drift = binary && binaryDrift(binary, bodies, accelerations, stepDays);
+      if (binary && !drift) {
+        stepDays = Math.min(stepDays, binaryStep);
+        accelerations = simulation.acceleration();
+      }
       for (let i = 0; i < bodies.length; i++)
         for (let k = 0; k < 3; k++) {
           bodies[i].velocity[k] += 0.5 * stepDays * accelerations[i][k];
           bodies[i].position[k] += stepDays * bodies[i].velocity[k];
         }
+      if (binary && drift) {
+        Object.assign(binary[0], drift[0]);
+        Object.assign(binary[1], drift[1]);
+      }
       // Integrate in simulated seconds, independently of cameras and render cadence.
       const strongest = new Map();
       for (const [a, b, start] of encounters) {
@@ -778,7 +1870,14 @@
         } else if (body.tidal_heating) delete body.tidal_heating;
       }
       const impacts = simulation.state.collisions
-        ? tides.fuse(simulation.state, starts, stepDays, evolveEnvironmentTo, applyContact)
+        ? tides.fuse(
+            simulation.state,
+            starts,
+            stepDays,
+            evolveEnvironmentTo,
+            applyContact,
+            drift ? binary : null,
+          )
         : [];
       if (impacts.length) {
         simulation.state.events = [...simulation.state.events, ...impacts].slice(-24);
@@ -786,21 +1885,67 @@
         simulation.state.revision++;
         bodies = simulation.state.bodies.filter((b) => !b.catalog);
       }
-      accelerations = simulation.acceleration();
+      accelerations = binary && drift ? accelerationsFor(bodies, binary) : simulation.acceleration();
       for (let i = 0; i < bodies.length; i++)
         for (let k = 0; k < 3; k++) bodies[i].velocity[k] += 0.5 * stepDays * accelerations[i][k];
       if (impacts.length) simulation.referenceEnergy = simulation.energy();
+      if (binary || impacts.length) {
+        const next = closestBinary(bodies);
+        if (!drift || next?.[0] !== binary?.[0] || next?.[1] !== binary?.[1])
+          accelerations = next ? accelerationsFor(bodies, next) : simulation.acceleration();
+        binary = next;
+      }
       simulation.state.time += stepDays;
+      advanceAccretion(bodies, simulation.state.time);
       remaining -= stepDays;
       steps++;
+      // Amostrar nos limites dos passos sem alterar a trajetória gravitacional.
+      if (measuring && remaining > 1e-12 && simulation.state.time - labTime >= sampleDays)
+        sampleWorlds();
     }
-    const landings = [];
-    simulation.updateCatalog(landings);
-    evolveEnvironmentTo(simulation.state.time, landings);
+    sampleWorlds();
     return days - remaining;
   }
 
+  /** @import {CelestialBody, StellarExposure} from '../../types/simulation' */
+
+  /** @param {CelestialBody} body */
+  function stellarSource(body) {
+    return body.kind === 'star' || compactKinds.includes(body.kind);
+  }
+
   /** @import {Vector3} from '../types/simulation' */
+
+  function primaryBody(bodies) {
+    return bodies.reduce(
+      (best, body) => (!body.catalog && (!best || body.mass > best.mass) ? body : best),
+      null,
+    );
+  }
+
+  // Um baricentro intermediário serve de referência para órbitas internas e
+  // planetas. Usar o próprio objeto como chave evita colisões com IDs do cenário.
+  function orbitKey(reference) {
+    return 'id' in reference ? reference.id : reference;
+  }
+
+  function advanceStellarOrbits(system, days, resolvedOrbits) {
+    // No salto longo, propagar as órbitas relativas de fora para dentro.
+    // Somar o deslocamento do grupo antes de separar suas duas componentes.
+    for (let i = system.orbits.length - 1; i >= 0; i--) {
+      const orbit = system.orbits[i];
+      const center = resolvedOrbits.get(orbit.center);
+      const relative = driftConic(orbit.separation, orbit.relative, G * orbit.center.mass, days);
+      for (const component of [orbit.primary, orbit.companion]) {
+        const weight = component === orbit.primary ? -orbit.fraction : 1 - orbit.fraction;
+        resolvedOrbits.set(orbitKey(component), {
+          position: mapVector(relative.position, (x, k) => center.position[k] + weight * x),
+          velocity: mapVector(relative.velocity, (v, k) => center.velocity[k] + weight * v),
+        });
+      }
+    }
+  }
+
   /**
    * @param {InstanceType<ReturnType<typeof import('./simulation.js').createSimulation>>} simulation
    * @param {number} days
@@ -808,7 +1953,8 @@
    */
   function jumpOrbits(simulation, days, landings) {
     const bodies = simulation.state.bodies.filter((b) => !b.catalog);
-    const primary = bodies.reduce((a, b) => (!a || b.mass > a.mass ? b : a), null);
+    const system = stellarSystem(bodies);
+    const primary = system?.stars[0] ?? primaryBody(bodies);
     for (const b of bodies) if (b.tidal_heating) delete b.tidal_heating;
     if (!primary || primary.mass <= 0) {
       for (const b of bodies) b.position = mapVector(b.position, (v, k) => v + b.velocity[k] * days);
@@ -828,10 +1974,14 @@
     /** @type {Map<string,ReturnType<typeof driftConic>>} */
     const relativeOrbits = new Map();
     const parents = new Map();
+    /** @type {Map<string | object, {position:Vector3,velocity:Vector3}>} */
+    const resolvedOrbits = new Map();
+    resolvedOrbits.set(system?.center ?? primary.id, { position: [0, 0, 0], velocity: [0, 0, 0] });
+    if (system) advanceStellarOrbits(system, days, resolvedOrbits);
     for (const b of bodies) {
-      if (b === primary) continue;
-      const parent = bodiesById.get(b.parent) || primary;
-      parents.set(b.id, parent.id);
+      if (resolvedOrbits.has(b.id)) continue;
+      const parent = bodiesById.get(b.parent) || (system ? orbitalReference(system, b) : primary);
+      parents.set(b.id, orbitKey(parent));
       relativeOrbits.set(
         b.id,
         driftConic(
@@ -842,8 +1992,6 @@
         ),
       );
     }
-    /** @type {Map<string, {position:Vector3,velocity:Vector3}>} */
-    const resolvedOrbits = new Map([[primary.id, { position: [0, 0, 0], velocity: [0, 0, 0] }]]);
     const resolve = (id, visiting = new Set()) => {
       if (resolvedOrbits.has(id)) return resolvedOrbits.get(id);
       if (visiting.has(id)) throw new Error('O cenário contém um ciclo entre corpos principais.');
@@ -885,15 +2033,18 @@
       b.velocity = mapVector(b.velocity, (v, k) => v + host.velocity[k] - oldVelocity[k]);
     }
     simulation.state.time += days;
+    advanceAccretion(bodies, simulation.state.time);
     simulation.updateCatalog(landings);
-    const overrides = {};
-    if (primary.id === 'sun') {
+    const overrides = Object.create(null);
+    // Os emissores se movem em torno do centro. Medir cada um nas
+    // posições da amostra, sem atribuir à primária o fluxo de um foco fixo.
+    if (!system && stellarSource(primary)) {
+      const luminosityWatts = luminositySolar(primary) * SOLAR_LUMINOSITY_W;
       for (const [id, orbit] of relativeOrbits)
-        if (parents.get(id) === 'sun' && orbit.solarDistance) {
+        if (parents.get(id) === primary.id && orbit.solarDistance) {
           const { a, e } = orbit.solarDistance;
           overrides[id] =
-            ((primary.luminosity_solar ?? 1) * SOLAR_LUMINOSITY_W) /
-            (4 * Math.PI * (a * METERS_PER_AU) ** 2 * Math.sqrt(1 - e * e));
+            luminosityWatts / (4 * Math.PI * (a * METERS_PER_AU) ** 2 * Math.sqrt(1 - e * e));
         }
       for (let i = 0; i < 3; i++)
         for (const b of simulation.state.bodies)
@@ -912,6 +2063,9 @@
     const days = years * DAYS_PER_JULIAN_YEAR;
     const end = simulation.state.time + days;
     if (end > 1e10) throw new Error('O salto ultrapassa o limite de tempo do cenário.');
+    const pair = stellarSystem(simulation.state.bodies)?.inner;
+    if (pair && pair.periapsisAu <= pair.contactAu && dot(pair.separation, pair.relative) <= 0)
+      throw new Error('Avance em dias até resolver o encontro das estrelas antes de saltar em anos.');
     const incoming = () =>
       simulation.state.bodies.some(
         (b) =>
@@ -941,9 +2095,10 @@
       const dt = until - simulation.state.time;
       if (dt <= 1e-10) continue;
       const landings = [];
-      const flux_overrides = simulation.jumpOrbits(dt, landings);
+      const sourceId = primaryBody(simulation.state.bodies)?.id;
+      const byWorld = simulation.jumpOrbits(dt, landings);
       // Average orbital flux prevents century-size samples aliasing one season forever.
-      lab?.advance({ ...simulation.state, flux_overrides }, dt, landings);
+      lab?.advance({ ...simulation.state, orbitalMean: { sourceId, byWorld } }, dt, landings);
       yield { percent: i + 1, time: simulation.state.time };
     }
     simulation.state.time = end;
@@ -1118,6 +2273,7 @@
     )
       throw new Error('Cenário inválido.');
     const ids = new Set();
+    const time = validateNumber(data.time, 'Tempo', 0, 1e10);
     const bodies = data.bodies.map((b, index) => {
       if (!b || typeof b !== 'object') throw new Error('Corpo inválido.');
       const id = String(b.id || '').slice(0, 80);
@@ -1145,6 +2301,22 @@
         throw new Error('Corpo inválido.');
       if (id === 'sun' && ((b.kind !== 'star' && !compactKinds.includes(b.kind)) || mass <= 0))
         throw new Error('O centro deve ser uma estrela ou remanescente de massa positiva.');
+      if (b.binary_companion != null) {
+        if (
+          b.binary_companion !== true ||
+          b.kind !== 'star' ||
+          mass <= 0 ||
+          id === 'sun' ||
+          b.catalog ||
+          b.parent != null
+        )
+          throw new Error('Estrela companheira inválida.');
+      }
+      if (
+        b.brown_dwarf != null &&
+        (b.brown_dwarf !== true || !b.binary_companion || !brownDwarfMass(mass))
+      )
+        throw new Error('Anã marrom inválida.');
       let catalogFields = {};
       if (b.catalog && b.stream) catalogFields = { catalog: true };
       else if (b.catalog) {
@@ -1177,9 +2349,9 @@
             }
           : {};
       const stellar =
-        b.kind === 'black_hole' && id === 'sun'
+        b.kind === 'black_hole' && (id === 'sun' || b.accretion || b.luminosity_solar != null)
           ? { luminosity_solar: 0 }
-          : (b.kind === 'star' || id === 'sun') && b.luminosity_solar != null
+          : (b.kind === 'star' || compactKinds.includes(b.kind)) && b.luminosity_solar != null
             ? { luminosity_solar: validateNumber(b.luminosity_solar, 'Luminosidade solar', 0, 1e8) }
             : {};
       const exoplanet =
@@ -1192,7 +2364,10 @@
         ...(b.composition != null ? { composition: lab.projectileComposition(b.composition) } : {}),
         ...exoplanet,
         ...stellar,
-        ...(b.environment != null ? { environment: lab.validate(b.environment) } : {}),
+        ...(b.binary_companion ? { binary_companion: true } : {}),
+        ...(b.brown_dwarf ? { brown_dwarf: true } : {}),
+        ...(b.accretion != null ? { accretion: parseAccretion(b, mass, time) } : {}),
+        ...(b.environment != null ? { environment: lab.validate(b.environment, time) } : {}),
         ...catalogFields,
         ...rotation,
         ...(b.parent != null ? { parent: String(b.parent).slice(0, 80) } : {}),
@@ -1211,7 +2386,7 @@
     for (const b of bodies)
       if (b.parent && (!ids.has(b.parent) || b.parent === b.id))
         throw new Error('Corpo principal do satélite inválido.');
-    const time = validateNumber(data.time, 'Tempo', 0, 1e10);
+    advanceAccretion(bodies, time);
     const speed = validateSimulationSpeed(data.speed ?? 35);
     const epoch = data.epoch ?? '2000-01-01T12:00:00Z';
     if (
@@ -1264,11 +2439,36 @@
       const restored = parseScenario(before, { collisions, lab, expeditions });
       if (restored.system_id !== system_id || !restored.bodies.some((body) => body.id === 'sun'))
         throw new Error('Sistema de origem inválido.');
+      const checkpoint = experiment.beforeBinaryImpact;
+      let beforeBinaryImpact;
+      if (checkpoint != null) {
+        if (checkpoint.stellar_experiment != null || typeof checkpoint.paused !== 'boolean')
+          throw new Error('Histórico da colisão binária inválido.');
+        const prior = parseScenario(checkpoint, { collisions, lab, expeditions });
+        if (prior.system_id !== system_id || prior.time > time || !stellarMembers(prior.bodies))
+          throw new Error('Sistema estelar anterior inválido.');
+        beforeBinaryImpact = { ...prior, version: 1, paused: checkpoint.paused };
+      }
       stellar_experiment = {
         before: { ...restored, version: 1, paused: before.paused },
+        beforeBinaryImpact,
         mode,
         activity,
         captured: [...captured],
+        blackHole: parseBlackHoleEncounter(experiment.blackHole),
+        kilonova: parseKilonova(experiment, restored.time, time),
+        supernova:
+          experiment.supernova == null
+            ? undefined
+            : massBalance(
+                validateNumber(
+                  experiment.supernova.initialMass,
+                  'Massa antes da supernova',
+                  0.001,
+                  600,
+                ),
+                experiment.supernova.intensity,
+              ),
         encounter: parseEncounter(experiment.encounter),
       };
     }
@@ -1288,6 +2488,72 @@
     };
   }
 
+  function parseKilonova(experiment, start, time) {
+    const saved = experiment.kilonova;
+    if (saved == null) return undefined;
+    const emitted = validateNumber(saved.emitted, 'Data da quilonova', start, time);
+    const report = kilonovaBalance(saved, emitted);
+    if (
+      saved.kind !== report.kind ||
+      saved.remaining !== report.remaining ||
+      experiment.mode !== 'free' ||
+      experiment.activity ||
+      experiment.supernova ||
+      experiment.blackHole ||
+      experiment.encounter
+    )
+      throw new Error('Relatório da quilonova inconsistente.');
+    return report;
+  }
+
+  function parseAccretion(body, mass, time) {
+    const { source, since, stream, disk } = body.accretion;
+    if (body.kind !== 'black_hole' || typeof source !== 'string' || !source || source.length > 40)
+      throw new Error('Origem da acreção inválida.');
+    const supply = {
+      source,
+      since: validateNumber(since, 'Início da acreção', 0, time),
+      stream: validateNumber(stream, 'Massa em trânsito', 0, mass),
+      disk: validateNumber(disk, 'Massa no disco', 0, mass),
+    };
+    if (supply.stream + supply.disk >= mass)
+      throw new Error('Massa insuficiente para o núcleo do buraco negro.');
+    return supply;
+  }
+
+  function parseBlackHoleEncounter(report) {
+    if (report == null) return undefined;
+    const { name, outcome } = report;
+    if (
+      typeof name !== 'string' ||
+      !name ||
+      name.length > 40 ||
+      !['capture', 'disruption', 'merger', 'flyby', 'escape'].includes(outcome)
+    )
+      throw new Error('Encontro com buraco negro inválido.');
+    const periapsisKm = validateNumber(report.periapsisKm, 'Periastro', 0, 1e40);
+    const thresholdKm = validateNumber(report.thresholdKm, 'Limite do encontro', 0.001, 1e40);
+    const captured = validateNumber(report.captured, 'Massa capturada', 0, 600);
+    const ejected = validateNumber(report.ejected, 'Massa em fuga', 0, 600);
+    const passage = ['flyby', 'escape'].includes(outcome);
+    if (
+      passage !== periapsisKm > thresholdKm ||
+      (passage && (captured || ejected)) ||
+      (outcome !== 'disruption' && ejected) ||
+      captured + ejected > 600
+    )
+      throw new Error('Balanço do encontro inválido.');
+    return {
+      name,
+      outcome,
+      periapsisKm,
+      thresholdKm,
+      captured,
+      ejected,
+      speedKms: validateNumber(report.speedKms, 'Velocidade do encontro', 0, 1e6),
+    };
+  }
+
   function parseEncounter(report) {
     if (report == null) return undefined;
     if (
@@ -1296,66 +2562,40 @@
       typeof report.fragmented !== 'boolean'
     )
       throw new Error('Relatório estelar inválido.');
-    return {
+    const result = {
       name: report.name,
       fragmented: report.fragmented,
       distanceKm: validateNumber(report.distanceKm, 'Distância', 0, 1e10),
-      incorporated: validateNumber(report.incorporated, 'Massa incorporada', 0, 1),
+      incorporated: validateNumber(
+        report.incorporated,
+        'Massa incorporada',
+        0,
+        report.stellar == null ? 1 : 600,
+      ),
       ejected: validateNumber(report.ejected, 'Massa ejetada', 0, 1),
       energy: validateNumber(report.energy, 'Energia', 0, 1e60),
     };
-  }
-
-  /** @import { PhysicalBody, Vector3 } from '../../types/simulation' */
-  /** @param {readonly PhysicalBody[]} allBodies */
-  function totalEnergy(allBodies) {
-    const bodies = allBodies.filter((body) => !body.catalog);
-    let energy = 0;
-    for (let i = 0; i < bodies.length; i++) {
-      const firstBody = bodies[i];
-      energy +=
-        0.5 *
-        firstBody.mass *
-        firstBody.velocity.reduce((sum, component) => sum + component * component, 0);
-      for (let j = i + 1; j < bodies.length; j++) {
-        const secondBody = bodies[j];
-        const distance = Math.hypot(
-          ...firstBody.position.map((component, axis) => component - secondBody.position[axis]),
-        );
-        if (distance > 1e-12) energy -= (G * firstBody.mass * secondBody.mass) / distance;
-      }
-    }
-    return energy;
-  }
-
-  /** @param {readonly PhysicalBody[]} allBodies */
-  function accelerationsFor(allBodies) {
-    const bodies = allBodies.filter((body) => !body.catalog);
-    /** @type {Vector3[]} */
-    const accelerations = bodies.map(() => [0, 0, 0]);
-    for (let i = 0; i < bodies.length; i++)
-      for (let j = i + 1; j < bodies.length; j++) {
-        const firstBody = bodies[i];
-        const secondBody = bodies[j];
-        const displacement = secondBody.position.map(
-          (component, axis) => component - firstBody.position[axis],
-        );
-        // Limit acceleration when bodies overlap during a collision.
-        const minimumDistance = Math.max(
-          ((firstBody.radius + secondBody.radius) / KM_PER_AU) * 0.1,
-          1e-9,
-        );
-        const distanceSquared = Math.max(
-          displacement.reduce((sum, component) => sum + component * component, 0),
-          minimumDistance * minimumDistance,
-        );
-        const gravityFactor = G / (distanceSquared * Math.sqrt(distanceSquared));
-        for (let axis = 0; axis < 3; axis++) {
-          accelerations[i][axis] += gravityFactor * secondBody.mass * displacement[axis];
-          accelerations[j][axis] -= gravityFactor * firstBody.mass * displacement[axis];
-        }
-      }
-    return accelerations;
+    if (report.stellar == null) return result;
+    const { kind, speedKms, beforeK, afterK } = report.stellar;
+    const hit = result.incorporated > 0;
+    if (
+      !['star', 'brown-dwarf'].includes(kind) ||
+      result.fragmented ||
+      result.ejected ||
+      hit !== result.energy > 0 ||
+      (!hit && beforeK !== afterK) ||
+      (hit && kind === 'brown-dwarf' && !brownDwarfMass(result.incorporated))
+    )
+      throw new Error('Balanço da colisão estelar inválido.');
+    return {
+      ...result,
+      stellar: {
+        kind,
+        speedKms: validateNumber(speedKms, 'Velocidade do encontro', 1, 1e9),
+        beforeK: validateNumber(beforeK, 'Temperatura inicial', 0, 1e11),
+        afterK: validateNumber(afterK, 'Temperatura do resultado', 0, 1e11),
+      },
+    };
   }
 
   /** @param {import('../../types/simulation').SimulationState} state
@@ -1702,6 +2942,22 @@
         this.recordTiming('physics', nowMilliseconds() - start);
         return result;
       }
+      /** @param {number} days */
+      advanceLabDays(days) {
+        // Um lote de 1.600 passos pode cobrir menos de um dia em órbitas
+        // muito curtas. Só o avanço explícito da bancada pede novos lotes.
+        // Limitar também o trabalho quadrático quando há muitos pares.
+        const count = this.state.bodies.filter((body) => !body.catalog).length;
+        const batches = this.state.stellar_experiment
+          ? Math.max(1, Math.floor(64 * (8 / Math.max(8, count)) ** 2))
+          : 1;
+        let remaining = days;
+        for (let i = 0; i < batches && remaining > 1e-10; i++) {
+          const elapsed = this.advance(remaining);
+          if (elapsed <= 1e-12) break;
+          remaining -= elapsed;
+        }
+      }
       jumpOrbits(days, landings) {
         return jumpOrbits(this, days, landings);
       }
@@ -1756,6 +3012,7 @@
       /** @param {CommandData['add']} data */
       add(data) {
         addBody(this.state, data);
+        if (this.state.stellar_experiment) lab.trackStellarWorlds(this.state);
         this.edit();
       }
 
@@ -1764,9 +3021,21 @@
         this.referenceEnergy = this.energy();
       }
 
+      stellarEdit(change) {
+        // Os comandos substituem os vetores e podem editar o centro no lugar.
+        // Conservar também a leitura imediatamente anterior à segunda intervenção.
+        const previous = this.state.bodies.map((body) => ({ ...body }));
+        change();
+        lab.trackStellarWorlds(this.state, previous);
+        this.edit();
+      }
+
       /** @param {SavedScenario} data */
       load(data) {
         const restored = parseScenario(data, { collisions, lab, expeditions });
+        // Experimentos antigos conservam a temperatura registrada. A medição
+        // de energia começa na data salva, sem reconstruir um passado incerto.
+        if (restored.stellar_experiment) lab.trackStellarWorlds(restored);
         Object.assign(this.state, restored);
         this.updateCatalog();
         this.edit();
@@ -1828,24 +3097,36 @@
             expeditions.launch(this.state, data);
             this.edit();
             break;
+          case 'supernova':
+            this.stellarEdit(() => explodeStar(this.state, data));
+            break;
+          case 'kilonova':
+            this.stellarEdit(() => mergeNeutronStars(this.state, data));
+            break;
           case 'stellar-launch':
-            launchAtStar(this.state, data);
-            this.edit();
+            this.stellarEdit(() => launchAtStar(this.state, data));
+            break;
+          case 'black-hole-encounter':
+            this.stellarEdit(() => encounterBlackHole(this.state, data));
             break;
           case 'stellar':
-            applyStellarExperiment(this.state, data);
-            this.edit();
+            this.stellarEdit(() => applyStellarExperiment(this.state, data));
             break;
-          case 'stellar-undo': {
-            const before = this.state.stellar_experiment?.before;
-            if (!before) throw new Error('Não há experimento estelar para desfazer.');
-            Object.assign(this.state, before, {
-              revision: this.state.revision,
-              stellar_experiment: null,
-            });
+          case 'stellar-binary':
+            this.stellarEdit(() => createStellarBinary(this.state, data));
+            break;
+          case 'stellar-binary-impact': {
+            const days = directBinaryImpact(this.state);
             this.edit();
+            // Limitar o trabalho síncrono em pares muito abertos. A margem acomoda
+            // o erro da aproximação radial e a integração resolve o contato real.
+            this.advanceLabDays(Math.min(30, days * 1.002 + 1e-8));
             break;
           }
+          case 'stellar-undo':
+            undoStellarExperiment(this.state);
+            this.edit();
+            break;
           case 'lab-open': {
             const body = this.state.bodies.find((b) => b.id === data.target);
             if (!body) throw new Error('Corpo não encontrado.');
@@ -1864,7 +3145,7 @@
             this.edit();
             break;
           case 'lab-step':
-            this.advance(validateNumber(data.days, 'Dias', 0.01, 365));
+            this.advanceLabDays(validateNumber(data.days, 'Dias', 0.01, 365));
             break;
           case 'collision-launch':
             this.launchCollision(data);

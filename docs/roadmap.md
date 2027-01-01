@@ -2,19 +2,26 @@
 
 [Documentação](README.md) · [Funcionalidades disponíveis](manual/README.md)
 
-Revisão de 27/12/2026. As contagens refletem as tarefas marcadas em cada plano. Elas não estimam o tempo restante.
+Revisão de 01/01/2027. As contagens refletem as tarefas marcadas em cada plano. Elas não estimam o tempo restante.
 
 | Plano | Estado | Tarefas concluídas | Próximo passo |
 | --- | --- | --- | --- |
-| [Laboratório Estelar](planos/laboratorio-estelar.md) | Etapas 1 e 2 concluídas | 15 de 48 | Implementar a etapa 3, com supernovas e colapso cinematográfico. |
+| [Laboratório Estelar](planos/laboratorio-estelar.md) | Etapa 6 em andamento | 37 de 47 | Acelerar o envelhecimento da estrela selecionada e acompanhar suas fases de evolução. |
 | [Arquitetura](planos/arquitetura.md) | Etapas 8 e 10 em aberto | 29 de 37 | Testar a compatibilidade de cenários salvos antes de alterar a persistência. |
-| [Entrada no Sistema Solar](planos/desempenho.md) | Medição pendente | 0 de 23 | Medir a primeira entrada no computador em que a espera chegou a quase 40 segundos. |
+| [Entrada no Sistema Solar](planos/desempenho.md) | Programa estelar separado, validação em hardware pendente | 15 de 23 | Repetir a medição no computador em que a primeira entrada leva 10 segundos. |
 | [Nuvens da Terra](planos/nuvens-terra.md) | Validação pendente | Sem checklist | Medir o percentil 95 do tempo de quadro em GPU real e conferir a meta de aumento máximo de 10%. |
 | [Nuvem de detritos](planos/nuvem-de-detritos.md) | Revisão pendente | Sem checklist | Comparar as capturas de Marte contra a Terra e verificar se é possível seguir um fragmento do contato à órbita. |
 
 ## O que já existe
 
-- O [Laboratório Estelar](manual/README.md#laboratório-estelar) já permite transformar a estrela e lançar corpos. Os [testes estelares](../tests/stellar.cjs) cobrem essas intervenções.
+- O contato entre duas estrelas de nêutrons em órbita livre pode gerar uma [quilonova](manual/README.md#quilonova). O [ensaio com um par hipotético](tecnica/arquitetura.md#quilonova) foi retirado do menu.
+- Na Gênese, [Dois sóis e Anã marrom](manual/README.md#dois-sóis-e-anã-marrom) permitem comparar uma fusão com uma passagem próxima. A prévia indica a velocidade, a energia do contato e a temperatura resultante. Na passagem, a companheira continua no sistema. [Testes dos encontros](../tests/stellar-encounters.cjs).
+- Na bancada, é possível ampliar um [par](manual/README.md#sistema-binário) para um [sistema múltiplo](manual/README.md#sistemas-múltiplos), acompanhar cada órbita e comparar o fluxo de todas as estrelas. Após uma colisão dirigida de A e B, é possível restaurar o grupo e depois o sistema original. [Testes de gravidade mútua e persistência](../tests/stellar-multiple.cjs).
+- As [consultas no Graphify](tecnica/consultas-graphify.md) usam um índice local e trechos de fonte. O [benchmark](historico/consultas-graphify.md) registra a redução de 62,77% na entrada para a pergunta sobre propriedades estelares.
+- [Efeitos e histórico dos mundos](manual/README.md#efeitos-e-histórico-dos-mundos) mostra a chegada da radiação e da matéria, as mudanças na superfície, a fuga orbital e as consequências para a vida. Os [testes](../tests/stellar-effects.cjs) conferem a persistência das mudanças e dos cinturões.
+- [Energia e temperatura](manual/README.md#energia-e-temperatura) mostra o fluxo de cada fonte, a energia acumulada e a curva de aquecimento ou resfriamento de planetas e luas. [Teste com duas fontes e reabertura do cenário](../tests/stellar-energy.cjs).
+- Os [encontros com buracos negros](manual/README.md#buracos-negros-e-captura-de-matéria) incluem colapso, captura gradual, fragmentação por marés, passagem, ejeção e fusão aproximada. O relatório e o disco acompanham a matéria capturada. [Testes de dinâmica e persistência](../tests/black-hole.cjs).
+- O [Laboratório Estelar](manual/README.md#laboratório-estelar) usa somente o modo livre e reúne o relatório e os controles em **Dados e ajustes da estrela**, acima de **Gênese · colisão estelar**. A [supernova](manual/README.md#provocar-supernova) pode ser disparada diretamente ou no próximo impacto. A [onda de choque](images/explosao-estelar.png) e a [nebulosa](images/nebulosa-estelar.png) acompanham a intensidade escolhida. Os [testes estelares](../tests/stellar.cjs) cobrem essas intervenções.
 - O [diagnóstico de desempenho](tecnica/desempenho.md) e as medições de referência estão disponíveis. Para investigar a demora de entrada, registre também o navegador, a GPU e a resolução da máquina afetada.
 - O [atlas de nuvens](manual/README.md#atlas-de-nuvens-terrestres) tem [gerador](../tools/bake-earth-clouds.cjs) e [testes](../tests/earth-clouds.cjs). O plano original cita arquivos gerados e uma referência local que não acompanha o repositório.
 - Os testes de [dinâmica](../tests/debris.cjs) e [renderização dos detritos](../tests/debris-visuals.cjs) ajudam a verificar as mudanças. Os critérios visuais do plano ainda precisam de comparação cena a cena.

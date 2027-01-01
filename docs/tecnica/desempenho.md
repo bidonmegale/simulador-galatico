@@ -6,6 +6,16 @@ O painel atualiza a cada meio segundo e mostra a média das últimas 120 observa
 
 Os detritos contam os corpos com o campo `debris`, já incluídos no total. As estrelas visíveis vêm da cena galáctica. Efeitos decorativos dos shaders ficam fora da contagem. ΔE/E usa a referência de energia do motor, redefinida após edições e fusões. Uma colisão pode dissipar energia.
 
+## Primeira entrada em um sistema
+
+Durante o primeiro desenho da visão geral, o renderizador solicita os 13 mapas de terreno de 128 × 64 já incorporados ao pacote local. Antes de compilar cada programa de superfícies ou colisões, verifica se todos chegaram à GPU. Nesse caso, omite do código enviado ao driver a geração procedural que o albedo dos mapas substitui. A Terra, as atmosferas, os anéis, os pequenos corpos e os efeitos de impacto mantêm seus cálculos. Na primeira entrada com WebGL 2 e o pacote completo, o primeiro desenho usa apenas o material das estrelas. Planetas e luas passam a compartilhar o programa de exploração em todas as escalas. O tamanho do pixel determina o detalhe visível. Assim, o driver deixa de compilar o terreno duas vezes para a navegação.
+
+Os programas de exploração e de impacto são vinculados antes dos dois desenhos de preparação. Uma única sincronização confirma os dois desenhos antes de liberar os controles. A colisão continua com seu programa próprio. O WebGL 1, a restauração do contexto e os pacotes incompletos conservam a visão geral original.
+
+Se uma imagem estiver pendente ou ausente, o programa conserva a geração procedural. Se o driver rejeitar a variante menor, o renderizador tenta a completa. A chegada tardia de um mapa atualiza a textura sem recompilar. O detalhe de alta resolução continua sob demanda. A restauração do WebGL refaz a preparação com os recursos do novo contexto.
+
+Para comparar entradas, use o [plano de desempenho](../planos/desempenho.md). Separe as medições das suítes de teste, sobretudo com renderização por software.
+
 ## Primeira colisão planetária
 
 Use uma aba nova para que o contexto WebGL ainda não tenha desenhado os planetas. Entre no Sistema Solar, abra o laboratório da Terra e lance a Lua a 12 km/s e 25°. Registre o carregamento separadamente da aproximação e do primeiro quadro de contato. Reinicie a simulação na mesma aba e repita o lançamento. Faça a comparação na mesma janela, com o mesmo zoom, primeiro na vista normal e depois em uma aba nova no modo cinema.

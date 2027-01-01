@@ -37,6 +37,9 @@ for (const s of c.planetary_systems.filter((s) => s.import_batch)) {
     if (p.source_parameters.pl_radelim) assert.equal(p.radius_kind, 'estimated');
     const b = sim.state.bodies[i + 1],
       sun = sim.state.bodies[0];
+    const { total, climate } = env.window.OrbitaLab.stellarReading(b, sim.state);
+    assert(climate.supported && Number.isFinite(climate.temperature_k), p.name);
+    assert(total > 0 && total === climate.flux, p.name);
     const r = Math.hypot(...b.position.map((v, k) => v - sun.position[k]));
     assert(r * 149597870.7 > sun.radius + b.radius);
     const v2 = b.velocity.reduce((n, v, k) => n + (v - sun.velocity[k]) ** 2, 0);

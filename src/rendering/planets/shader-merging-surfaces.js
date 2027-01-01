@@ -1,4 +1,4 @@
-const mergingSurfacesShader = `
+const exposedMaterialShader = `
 
 // Newly exposed material uses irregular melt channels and mineral islands.
 // These are intrinsic colors, not a directional lighting or relief shadow term.
@@ -45,6 +45,8 @@ vec3 exposedImpactMaterial(vec3 p, float heat, vec4 site) {
   return clamp(color, 0., 1.);
 }
 
+`;
+const mergingSurfacesShader = `
 uniform float uGiantVapor, uSlabCount;
 uniform float uCrustCount;
 uniform vec4 uCrustAxis[2];
@@ -212,4 +214,4 @@ void mergingWorld(vec2 q, inout vec4 surface, inout float surfaceZ) {
 }
 `;
 
-export { mergingSurfacesShader };
+export { exposedMaterialShader, mergingSurfacesShader };

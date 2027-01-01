@@ -8,6 +8,7 @@ export const getInitial = () => window.ORBITA_INITIAL;
 export const getInterstellar = () => window.OrbitaInterstellar;
 export const getLab = () => window.OrbitaLab;
 export const getLabProfiles = () => window.ORBITA_LAB_PROFILES;
+export const getBinaryProfiles = () => window.ORBITA_BINARY_PROFILES;
 export const getPlanetAssets = () => window.ORBITA_PLANET_ASSETS;
 export const getPlanetRenderer = () => window.OrbitaPlanetRenderer;
 export const getStarCatalog = () => window.ORBITA_STAR_CATALOG;

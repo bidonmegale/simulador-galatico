@@ -1,4 +1,6 @@
 import { auPerDayToKmPerSecond } from '../../core/physics/units.js';
+import { stellarSystem } from '../../domain/stars/stellar-pair.js';
+import { componentLabel } from './binary-view.js';
 import { getExoplanets } from '../../infrastructure/browser/services.js';
 export function createNavigationController({
   simulationSession,
@@ -245,8 +247,13 @@ export function createNavigationController({
     const sun =
       simulationSession.snapshot.bodies.find((x) => x.id === b.parent) ||
       simulationSession.snapshot.bodies.find((x) => x.id === 'sun');
-    const origin = sun?.position || sceneOrigin();
-    const velocity = sun?.velocity ||
+    const system =
+      b.kind === 'star' && (b.id === 'sun' || b.binary_companion)
+        ? stellarSystem(simulationSession.snapshot.bodies)
+        : null;
+    const origin = system?.center.position || sun?.position || sceneOrigin();
+    const velocity = system?.center.velocity ||
+      sun?.velocity ||
       simulationSession.snapshot.reference_frame?.velocity || [0, 0, 0];
     const radius = Math.hypot(...b.position.map((v, k) => v - origin[k]));
     const speed = auPerDayToKmPerSecond(Math.hypot(...b.velocity.map((v, k) => v - velocity[k])));
@@ -257,14 +264,33 @@ export function createNavigationController({
     if (b.impact_origin?.birth_a)
       $('object-kind').textContent =
         'Lua de impacto · formação no dia ' + number(b.impact_origin.formed, 2);
-    if (b.kind === 'star')
+    if (system)
+      $('object-kind').textContent = b.binary_companion
+        ? (b.brown_dwarf ? 'Anã marrom ' : 'Estrela ') +
+          componentLabel(system.stars.indexOf(b)) +
+          ' · Companheira'
+        : 'Estrela A · Primária';
+    else if (b.kind === 'star')
       $('object-kind').textContent = 'Estrela · ' + getExoplanets().stellarInfo(b).label;
     $('object-dot').style.background = b.color;
     const values = [
-      ['Massa', b.mass_unknown ? 'Não catalogada' : `${compact(b.mass / EARTH)} Terras`],
+      [
+        'Massa',
+        system
+          ? compact(b.mass) + ' M☉'
+          : b.mass_unknown
+            ? 'Não catalogada'
+            : `${compact(b.mass / EARTH)} Terras`,
+      ],
       ['Raio físico', b.radius_unknown ? 'Não catalogado' : `${number(b.radius, 1)} km`],
       [
-        b.parent ? 'Distância ao planeta' : sun ? `Distância a ${sun.name}` : 'Distância à origem',
+        system
+          ? 'Distância ao baricentro'
+          : b.parent
+            ? 'Distância ao planeta'
+            : sun
+              ? `Distância a ${sun.name}`
+              : 'Distância à origem',
         b.parent ? `${number(radius * AU, 0)} km` : `${number(radius, 3)} UA`,
       ],
       ['Velocidade relativa', `${number(speed, 2)} km/s`],
@@ -302,7 +328,7 @@ export function createNavigationController({
       row.append(dt, dd);
       $('object-data').append(row);
     }
-    $('explore-close').hidden = b.id !== 'sun' && !['planet', 'moon'].includes(b.kind);
+    $('explore-close').hidden = !system && b.id !== 'sun' && !['planet', 'moon'].includes(b.kind);
     $('follow').textContent = navigationState.following
       ? '◎ Acompanhando · parar'
       : '◎ Acompanhar corpo';

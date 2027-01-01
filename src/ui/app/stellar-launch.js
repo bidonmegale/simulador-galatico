@@ -1,8 +1,12 @@
+import { setupSupernova } from './supernova.js';
+import { predictSupernova } from '../../domain/stars/supernova.js';
 import { EARTH_MASS_IN_SOLAR_MASSES as earthMass } from '../../core/physics/units.js';
 import { launchable, predictEncounter } from '../../domain/stars/encounter.js';
 import { drawEncounter, encounterSeconds, contactFraction } from './stellar-cinema.js';
+import { companionText, setupStellarScenarios } from './stellar-scenarios.js';
 
 export function encounterText(report, format) {
+  if (report.stellar) return companionText(report, format);
   const outcome = report.incorporated ? 'Contato e absorção' : 'Passagem próxima';
   return [
     report.name,
@@ -25,28 +29,76 @@ export function setupLaunch({
   rgba,
   sceneState,
   genesis,
+  player,
 }) {
+  const nova = setupSupernova({
+    $,
+    state,
+    api,
+    player,
+    format,
+    renderer,
+    rgba,
+  });
   const field = (name) => $('shot-' + name);
   const action = field('action');
   let encounter;
-  function close() {
-    action.open = false;
-    sceneState.stellarShot = null;
-  }
+  // A distância orbital do laboratório controla também quando o painel fecha.
+  // A mira e o voo compartilham um enquadramento independente.
+  let view;
+  const { close } = player;
+  const scenarios = setupStellarScenarios({
+    $,
+    field,
+    state,
+    aim,
+    api,
+    player,
+    format,
+    renderer,
+    rgba,
+  });
+  /** @returns {import('../../types/commands').CommandData['stellar-launch']} */
   function inputs() {
-    return Object.fromEntries(
-      ['source', 'material', 'mass', 'radius', 'speed', 'direction', 'angle', 'clearance']
-        .map((key) => [key, field(key).value])
-        .concat([['mode', $('stellar-mode').value]]),
-    );
+    const trajectory = {
+      mode: /** @type {const} */ ('free'),
+      speed: field('speed').value,
+      direction: field('direction').value,
+      angle: field('angle').value,
+      clearance: field('clearance').value,
+    };
+    if (scenarios.companion) return { ...trajectory, source: '', companion: scenarios.companion };
+    return {
+      ...trajectory,
+      source: field('source').value,
+      material: field('material').value,
+      mass: field('mass').value,
+      radius: field('radius').value,
+    };
   }
   function aim() {
     field('angle').disabled = Number(field('clearance').value) > 0;
+    scenarios.update(field('angle').disabled);
     try {
       encounter = predictEncounter(state().bodies, inputs());
       field('status').textContent = 'Previsão · ' + encounterText(encounter.report, format);
+      if (encounter.captured.length) {
+        const names = encounter.captured.slice(0, 4).map((body) => body.name);
+        field('status').textContent +=
+          ' · A expansão também absorverá ' +
+          names.join(', ') +
+          (encounter.captured.length > 4 ? '…' : '');
+      }
+      if (nova.armed()) {
+        if (encounter.report.incorporated) {
+          const { report } = predictSupernova(encounter.result, nova.settings());
+          field('status').textContent +=
+            ' · Supernova no contato · ' + format(report.ejected) + ' M☉ ejetadas';
+        } else field('status').textContent += ' · Sem disparo da supernova';
+      }
       field('fire').disabled = field('normal').disabled = false;
       sceneState.stellarShot = {
+        view,
         render(ctx, width, height, now, cinema, camera) {
           drawEncounter(ctx, width, height, encounter, null, renderer, rgba, cinema, camera);
         },
@@ -70,9 +122,11 @@ export function setupLaunch({
   }
   action.ontoggle = () => {
     if (!action.open) {
-      sceneState.stellarShot = null;
+      if (sceneState.stellarShot?.view === view && !sceneState.stellarShot?.sequence)
+        sceneState.stellarShot = null;
       return;
     }
+    view = { yaw: 0, pitch: Math.PI / 2, zoom: 1 };
     field('fields').hidden = field('fire').hidden = field('normal').hidden = false;
     field('cancel').textContent = 'Cancelar mira';
     const bodies = state().bodies.filter(launchable);
@@ -81,14 +135,10 @@ export function setupLaunch({
       ...bodies.map((b) => new Option(b.name, b.id)),
     );
     field('source').value = bodies.find((b) => b.name === 'Júpiter')?.id ?? '';
-    field('mode').textContent =
-      'Alvo · ' +
-      state().bodies.find((body) => body.id === 'sun').name +
-      ' · Modo ' +
-      ($('stellar-mode').value === 'free' ? 'livre' : 'físico');
+    field('target').textContent = 'Alvo · ' + state().bodies.find((body) => body.id === 'sun').name;
     choose();
-    field('more').open = !field('source').value;
-    aim();
+    scenarios.select('');
+    action.scrollIntoView?.({ block: 'start' });
   };
   field('fields').oninput = (event) => {
     if (event.target === field('source')) {
@@ -102,6 +152,8 @@ export function setupLaunch({
     const data = inputs();
     const { report, star, path } = encounter;
     const hit = report.incorporated > 0;
+    if (hit && nova.armed()) return nova.play(encounter, data, cinema);
+    if (encounter.companion) return scenarios.play(encounter, data, view, cinema);
     const duration = encounterSeconds;
     const arrival = hit ? duration * contactFraction : duration;
     let seconds = renderer.reducedMotion ? duration : 0;
@@ -115,16 +167,18 @@ export function setupLaunch({
     field('fields').hidden = field('fire').hidden = field('normal').hidden = true;
     field('cancel').textContent = 'Cancelar lançamento';
     const flight = {
+      view,
       title: report.name + ' → ' + star.name,
       yaw: -path[0].theta + 0.15,
       get playing() {
         return seconds < duration;
       },
       advance(now) {
+        // Uma pausa longa na renderização não deve consumir toda a aproximação.
         if (previous !== null && !paused)
           seconds = Math.min(
             duration,
-            seconds + (Math.max(0, now - previous) / 1000) * (slow ? 0.25 : 1),
+            seconds + (Math.min(500, Math.max(0, now - previous)) / 1000) * (slow ? 0.25 : 1),
           );
         previous = now;
         // A câmera pode rever o encontro. Apenas o primeiro contato ou a
@@ -233,5 +287,4 @@ export function setupLaunch({
   }
   field('fire').onclick = () => launch(true);
   field('normal').onclick = () => launch(false);
-  return { close };
 }

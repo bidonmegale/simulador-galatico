@@ -817,7 +817,7 @@
       if (shot.stellar) $('genesis-pause').removeAttribute('disabled');
       shot.stellar?.leaveCinema();
       renderer.projectileSprite = null;
-      pointer = null;
+      pointers.clear();
       shot = null;
       replay = null;
       $('genesis').hidden = true;
@@ -827,7 +827,7 @@
     $('genesis-exit').onclick = close;
     function leaveReplay() {
       replay = null;
-      pointer = null;
+      pointers.clear();
       shot.last = 0;
       $('genesis-replay').focus?.({ preventScroll: true });
     }
@@ -838,7 +838,7 @@
         return;
       }
       if (!shot?.clip || shot.evolving || shot.finished || shot.contactSeconds < contactClipSeconds) return;
-      pointer = null;
+      pointers.clear();
       const n = shot.event.normal;
       replay = {
         ...shot,
@@ -886,7 +886,7 @@
         scene.zoom = 1;
       }
       scene.manual = manual;
-      pointer = null;
+      pointers.clear();
       $('genesis-camera').setAttribute('aria-pressed', String(!manual));
     }
     $('genesis-camera').onclick = () => {
@@ -927,22 +927,32 @@
       $('genesis-description').textContent = error.message;
     }
     // Pointer navigation is confined to the observation layer.
-    let pointer = null;
+    const pointers = new Map();
+    function pinchDistance() {
+      const [first, second] = pointers.values();
+      return Math.hypot(first.x - second.x, first.y - second.y);
+    }
     $('genesis').addEventListener('pointerdown', (e) => {
       if (e.target !== $('genesis') || !shot) return;
       if (!(replay || shot).manual) cameraMode(true);
-      pointer = { x: e.clientX, y: e.clientY };
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       $('genesis').setPointerCapture?.(e.pointerId);
     });
     $('genesis').addEventListener('pointermove', (e) => {
+      const pointer = pointers.get(e.pointerId);
       if (!pointer || !shot) return;
       const scene = replay || shot;
+      const before = pointers.size === 2 ? pinchDistance() : 0;
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pointers.size > 1) {
+        if (before > 0) scene.zoom = clamp((scene.zoom * pinchDistance()) / before, 0.35, 4);
+        return;
+      }
       scene.yaw += (e.clientX - pointer.x) * 0.004;
       scene.pitch = clamp(scene.pitch + (e.clientY - pointer.y) * 0.004, -1.3, 1.3);
-      pointer = { x: e.clientX, y: e.clientY };
     });
-    $('genesis').addEventListener('pointerup', () => (pointer = null));
-    $('genesis').addEventListener('pointercancel', () => (pointer = null));
+    $('genesis').addEventListener('pointerup', (e) => pointers.delete(e.pointerId));
+    $('genesis').addEventListener('pointercancel', (e) => pointers.delete(e.pointerId));
     $('genesis').addEventListener(
       'wheel',
       (e) => {
@@ -984,7 +994,7 @@
         context.fillStyle = '#040915';
         context.fillRect(0, 0, width, height);
         planetGraphics.drawStarfield(context, width, height, camera.yaw, camera.pitch, 0.73);
-        scene.stellar.render(context, width, height, now, camera);
+        scene.stellar.render(context, width, height, now, { ...camera, zoom: scene.zoom });
         scene.stellar.panel(scene.manual);
         return true;
       }
