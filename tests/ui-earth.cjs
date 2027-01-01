@@ -1552,6 +1552,10 @@ module.exports = Promise.resolve(module.exports)
       );
       const orientation = evaluate('JSON.stringify([yaw,pitch])');
       assert.equal(element('explore-close').hidden, false);
+      assert.equal(
+        element('explore-close').textContent,
+        name === 'Sol' ? '☀ Laboratório Estelar' : '⊕ Laboratório Planetário',
+      );
       element('explore-close').onclick();
       assert.equal(evaluate('following'), true);
       assert.equal(evaluate('selected'), id);

@@ -582,9 +582,9 @@
     "semantic_hash": ""
   },
   "src/rendering/planets/meteors.js": {
-    "mtime": 1798826196.3359928,
-    "seen": 1798826252.050804,
-    "ast_hash": "b6147359fba16abd18a8a9bb729dbbdd",
+    "mtime": 1798827486.2726643,
+    "seen": 1798827510.3590264,
+    "ast_hash": "13ac85a607698fae5a446fc2b0bc748e",
     "semantic_hash": ""
   },
   "src/rendering/planets/overview.js": {
@@ -834,9 +834,9 @@
     "semantic_hash": ""
   },
   "src/ui/app/navigation.js": {
-    "mtime": 1798718773.284432,
-    "seen": 1798719947.5335457,
-    "ast_hash": "2bc3ef07f1e3bc57ad0b68e34499d0da",
+    "mtime": 1798827780.8611753,
+    "seen": 1798827792.8410583,
+    "ast_hash": "fbc70aafa6814611a43faf49fe9360d5",
     "semantic_hash": ""
   },
   "src/ui/app/observatory.js": {
@@ -1176,9 +1176,9 @@
     "semantic_hash": "ae62a1aa986c4d1b4ea5d352fc027f5d"
   },
   "tests/impact-cinema.cjs": {
-    "mtime": 1798827133.2597904,
-    "seen": 1798827175.1854577,
-    "ast_hash": "6bc0f11c51a1270d6189bf0296d14182",
+    "mtime": 1798827439.347623,
+    "seen": 1798827510.359491,
+    "ast_hash": "da6ec7301378f4ac4c0242da78869648",
     "semantic_hash": ""
   },
   "tests/impact-comparison.cjs": {
@@ -1356,9 +1356,9 @@
     "semantic_hash": "f865fbc9185be224e685dc897fa80dc7"
   },
   "tests/ui-earth.cjs": {
-    "mtime": 1798826814.6335573,
-    "seen": 1798826848.472303,
-    "ast_hash": "be941b85db8bfaf4cbba6defb207ee4b",
+    "mtime": 1798827780.8661754,
+    "seen": 1798827792.841435,
+    "ast_hash": "d2ce06ff222c750b02f0e79d7deaf973",
     "semantic_hash": ""
   },
   "tests/units.cjs": {
@@ -1536,9 +1536,9 @@
     "semantic_hash": "81ab29cc9b7e73306906cf78311a3bc7"
   },
   "static/index.html": {
-    "mtime": 1798822918.3479893,
-    "seen": 1798823115.7965393,
-    "ast_hash": "eaee4f53a1b491f1072b4b39552b1660",
+    "mtime": 1798827780.8651752,
+    "seen": 1798827792.8415504,
+    "ast_hash": "44ea7145c02c702699b0dc9ebca4fb18",
     "semantic_hash": ""
   },
   "static/style.css": {

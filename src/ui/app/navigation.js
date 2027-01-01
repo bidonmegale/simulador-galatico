@@ -328,7 +328,10 @@ export function createNavigationController({
       row.append(dt, dd);
       $('object-data').append(row);
     }
-    $('explore-close').hidden = !system && b.id !== 'sun' && !['planet', 'moon'].includes(b.kind);
+    const labButton = $('explore-close');
+    labButton.textContent =
+      b.kind === 'star' ? '☀ Laboratório Estelar' : '⊕ Laboratório Planetário';
+    labButton.hidden = !system && b.id !== 'sun' && !['planet', 'moon'].includes(b.kind);
     $('follow').textContent = navigationState.following
       ? '◎ Acompanhando · parar'
       : '◎ Acompanhar corpo';

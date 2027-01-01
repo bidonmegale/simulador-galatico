@@ -1,7 +1,7 @@
 # Graph Report - simulacao  (2027-01-01)
 
 ## Corpus Check
-- 316 files · ~278,727 words
+- 316 files · ~278,754 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
@@ -10,7 +10,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `f100e63e`
+- Built from commit: `4ba55da0`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -182,10 +182,10 @@
   tests/responsibilities.cjs → src/application/simulation.js
 - `angularMomentum()` --calls--> `cross()`  [EXTRACTED]
   tests/stellar-multiple.cjs → src/core/math/vectors.js
-- `checkLaunch()` --calls--> `stellarValues()`  [EXTRACTED]
-  tests/stellar-encounters.cjs → src/domain/stars/model.js
-- `checkLaunch()` --calls--> `auPerDayToKmPerSecond()`  [EXTRACTED]
-  tests/stellar-encounters.cjs → src/core/physics/units.js
+- `checkLaunch()` --calls--> `predictEncounter()`  [EXTRACTED]
+  tests/stellar-encounters.cjs → src/domain/stars/encounter.js
+- `systemOf()` --calls--> `stellarSystem()`  [EXTRACTED]
+  tests/stellar-multiple.cjs → src/domain/stars/stellar-pair.js
 
 ## Import Cycles
 - None detected.
@@ -731,16 +731,16 @@ Nodes (3): contactJet() [GLSL], contactEmission() [GLSL], giantEjectaVolume() [G
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `KM_PER_AU` connect `KM_PER_AU` to `Clima e expansão interestelar`, `laboratory/lab-ui.js`, `stellar-encounters.cjs`, `Projeção de impactos`, `Testes do renderizador`, `ease`, `getPlanetRenderer`, `application/simulation.js`, `kilonova.cjs`, `black-hole-cinema.js`, `Lançamento estelar`, `impact-overlay.js`, `impact-encounter.js`, `meteors.js`, `planets/globe.js`, `validateNumber`, `Publicação do simulador`, `stellar-binary.cjs`, `Evolução prolongada`, `mapVector`, `stars/accretion.js`, `units.js`, `stellar-lab.js`, `app/app.js`, `degreesToRadians`, `application/comparison.js`?**
-  _High betweenness centrality (0.029) - this node is a cross-community bridge._
+  _High betweenness centrality (0.036) - this node is a cross-community bridge._
 - **Should `KM_PER_AU` be split into smaller, more focused modules?**
   _Cohesion score 0.14564564564564564 - nodes in this community are weakly interconnected._
-- **Why does `getPlanetRenderer()` connect `getPlanetRenderer` to `laboratory/lab-ui.js`, `GalaxyRenderer`, `ease`, `getPlanetRenderer`, `black-hole-cinema.js`, `impact-encounter.js`, `planets/globe.js`, `createImpactReportController`, `createProjectionController`, `galaxy/galaxy-renderer.js`, `app/stellar-energy.js`, `createClockController`, `stellar-lab.js`, `createSessionController`?**
-  _High betweenness centrality (0.019) - this node is a cross-community bridge._
+- **Why does `rollup` connect `Configuração do projeto` to `modules.cjs`, `ref_node_path`?**
+  _High betweenness centrality (0.023) - this node is a cross-community bridge._
 - **Should `Testes de GPU` be split into smaller, more focused modules?**
   _Cohesion score 0.04081632653061224 - nodes in this community are weakly interconnected._
-- **Why does `contactBounds()` connect `planets/globe.js` to `Projeção de impactos`, `Cinema de impactos`, `impact-overlay.js`?**
-  _High betweenness centrality (0.019) - this node is a cross-community bridge._
 - **Should `laboratory/lab-ui.js` be split into smaller, more focused modules?**
   _Cohesion score 0.08907563025210084 - nodes in this community are weakly interconnected._
 - **Should `Testes da galáxia` be split into smaller, more focused modules?**
+  _Cohesion score 0.047619047619047616 - nodes in this community are weakly interconnected._
+- **Should `Controles do globo` be split into smaller, more focused modules?**
   _Cohesion score 0.047619047619047616 - nodes in this community are weakly interconnected._

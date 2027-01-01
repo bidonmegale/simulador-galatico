@@ -10,7 +10,7 @@ Explore a Via Láctea, altere as órbitas de planetas e acompanhe o que acontece
 
 1. Abra **`index.html`** com dois cliques. Mantenha a pasta `static/` ao lado do arquivo. No Linux, você também pode executar `./run.sh`.
 2. Na **Galáxia**, procure o Sol ou um dos 4.783 sistemas extrasolares do catálogo e clique em **Explorar**.
-3. Selecione um planeta, uma lua ou a estrela central. Use **Explorar de perto** e abra **Experimentos**.
+3. Abra o **Laboratório Planetário** para planetas e luas ou o **Laboratório Estelar** para estrelas. Em seguida, escolha **Experimentos**.
 
 O jogo completo precisa de WebGL. Se aparecer o aviso de vídeo, confira a aceleração gráfica do navegador. Planetas, luas e anéis ficam iluminados por inteiro, sem sombras, em qualquer orientação.
 

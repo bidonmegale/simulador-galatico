@@ -42,7 +42,7 @@ O arrasto horizontal e vertical leva a superfície no mesmo sentido da mão, tan
 
 - Arraste a cena para girar a câmera; use a roda ou pinça para aproximar.
 - Na exploração das luas, a roda, a pinça e **−/+** permitem aproximar o planeta até preencher a tela; seu tamanho passa a acompanhar a projeção física durante a aproximação.
-- Selecione um planeta ou lua e use **Explorar de perto** para centralizar e aproximar com uma transição suave. A câmera acompanha o corpo, e o menu de experimentos aparece ao chegar. Funciona também após buscar uma lua distante; preserva a pausa e o teto manual de velocidade. A roda continua permitindo afastar e navegar livremente.
+- Selecione um planeta ou lua e use **Laboratório Planetário** para centralizar e aproximar com uma transição suave. A câmera acompanha o corpo, e o menu de experimentos aparece ao chegar. Funciona também após buscar uma lua distante; preserva a pausa e o teto manual de velocidade. A roda continua permitindo afastar e navegar livremente.
 - Clique em um planeta para explorar suas luas. **← Sistema Solar** retorna à visão geral.
 - O programa começa com velocidade máxima de **35 dias/s**. Entrar em um planeta ajusta esse teto para **2 dias/s**; entrar ou voltar à visão do sistema estelar ajusta para **35 dias/s**, tanto no Sistema Solar quanto nos sistemas extrasolares. Essas transições preservam a pausa manual. Abrir/fechar o laboratório preserva o teto manual de velocidade. Inspecionar a superfície congela somente a rotação visual do globo; o tempo físico continua.
 - **Tempo adaptativo** começa ligado: aproximar desacelera o relógio compartilhado conforme o tamanho do globo e o movimento aparente das luas/planetas. Em detalhe, estrelas, planetas e luas levam pelo menos um minuto real para completar uma rotação; órbitas bem enquadradas têm limites de movimento para facilitar a observação. A frenagem antecipa a chegada do zoom, e a velocidade se recupera gradualmente ao afastar. Vale para roda, pinça, botões, acompanhamento e navegação, inclusive em sistemas extrasolares. **Velocidade máxima** continua sendo o teto manual; **Efetiva** mostra dias, horas ou minutos simulados por segundo real. Desmarque **Tempo adaptativo** para usar diretamente o teto. Na vista normal, isso também encerra imediatamente qualquer reprodução de fusões lunares e mostra os corpos na data do cenário. A pausa manual é preservada. A preferência vale para a sessão e mantém os períodos físicos dos corpos. Passos e saltos explícitos de tempo mantêm suas durações.
@@ -64,7 +64,7 @@ O cenário inicial contém 469 corpos, incluindo 455 luas de catálogo e cinco c
 
 ## Escolher onde um asteroide ou cometa cai
 
-1. Selecione um planeta ou uma lua, use **Explorar de perto** e abra **Experimentos → Lançar meteoro ou cometa → Escolher no globo**.
+1. Selecione um planeta ou uma lua, use **Laboratório Planetário** e abra **Experimentos → Lançar meteoro ou cometa → Escolher no globo**.
 2. O tempo pausa para mirar. Arraste para ver o outro lado e clique na superfície. O espaço e os anéis não são alvos.
 3. Se preferir, digite a latitude e a longitude em graus. Norte e leste são positivos. Sul e oeste são negativos.
 4. Configure diâmetro, densidade e velocidade, e lance. A seleção termina e a física retoma a 0,1 dia/s para acompanhar o lançamento; ao fechar o laboratório, a velocidade anterior ao lançamento é restaurada. **Concluir seleção** sem lançar restaura a execução anterior, preservando uma pausa manual.
@@ -390,7 +390,7 @@ Todas as vistas preservam a iluminação integral, sem lado noturno ou sombras p
 
 ## Laboratório Estelar
 
-Entre no Sistema Solar ou em um sistema extrasolar, selecione a estrela central e clique em **Explorar de perto**. Na [bancada estelar](../images/laboratorio-estelar.png), abra **Experimentos → Dados e ajustes da estrela**, logo acima de **Gênese · colisão estelar**. A prévia aparece na própria cena orbital, com a câmera e a linha do tempo disponíveis. [No celular](../images/laboratorio-estelar-mobile.png), role o painel inferior para passar do relatório aos controles. Ajuste a temperatura, o raio e a rotação. Para alterar a gravidade, desmarque **Manter massa atual**. A tabela compara o início do experimento com a previsão ou o estado atual. Abra [Energia e temperatura](#energia-e-temperatura) para acompanhar um planeta ou uma lua.
+Entre no Sistema Solar ou em um sistema extrasolar, selecione a estrela central e clique em **Laboratório Estelar**. Na [bancada estelar](../images/laboratorio-estelar.png), abra **Experimentos → Dados e ajustes da estrela**, logo acima de **Gênese · colisão estelar**. A prévia aparece na própria cena orbital, com a câmera e a linha do tempo disponíveis. [No celular](../images/laboratorio-estelar-mobile.png), role o painel inferior para passar do relatório aos controles. Ajuste a temperatura, o raio e a rotação. Para alterar a gravidade, desmarque **Manter massa atual**. A tabela compara o início do experimento com a previsão ou o estado atual. Abra [Energia e temperatura](#energia-e-temperatura) para acompanhar um planeta ou uma lua.
 
 A bancada usa sempre o **modo livre**. Você pode ultrapassar a velocidade de rotação que causaria a ruptura da estrela. O modelo calcula a luminosidade pelo raio e pela temperatura efetiva. Ao expandir a estrela, confira quais corpos serão absorvidos antes de aplicar. Os corpos dinâmicos transferem massa e momento ao centro. As luas de catálogo saem com o planeta hospedeiro. Erupções, arcos, ejeções de plasma e achatamento são ilustrativos.
 
@@ -408,11 +408,11 @@ Com o Sol, avance até **Gigante vermelha** e confira o aviso de absorção de M
 
 ### Sistema binário
 
-1. Selecione o Sol ou a estrela central de um sistema extrasolar. Abra **Explorar de perto → Experimentos → Sistema binário e múltiplo**. Para comparar instantes exatos, pause o relógio antes de começar.
+1. Selecione o Sol ou a estrela central de um sistema extrasolar. Abra **Laboratório Estelar → Experimentos → Sistema binário e múltiplo**. Para comparar instantes exatos, pause o relógio antes de começar.
 2. Escolha a companheira e dê um nome a ela. Na [prévia](../images/companheira-estelar.png), ajuste massa, raio, temperatura, separação e fase inicial. A velocidade é relativa à circular. Use **1×** para uma órbita circular ou **0,8×** para começar no ponto mais distante de uma elipse. A bancada avisa se as superfícies se tocariam.
 3. Clique em **Criar sistema binário**. Na [vista do par](../images/sistema-binario.png), o marcador verde indica o baricentro, o centro de massa comum. Os planetas e as luas conservam suas posições e velocidades iniciais. Use **+¼ volta** para comparar fases, **+1 volta** para acompanhar um ciclo estimado ou retome o relógio. Para períodos muito curtos ou superiores a 365 dias, use os avanços em dias.
 4. Em **Fluxo em**, selecione a Terra ou outro planeta. As letras A e B identificam as contribuições de cada estrela. Abra [Energia e temperatura](#energia-e-temperatura) para ver a energia acumulada e a curva térmica do mundo escolhido. Planetas, luas e anéis ficam totalmente iluminados em qualquer orientação.
-5. Use **Enquadrar par na vista orbital** para acompanhar as estrelas no sistema. Para voltar à bancada, selecione qualquer uma delas e clique em **Explorar de perto**. [Veja o painel no celular](../images/sistema-binario-mobile.png).
+5. Use **Enquadrar par na vista orbital** para acompanhar as estrelas no sistema. Para voltar à bancada, selecione qualquer uma delas e clique em **Laboratório Estelar**. [Veja o painel no celular](../images/sistema-binario-mobile.png).
 
 **Provocar colisão** coloca as estrelas em queda frontal. O relógio avança até perto do contato, com limite de 30 dias por comando. Se o par ainda estiver em aproximação, avance em dias ou retome o relógio. A fusão mostra a velocidade, a energia de impacto e a massa resultante. **Desfazer colisão** recupera o par, os mundos e o relógio anteriores à queda. Depois, **Desfazer experimento** volta ao estado anterior à primeira intervenção estelar. **Salvar** conserva as duas etapas.
 
@@ -465,7 +465,7 @@ O relatório apresenta a energia cinética relativa no centro de massa e o saldo
 
 ### Dois sóis e anã marrom
 
-Selecione o Sol e abra **Explorar de perto → Experimentos → Gênese · colisão estelar**. Escolha um dos [dois cenários do vídeo](../images/encontros-estelares.mp4). A [mira](../images/mira-dois-sois.png) mostra os trajetos em torno do centro de massa. Os contornos indicam as posições no contato ou na aproximação máxima. Use **Nomes** para ocultar ou mostrar os rótulos. Girar a câmera e cancelar a mira preservam o sistema.
+Selecione o Sol e abra **Laboratório Estelar → Experimentos → Gênese · colisão estelar**. Escolha um dos [dois cenários do vídeo](../images/encontros-estelares.mp4). A [mira](../images/mira-dois-sois.png) mostra os trajetos em torno do centro de massa. Os contornos indicam as posições no contato ou na aproximação máxima. Use **Nomes** para ocultar ou mostrar os rótulos. Girar a câmera e cancelar a mira preservam o sistema.
 
 | Cenário | Companheira criada | Resultado do contato com o Sol nos ajustes iniciais |
 | --- | --- | --- |
@@ -657,7 +657,7 @@ A [prévia de J1407b](../images/j1407b.svg) mostra duas vistas do jogo com os an
 
 ### Colisões gigantes · da Lua ao anel
 
-Em **Explorar de perto → Experimentos → Lançar outro corpo**, o alvo é sempre o planeta explorado. Escolha uma lua, planeta ou asteroide de massa igual ou menor; o próprio alvo e detritos não aparecem na lista. Ajuste velocidade de 1 a 100 km/s e ângulo de 0 a 65 graus. **Lançar corpo contra o alvo** reposiciona o projétil perto do alvo, libera a lua do catálogo para a física dinâmica e inicia a simulação devagar. Se o projétil tiver luas, elas mantêm a posição e a velocidade que tinham no instante do lançamento e passam a seguir trajetórias independentes. Quando o conjunto excede o limite de 60 corpos dinâmicos, as luas com órbitas elípticas válidas em torno do Sol podem continuar no catálogo nessas órbitas. Ângulos altos podem produzir uma passagem sem contato. O experimento modifica o cenário; salve antes caso queira guardar a configuração original.
+Em **Laboratório Planetário → Experimentos → Lançar outro corpo**, o alvo é sempre o planeta explorado. Escolha uma lua, planeta ou asteroide de massa igual ou menor; o próprio alvo e detritos não aparecem na lista. Ajuste velocidade de 1 a 100 km/s e ângulo de 0 a 65 graus. **Lançar corpo contra o alvo** reposiciona o projétil perto do alvo, libera a lua do catálogo para a física dinâmica e inicia a simulação devagar. Se o projétil tiver luas, elas mantêm a posição e a velocidade que tinham no instante do lançamento e passam a seguir trajetórias independentes. Quando o conjunto excede o limite de 60 corpos dinâmicos, as luas com órbitas elípticas válidas em torno do Sol podem continuar no catálogo nessas órbitas. Ângulos altos podem produzir uma passagem sem contato. O experimento modifica o cenário; salve antes caso queira guardar a configuração original.
 
 No contato, o motor ejeta até 35% da massa combinada. O histórico mostra as porcentagens que retornam à superfície, entram em órbita e escapam da gravidade do remanescente. O cálculo usa uma distribuição simplificada de velocidades de lançamento. A velocidade relativa do choque define a extensão dessa distribuição. A gravidade e o momento angular separam os três destinos. Na vista de perto, a poeira acompanha o arco de retorno e o caminho de fuga. Com o tempo adaptativo ligado, a aproximação dá alguns segundos para seguir a queda. O material ligado se espalha ao redor do planeta e a faixa se afina enquanto assenta. [Sequência no jogo, em horas simuladas](../images/detritos-lua-terra.webp) · [Diagrama das trajetórias](../images/destino-detritos.svg).
 
@@ -709,7 +709,7 @@ A transição de colisões grandes combina a compressão e recomposição do glo
 
 ### Gênese · colisões de mundos
 
-**Para ver a sequência completa**, abra a Terra no cenário inicial e escolha **Explorar de perto → Experimentos → Gênese · colisões de mundos**. Selecione **Lua**, velocidade inicial de **12 km/s**, ângulo de **25°** e **Lançar em modo cinema**. A atração gravitacional muda a velocidade até o contato. [Veja as capturas do jogo, da aproximação à lua recém-formada](../images/genese.html).
+**Para ver a sequência completa**, abra a Terra no cenário inicial e escolha **Laboratório Planetário → Experimentos → Gênese · colisões de mundos**. Selecione **Lua**, velocidade inicial de **12 km/s**, ângulo de **25°** e **Lançar em modo cinema**. A atração gravitacional muda a velocidade até o contato. [Veja as capturas do jogo, da aproximação à lua recém-formada](../images/genese.html).
 
 1. Observe onde os dois mundos se tocam. A junção se ilumina e lança jatos laterais. Na Lua, as fissuras se abrem a partir da zona comprimida. Na Terra, a onda atravessa a superfície, o oceano e as nuvens. A tela mostra quanto material retorna, entra em órbita ou escapa.
 2. Após três segundos, escolha **Rever impacto** para ver o contato em close a **0,25×**. Arraste a barra para parar em qualquer ponto dos três primeiros segundos da apresentação. Arraste a cena para girar a câmera. **Voltar à cena** ou **Esc** recupera a câmera e a pausa anteriores. O relógio do sistema fica parado durante a repetição, sem aplicar o impacto outra vez.
@@ -732,7 +732,7 @@ Durante a aproximação, a deformação abre fissuras. A intensidade da maré e 
 
 O aquecimento de maré é um efeito visual ilustrativo. Pausar congela sua progressão e salvar conserva a exposição do encontro. A temperatura média do laboratório e a transferência de massa seguem o modelo de contato. Dentro do limite de Roche estimado, grãos podem começar a se desprender visualmente do corpo de menor massa.
 
-Em **Explorar de perto → Experimentos → Gênese · colisões de mundos**, escolha o corpo e use **Lançar na vista normal**. O projétil, o impacto, os detritos e as luas aparecem na vista normal, com o laboratório e os controles usuais disponíveis. Use **Acompanhar evolução · +30 dias** para avançar a formação de luas sem abrir outra tela. O passo avança todo o sistema, inclusive calendário, clima e civilizações.
+Em **Laboratório Planetário → Experimentos → Gênese · colisões de mundos**, escolha o corpo e use **Lançar na vista normal**. O projétil, o impacto, os detritos e as luas aparecem na vista normal, com o laboratório e os controles usuais disponíveis. Use **Acompanhar evolução · +30 dias** para avançar a formação de luas sem abrir outra tela. O passo avança todo o sistema, inclusive calendário, clima e civilizações.
 
 **Relógio das luas.** Na vista normal, a posição dos aglomerados, a órbita da lua e a rotação da superfície acompanham o tempo simulado. Com **Tempo adaptativo** desligado, cada avanço de 30 dias mostra o resultado imediatamente. A lua pode ter períodos diferentes para girar sobre o eixo e dar uma volta no planeta. Em velocidades altas, várias voltas podem acontecer entre dois quadros.
 

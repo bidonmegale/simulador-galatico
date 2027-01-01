@@ -20,7 +20,7 @@ Verificação concluída com `node build_offline.cjs --portable`, `node tests/ru
 
 ## Como jogar
 
-1. Selecionar o Sol ou uma estrela dentro de um sistema explorável e clicar em **Explorar de perto**. Na bancada do Laboratório Estelar, abrir **Experimentos**.
+1. Selecionar o Sol ou uma estrela dentro de um sistema explorável e clicar em **Laboratório Estelar**. Na bancada, abrir **Experimentos**.
 2. Escolher a intervenção. Conferir os valores atuais, ajustar os parâmetros e visualizar a trajetória ou o resultado previsto quando disponível.
 3. Iniciar o experimento na vista orbital ou em modo cinema.
 4. Pausar, usar câmera lenta ou avançar o tempo para observar o sistema.
