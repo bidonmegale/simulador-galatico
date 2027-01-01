@@ -82,7 +82,13 @@ async function buildOffline() {
   if (process.argv.includes('--portable')) {
     const directory = path.join(root, 'dist');
     fs.mkdirSync(directory, { recursive: true });
-    saveHtml(directory, offlineHtml({ portable: true }));
+    const maps = [];
+    const html = await offlineHtml({ portable: true, report: (row) => maps.push(row) });
+    console.table(maps);
+    saveHtml(directory, html);
+    const bytes = fs.statSync(path.join(directory, filename)).size;
+    console.log('HTML portátil em bytes:', bytes);
+    if (bytes > 35_500_000) throw new Error('O HTML portátil excedeu o limite de tamanho.');
   }
 }
 module.exports = buildOffline;

@@ -54,6 +54,8 @@ npm test
 | `npm run test:browser` | Testa as duas edições no navegador somente a [pedido explícito do usuário](AGENTS.md#testes-no-navegador) |
 | `npm run benchmark -- resultado.json` | Mede o desempenho dos cenários de referência |
 
+A edição portátil usa WebP sem perdas e requer um navegador com suporte a `DecompressionStream` para gzip. A montagem mostra a economia por mapa e o tamanho do HTML. Consulte o [plano de redução do download](docs/planos/reducao-do-download.md) para ver as medições.
+
 Edite o JavaScript em [src/](src/), os dados em [data/](data/) e a estrutura e os estilos em [static/index.html](static/index.html) e [static/style.css](static/style.css). A montagem gera os scripts de `static/` e o HTML da raiz.
 
 Consulte o [guia de arquitetura](docs/tecnica/arquitetura.md), as [instruções do projeto](AGENTS.md) e o [plano do Laboratório Estelar](docs/planos/laboratorio-estelar.md).

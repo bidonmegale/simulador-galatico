@@ -6,6 +6,7 @@ Revisão de 01/01/2027. As contagens refletem as tarefas marcadas em cada plano.
 
 | Plano | Estado | Tarefas concluídas | Próximo passo |
 | --- | --- | --- | --- |
+| [Redução do download](planos/reducao-do-download.md) | HTML único de 35,38 MB, redução de 35,2% sem perdas | 8 de 12 | Reavaliar a meta de 20 MB e validar offline no navegador quando solicitado. |
 | [Laboratório Estelar](planos/laboratorio-estelar.md) | Etapa 6 em andamento | 38 de 47 | Adicionar combustível à estrela selecionada, apagá-la e reacendê-la artificialmente. |
 | [Arquitetura](planos/arquitetura.md) | Etapas 8 e 10 em aberto | 29 de 37 | Testar a compatibilidade de cenários salvos antes de alterar a persistência. |
 | [Entrada no Sistema Solar](planos/desempenho.md) | Programa estelar separado, validação em hardware pendente | 15 de 23 | Repetir a medição no computador em que a primeira entrada leva 10 segundos. |

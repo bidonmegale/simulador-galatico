@@ -1,15 +1,16 @@
 # Graph Report - simulacao  (2027-01-01)
 
 ## Corpus Check
-- cluster-only mode — file stats not available
+- 313 files · ~277,065 words
+- Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
-- 2979 nodes · 6945 edges · 144 communities (128 shown, 16 thin omitted)
-- Extraction: 97% EXTRACTED · 3% INFERRED · 0% AMBIGUOUS · INFERRED: 196 edges (avg confidence: 0.85)
+- 2906 nodes · 6880 edges · 135 communities (121 shown, 14 thin omitted)
+- Extraction: 97% EXTRACTED · 3% INFERRED · 0% AMBIGUOUS · INFERRED: 198 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `41ba828b`
+- Built from commit: `6d81a28e`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -22,14 +23,14 @@
 - laboratory/lab-ui.js
 - Testes da galáxia
 - Controles do globo
-- earth-canvas.js
+- planet-textures.cjs
 - stellar-encounters.cjs
 - Projeção de impactos
 - Testes do renderizador
 - Teste visual de detritos
 - Configuração do projeto
 - Testes interestelares
-- Câmera galáctica
+- responsibilities.cjs
 - createGenesis
 - Corpos e rótulos
 - Testes de detritos
@@ -44,19 +45,19 @@
 - Testes estelares
 - kilonova.cjs
 - Catálogo galáctico
-- Disco e estrelas
+- setupStellarBinary
 - Testes de rotação
 - Motor local
 - benchmark.cjs
 - Cinema de impactos
-- Responsabilidades e rótulos
+- impact-playback.js
 - Efeitos espaciais
 - Interface terrestre
 - Lançamento estelar
 - Consequências visuais
 - surface-maps.cjs
 - Modelo estelar
-- galaxy/galaxy-renderer.js
+- build-pages.cjs
 - Testes da dinâmica galáctica
 - Oceano de magma
 - História planetária
@@ -73,7 +74,7 @@
 - ref_node_fs
 - Geração de superfícies
 - Integração contínua
-- modules.cjs
+- stellar-surface.js
 - Controles planetários
 - Shaders planetários
 - planets/globe.js
@@ -85,8 +86,8 @@
 - Exoplanetas e órbitas
 - Estratégia galáctica
 - domain/planets/climate.js
-- application/simulation.js
-- Terreno e gigantes
+- validateNumber
+- createCompactBodyPainter
 - ref_node_assert
 - standalone.cjs
 - Publicação do simulador
@@ -101,55 +102,48 @@
 - Composição de projéteis
 - planets/planet-renderer.js
 - Interface de comparação
-- Testes no navegador
-- Conservação física
+- createProjectionController
+- createClockController
 - Sucessão ecológica
 - scripts
 - Início de impactos
-- Captura da gênese
-- Prévia de detritos
+- createStellarPlayer
+- assert
 - Evolução prolongada
-- Superfície estelar
+- reading
 - mapVector
 - Iluminação na GPU
 - Comparação de trajetórias
 - kilonova-orbit.js
-- galaxy/black-hole.js
 - app/stellar-energy.js
-- Pluma de impacto
-- Fusão de superfícies
 - Inicialização e estilos
-- units.js
 - black-hole-cinema.js
 - stellar-merger.js
 - Verificação gráfica
 - Configuração Prettier
-- Pós-impacto na GPU
+- sys
 - Geração com GLES
 - Tipos do navegador
 - Script de execução
 - Recursos da GPU
 - Validação gráfica
 - genesis.cjs
-- stellar-pair.js
+- units.js
 - ref_node_vm
 - gpu-aftermath.cjs
 - million-years.cjs
-- galaxy/coordinates.js
 - test-planet-evolution.py
 - services.js
-- stars/accretion.js
+- fusion.js
 - repeated-meteors.cjs
 - effects
 - assert
 - copy
 - app/scene.js
-- createCreationController
 - model.js
 - kilonova-ejecta.js
 - diagnostics.cjs
 - checkLaunch
-- shader-small-bodies.js
 - conservation.cjs
 - preview-genesis.cjs
 - supernova-gas.js
@@ -164,8 +158,8 @@
 5. `renderGlobe()` - 41 edges
 6. `startApplication()` - 41 edges
 7. `randomImpact()` - 40 edges
-8. `degreesToRadians()` - 34 edges
-9. `G` - 34 edges
+8. `G` - 34 edges
+9. `degreesToRadians()` - 34 edges
 10. `mapVector()` - 33 edges
 
 ## Surprising Connections (you probably didn't know these)
@@ -175,39 +169,39 @@
   tests/responsibilities.cjs → src/application/simulation.js
 - `angularMomentum()` --calls--> `cross()`  [EXTRACTED]
   tests/stellar-multiple.cjs → src/core/math/vectors.js
-- `pairOf()` --calls--> `stellarPair()`  [EXTRACTED]
-  tests/stellar-binary.cjs → src/domain/stars/stellar-pair.js
-- `systemOf()` --calls--> `stellarSystem()`  [EXTRACTED]
-  tests/stellar-multiple.cjs → src/domain/stars/stellar-pair.js
+- `checkLaunch()` --calls--> `auPerDayToKmPerSecond()`  [EXTRACTED]
+  tests/stellar-encounters.cjs → src/core/physics/units.js
+- `inventory()` --calls--> `accretionAt()`  [EXTRACTED]
+  tests/black-hole.cjs → src/domain/stars/accretion.js
 
 ## Import Cycles
 - None detected.
 
-## Communities (144 total, 16 thin omitted)
+## Communities (135 total, 14 thin omitted)
 
 ### Community 0 - "Clima e expansão interestelar"
-Cohesion: 0.21
-Nodes (25): bandScore(), GAME_FACTOR_TARGETS, gameAction(), gameAdvance(), gameExplanation(), gameMetrics(), liquidWaterTarget(), oxygenPressure() (+17 more)
+Cohesion: 0.34
+Nodes (14): bandScore(), GAME_FACTOR_TARGETS, gameAction(), gameAdvance(), gameExplanation(), gameMetrics(), liquidWaterTarget(), oxygenPressure() (+6 more)
 
 ### Community 1 - "KM_PER_AU"
-Cohesion: 0.16
-Nodes (25): G, KM_PER_AU, diskMotion(), evolve(), nextConjunction(), validateBody(), collisions, contact() (+17 more)
+Cohesion: 0.10
+Nodes (29): diskMotion(), evolve(), nextConjunction(), validateBody(), contact(), downrange(), heatAfterTide(), rocheDistance() (+21 more)
 
 ### Community 2 - "webgl.js"
 Cohesion: 0.12
-Nodes (24): loadTextureDetail(), getPlanetAssets(), beginImpactSurface(), bindImpactSurface(), createImpactTarget(), profiles, surfaceAliases, drawWarmupPixel() (+16 more)
+Nodes (19): EARTH_RADIUS_KM, loadTextureDetail(), getPlanetAssets(), finishGlobeProgram(), GlobeLinkError, hasTerrainMaps(), initializeGL(), initializePrograms() (+11 more)
 
 ### Community 3 - "Testes de GPU"
 Cohesion: 0.04
 Nodes (47): airBody, airEffect, airEvent, airSim, airView, atlasContext, canvas, closeView (+39 more)
 
 ### Community 4 - "Evolução visual automatizada"
-Cohesion: 0.23
+Cohesion: 0.25
 Nodes (9): complete(), copy_renderer(), object_schema(), render(), renderer_files(), run(), save(), session() (+1 more)
 
 ### Community 5 - "laboratory/lab-ui.js"
-Cohesion: 0.07
-Nodes (34): createCollisionControlsController(), launchWorld(), updateCollision(), createDashboardController(), createExperimentsController(), setSphereDose(), sphereHint(), spherePreview() (+26 more)
+Cohesion: 0.08
+Nodes (33): radiansToDegrees(), createCollisionControlsController(), launchWorld(), updateCollision(), createDashboardController(), createExperimentsController(), setSphereDose(), sphereHint() (+25 more)
 
 ### Community 6 - "Testes da galáxia"
 Cohesion: 0.05
@@ -217,9 +211,9 @@ Nodes (41): afterRelease, afterSwitch, assert, beforeRelease, cached, cachedCont
 Cohesion: 0.05
 Nodes (38): assert, env, first, free, fs, initial, key(), larger (+30 more)
 
-### Community 8 - "earth-canvas.js"
-Cohesion: 0.47
-Nodes (7): spinVector(), drawEarthCanvas(), drawStellarSurface(), mix(), stellarColor(), stellarMaterial(), surfaceFrame()
+### Community 8 - "planet-textures.cjs"
+Cohesion: 0.14
+Nodes (17): compressedScripts, fs, { gzipSync }, path, asImage(), buildPlanetTextures(), fs, overviewMap() (+9 more)
 
 ### Community 9 - "stellar-encounters.cjs"
 Cohesion: 0.07
@@ -227,7 +221,7 @@ Nodes (28): beforePair, closeSystem, closeWorld, combined, compact, context, coo
 
 ### Community 10 - "Projeção de impactos"
 Cohesion: 0.15
-Nodes (42): EARTH_RADIUS_KM, getCollisions(), drawContactSpray(), condensationAngles, condensationOffset(), condensationShares, DEBRIS_GRAINS, debrisAccretion() (+34 more)
+Nodes (36): getCollisions(), condensationAngles, condensationOffset(), condensationShares, debrisAccretion(), debrisFlight(), debrisGrain(), debrisStructure() (+28 more)
 
 ### Community 11 - "Testes do renderizador"
 Cohesion: 0.05
@@ -238,44 +232,44 @@ Cohesion: 0.06
 Nodes (28): accreting, assert, body, cold, contacts, context, crust, datedImpact (+20 more)
 
 ### Community 13 - "Configuração do projeto"
-Cohesion: 0.14
-Nodes (18): devDependencies, eslint@10.17.0, globals@17.15.1, knip@6.57.0, playwright-core@1.66.1, prettier@3.10.3, rollup@4.71.1, typescript@5.9.3 (+10 more)
+Cohesion: 0.13
+Nodes (20): devDependencies, eslint@10.17.0, globals@17.15.1, knip@6.57.0, playwright-core@1.66.1, prettier@3.10.3, rollup@4.71.1, sharp@^0.35.6 (+12 more)
 
 ### Community 14 - "Testes interestelares"
 Cohesion: 0.06
 Nodes (29): assert, c, colony, combined, completed, copy, ctx, destination (+21 more)
 
-### Community 15 - "Câmera galáctica"
-Cohesion: 0.16
-Nodes (9): createProjection(), focus(), orbit(), pan(), releaseFocus(), updateCamera(), zoom(), clamp() (+1 more)
+### Community 15 - "responsibilities.cjs"
+Cohesion: 0.05
+Nodes (55): LIGHT_YEARS_PER_PARSEC, colors, stellarColor(), createAccretionPass(), drawBlackHole(), drawCanvasDisk(), createCamera(), createProjection() (+47 more)
 
 ### Community 16 - "createGenesis"
 Cohesion: 0.18
 Nodes (20): contactClipSeconds, createGenesis(), cameraMode(), close(), fail(), openCinema(), rate(), render() (+12 more)
 
 ### Community 17 - "Corpos e rótulos"
-Cohesion: 0.04
-Nodes (44): afterRepeat, assert, beforeLoad, changed, closePlanet, cold, companion, context (+36 more)
+Cohesion: 0.05
+Nodes (40): afterRepeat, beforeLoad, changed, closePlanet, cold, companion, context, daily (+32 more)
 
 ### Community 18 - "Testes de detritos"
 Cohesion: 0.07
 Nodes (27): arc(), assert, bad, before, cloud, context, disk, earth (+19 more)
 
 ### Community 19 - "createBodiesController"
-Cohesion: 0.18
-Nodes (19): breakupDays(), projectedBodyRadius(), separateStellarMarkers(), createBodiesController(), bodyDisplayPosition(), drawBodies(), drawBody(), drawBodyLabels() (+11 more)
+Cohesion: 0.23
+Nodes (15): projectedBodyRadius(), separateStellarMarkers(), createBodiesController(), bodyDisplayPosition(), drawBodies(), drawBody(), drawBodyLabels(), drawComet() (+7 more)
 
 ### Community 20 - "encounter.js"
-Cohesion: 0.17
-Nodes (21): EARTH_MASS_IN_SOLAR_MASSES, launchable(), predictEncounter(), prepareProjectile(), checkMergerLimits(), predictSupernova(), circle(), contactFraction (+13 more)
+Cohesion: 0.16
+Nodes (21): EARTH_MASS_IN_SOLAR_MASSES, availableCompanionName(), predictSupernova(), circle(), contactFraction, drawEncounter(), encounterSeconds, plasma() (+13 more)
 
 ### Community 21 - "startApplication"
-Cohesion: 0.12
-Nodes (20): isKilonovaContact(), application, startApplication(), createComparisonController(), receiveOrbitComparison(), startOrbitComparison(), stopOrbitComparison(), updateComparisonReadout() (+12 more)
+Cohesion: 0.16
+Nodes (19): application, startApplication(), createComparisonController(), receiveOrbitComparison(), startOrbitComparison(), stopOrbitComparison(), updateComparisonReadout(), updateImpactHistory() (+11 more)
 
 ### Community 22 - "Perfis climáticos"
-Cohesion: 0.06
-Nodes (6): debrisDustSprite(), drawDebrisStreams(), loadEarthPixels(), PlanetRenderer, projectileImage(), initializeGL()
+Cohesion: 0.05
+Nodes (6): debrisDustSprite(), drawDebrisStreams(), lunarCrust(), noise(), PlanetRenderer, projectileImage()
 
 ### Community 23 - "Pesquisa no laboratório"
 Cohesion: 0.09
@@ -294,8 +288,8 @@ Cohesion: 0.08
 Nodes (21): assert, circular, E, emptySaved, env, escape, fs, futureDate (+13 more)
 
 ### Community 27 - "Testes estelares"
-Cohesion: 0.05
-Nodes (34): createStellarPlayer(), close(), play(), returnToLab(), showActions(), assert, beforeShot, collision (+26 more)
+Cohesion: 0.06
+Nodes (30): SOLAR_LUMINOSITY_W, assert, beforeShot, collision, created, earth(), env, expanded (+22 more)
 
 ### Community 28 - "kilonova.cjs"
 Cohesion: 0.05
@@ -305,9 +299,9 @@ Nodes (43): arrivals, assert, before, binary, changed, circular, coarse, contact
 Cohesion: 0.23
 Nodes (18): getGalaxyRenderer(), getInitial(), getStarCatalog(), galaxyNameOrder, indexCatalog(), normalize(), searchCatalog(), createGalaxyController() (+10 more)
 
-### Community 30 - "Disco e estrelas"
-Cohesion: 0.10
-Nodes (17): createAccretionPass(), orbit() [GLSL], gas() [GLSL], main() [GLSL], main() [GLSL], TAU, diskShell(), main() [GLSL] (+9 more)
+### Community 30 - "setupStellarBinary"
+Cohesion: 0.27
+Nodes (16): headOnApproach(), getBinaryProfiles(), componentLabel(), orbitLabel(), setupStellarBinary(), apply(), chooseProfile(), describe() (+8 more)
 
 ### Community 31 - "Testes de rotação"
 Cohesion: 0.08
@@ -325,9 +319,9 @@ Nodes (6): assert, { chromium }, fs, measure(), os, { pathToFileURL }
 Cohesion: 0.10
 Nodes (20): airTarget, assert, behindLimb, commands, earth, effect, env, first (+12 more)
 
-### Community 35 - "Responsabilidades e rótulos"
-Cohesion: 0.11
-Nodes (17): drawGalaxyLabels(), assert, calls, checkProjection(), clip, context, diskClips, encounter (+9 more)
+### Community 35 - "impact-playback.js"
+Cohesion: 0.34
+Nodes (10): activeImpacts(), beginImpactFrame(), observeImpacts(), sceneImpacts(), contactRim(), mergingFrame(), impactAge(), impactElapsed() (+2 more)
 
 ### Community 36 - "Efeitos espaciais"
 Cohesion: 0.13
@@ -346,16 +340,16 @@ Cohesion: 0.11
 Nodes (18): after, assert, before, env, fs, fusion, gas, graze (+10 more)
 
 ### Community 40 - "surface-maps.cjs"
-Cohesion: 0.08
-Nodes (33): decodeEarth(), assert, crypto, env, fs, manifest, renderer, rgb (+25 more)
+Cohesion: 0.06
+Nodes (36): assert, body, clean, cloudy, contexts, env, fs, image (+28 more)
 
 ### Community 41 - "Modelo estelar"
-Cohesion: 0.26
-Nodes (19): getLabProfiles(), contactView(), spheroidDepth(), clipToHorizon(), drawEjectaCurtain(), ejectaCurtain(), ejectaGravity(), ejectaLanding() (+11 more)
+Cohesion: 0.25
+Nodes (24): getLabProfiles(), contactView(), drawContactSpray(), spheroidDepth(), clipToHorizon(), drawEjectaCurtain(), ejectaCurtain(), ejectaGravity() (+16 more)
 
-### Community 42 - "galaxy/galaxy-renderer.js"
-Cohesion: 0.27
-Nodes (14): rotate(), rotationRate(), SOLAR_TURN_DAYS, armStrength(), generateStars(), modelPosition(), orbitConstants, orbitFrequencies() (+6 more)
+### Community 42 - "build-pages.cjs"
+Cohesion: 0.17
+Nodes (8): fs, html, { maps }, path, preload, scripts, source, textures
 
 ### Community 43 - "Testes da dinâmica galáctica"
 Cohesion: 0.11
@@ -370,8 +364,8 @@ Cohesion: 0.11
 Nodes (16): after, assert, b, bad, baseline, before, E, env (+8 more)
 
 ### Community 46 - "getPlanetRenderer"
-Cohesion: 0.15
-Nodes (21): createGlobeControls(), getExoplanets(), getPlanetRenderer(), createObservatoryController(), drawCometEnvelope(), observatoryFrame(), observeSite(), openObservatory() (+13 more)
+Cohesion: 0.14
+Nodes (22): createGlobeControls(), getPlanetRenderer(), createObservatoryController(), drawCometEnvelope(), observatoryFrame(), observeSite(), openObservatory(), renderSurface() (+14 more)
 
 ### Community 47 - "Módulos e estado"
 Cohesion: 0.12
@@ -410,8 +404,8 @@ Cohesion: 0.12
 Nodes (14): compilerOptions, allowJs, checkJs, lib, module, moduleResolution, noEmit, resolveJsonModule (+6 more)
 
 ### Community 56 - "ref_node_fs"
-Cohesion: 0.05
-Nodes (36): buildOffline(), path, buildBrowserSources(), compile(), entries, fs, path, { rollup } (+28 more)
+Cohesion: 0.07
+Nodes (26): buildOffline(), path, buildBrowserSources(), compile(), entries, fs, path, { rollup } (+18 more)
 
 ### Community 57 - "Geração de superfícies"
 Cohesion: 0.13
@@ -421,13 +415,17 @@ Nodes (13): canvas, crypto, env, fs, gl, initial, names, path (+5 more)
 Cohesion: 0.14
 Nodes (13): runs-on, steps, jobs, check, name, on, permissions, contents (+5 more)
 
-### Community 59 - "modules.cjs"
-Cohesion: 0.10
-Nodes (24): integrate(), accelerationsFor(), closestBinary(), kilonovaBalance(), neutronContact(), neutronKind(), neutronMassLimit, neutronRemnant() (+16 more)
+### Community 59 - "stellar-surface.js"
+Cohesion: 0.40
+Nodes (10): evolveTemperature(), areaMeters2(), damageLife(), depositPulse(), escapeGas(), evolveSurface(), rememberMelt(), removeDryGas() (+2 more)
+
+### Community 61 - "Shaders planetários"
+Cohesion: 0.08
+Nodes (3): giantWeatherShader, createTerrainShader(), terrainShader
 
 ### Community 62 - "planets/globe.js"
-Cohesion: 0.19
-Nodes (20): getLab(), blendView(), civilizationAppearance(), surfaceClimate(), surfaceFlood(), contactBounds(), globeExtent(), globeResolution() (+12 more)
+Cohesion: 0.15
+Nodes (28): getLab(), blendView(), civilizationAppearance(), homeView(), surfaceClimate(), surfaceFlood(), contactBounds(), ejectaSlabs() (+20 more)
 
 ### Community 63 - "Reprodução temporal"
 Cohesion: 0.14
@@ -442,8 +440,8 @@ Cohesion: 0.17
 Nodes (5): FixtureTest, locations(), ProjectTest, query(), snapshot()
 
 ### Community 66 - "ease"
-Cohesion: 0.30
-Nodes (13): createKilonovaPainter(), frameSize(), createSupernovaFrame(), drawCollapse(), drawOrbits(), drawLayer(), flashSeconds, novaSeconds (+5 more)
+Cohesion: 0.31
+Nodes (13): breakupDays(), drawPlasma(), drawStellarFrame(), drawStellarOptics(), createSupernovaFrame(), drawCollapse(), drawOrbits(), drawLayer() (+5 more)
 
 ### Community 67 - "Navegação da interface"
 Cohesion: 0.35
@@ -458,24 +456,24 @@ Cohesion: 0.15
 Nodes (11): assert, ctx, destinations, fs, loaded, saved, sim, snap (+3 more)
 
 ### Community 70 - "domain/planets/climate.js"
-Cohesion: 0.18
-Nodes (32): GRAVITATIONAL_CONSTANT_SI, absorbedFlux(), analyse(), analyseGiant(), co2Inventory(), ensure(), formImpactMoon(), giant() (+24 more)
-
-### Community 71 - "application/simulation.js"
 Cohesion: 0.16
-Nodes (32): addBody(), encounterBlackHole(), launchCollision(), launchDemoImpact(), releaseMoons(), applyStellarExperiment(), createStellarBinary(), directBinaryImpact() (+24 more)
+Nodes (39): absorbedFlux(), analyse(), analyseGiant(), co2Inventory(), ensure(), flux(), formImpactMoon(), giant() (+31 more)
 
-### Community 72 - "Terreno e gigantes"
-Cohesion: 0.17
-Nodes (11): giantWeatherShader, jovianWake() [GLSL], jovianJets() [GLSL], redSpot() [GLSL], spinCloud() [GLSL], jovianBelts() [GLSL], saturnBelts() [GLSL], giantWeather() [GLSL] (+3 more)
+### Community 71 - "validateNumber"
+Cohesion: 0.18
+Nodes (24): addBody(), isHexColor(), validateNumber(), validateSimulationSpeed(), validateVector(), stellarProgress(), isKilonovaContact(), kilonovaBalance() (+16 more)
+
+### Community 72 - "createCompactBodyPainter"
+Cohesion: 0.36
+Nodes (7): drawBlackHoleLight(), drawDisk(), lensedSky(), silhouette(), createCompactBodyPainter(), compactGlow(), drawCompactBody()
 
 ### Community 73 - "ref_node_assert"
-Cohesion: 0.08
-Nodes (19): assert, env, fs, vm, assert, body, clean, cloudy (+11 more)
+Cohesion: 0.10
+Nodes (12): assert, env, fs, vm, assert, context, fs, vm (+4 more)
 
 ### Community 74 - "standalone.cjs"
-Cohesion: 0.14
-Nodes (13): assert, cinema, files, forbidden, fs, html, initial, launcher (+5 more)
+Cohesion: 0.18
+Nodes (11): assert, checkPortable(), files, forbidden, fs, initial, launcher, path (+3 more)
 
 ### Community 75 - "Publicação do simulador"
 Cohesion: 0.05
@@ -490,12 +488,12 @@ Cohesion: 0.42
 Nodes (9): getInterstellar(), createCivilizationController(), buildOutpost(), interstellarName(), returnToCivilization(), strategyAction(), updateCivilization(), updateOutpost() (+1 more)
 
 ### Community 78 - "app/kilonova.js"
-Cohesion: 0.18
-Nodes (27): area(), blueComponent, componentEnergy(), kilonovaFluence(), kilonovaPower(), kilonovaScale(), lightDurationDays(), redComponent (+19 more)
+Cohesion: 0.22
+Nodes (23): kilonovaPower(), kilonovaScale(), neutronMassLimit, neutronOrbit(), ageText(), describeFrame(), afterglowFrame(), createKilonovaPainter() (+15 more)
 
 ### Community 79 - "stellar-binary.cjs"
 Cohesion: 0.06
-Nodes (32): assert, center, collision, context, copy(), created, ellipse, event (+24 more)
+Nodes (33): stellarPair(), assert, center, collision, context, copy(), created, ellipse (+25 more)
 
 ### Community 80 - "Choque de nuvens"
 Cohesion: 0.18
@@ -503,7 +501,7 @@ Nodes (10): assert, coast, env, fs, point, pushed, renderer, source (+2 more)
 
 ### Community 81 - "browser.cjs"
 Cohesion: 0.08
-Nodes (43): assert, checkCollapse(), checkEncounter(), checkMobileBlackHole(), { pathToFileURL }, primary(), sampleLight(), waitForResult() (+35 more)
+Nodes (44): assert, checkCollapse(), checkEncounter(), checkMobileBlackHole(), { pathToFileURL }, primary(), sampleLight(), waitForResult() (+36 more)
 
 ### Community 82 - "Alvos de meteoros"
 Cohesion: 0.18
@@ -518,16 +516,16 @@ Cohesion: 0.20
 Nodes (7): action, assert, c, fs, projectile, sim, vm
 
 ### Community 85 - "planets/planet-renderer.js"
-Cohesion: 0.14
-Nodes (39): degreesToRadians(), radiansToDegrees(), homeView(), pickSurface(), rotateView(), surfaceCoordinates(), surfaceProjection(), surfaceToWorld() (+31 more)
+Cohesion: 0.16
+Nodes (28): pickSurface(), rotateView(), spinVector(), surfaceCoordinates(), surfaceProjection(), surfaceToWorld(), tiltVector(), viewMatrix() (+20 more)
 
-### Community 87 - "Testes no navegador"
-Cohesion: 0.50
-Nodes (3): stormMaterial() [GLSL], returningWater() [GLSL], grazingTrack() [GLSL]
+### Community 87 - "createProjectionController"
+Cohesion: 0.24
+Nodes (6): createProjectionController(), background(), drawSphere(), line(), project(), trailWindowDays()
 
-### Community 88 - "Conservação física"
-Cohesion: 0.40
-Nodes (4): plateFault() [GLSL], mergingWorld() [GLSL], exposedImpactMaterial() [GLSL], giantSlabs() [GLSL]
+### Community 88 - "createClockController"
+Cohesion: 0.42
+Nodes (7): createLocalSimulation(), createTimePlayback(), getTimeWorker(), createClockController(), adaptiveSpeedLimit(), advanceTimeInWorker(), updateAdaptiveTime()
 
 ### Community 89 - "Sucessão ecológica"
 Cohesion: 0.20
@@ -541,25 +539,17 @@ Nodes (14): scripts, benchmark, build, check, format, format:check, lint, preben
 Cohesion: 0.20
 Nodes (6): assert, code, earth, environment(), fs, vm
 
-### Community 92 - "Captura da gênese"
-Cohesion: 0.50
-Nodes (3): contactJet() [GLSL], contactEmission() [GLSL], giantEjectaVolume() [GLSL]
-
-### Community 93 - "Prévia de detritos"
-Cohesion: 0.07
-Nodes (27): ringlets() [GLSL], saturnRings() [GLSL], atmosphereColor() [GLSL], region() [GLSL], marsChasma() [GLSL], hash3() [GLSL], craterMaterial() [GLSL], stoneGrain() [GLSL] (+19 more)
+### Community 92 - "createStellarPlayer"
+Cohesion: 0.39
+Nodes (5): createStellarPlayer(), close(), play(), returnToLab(), showActions()
 
 ### Community 94 - "Evolução prolongada"
-Cohesion: 0.19
-Nodes (30): flux(), record(), advance(), returnHeat(), breaksMoon(), disperseRings(), formBelt(), hasRings() (+22 more)
-
-### Community 95 - "Superfície estelar"
-Cohesion: 0.29
-Nodes (6): plasmaPermute() [GLSL], plasmaNoise() [GLSL], granulation() [GLSL], plasmaEjection() [GLSL], plasmaHash() [GLSL], stellarSurface() [GLSL]
+Cohesion: 0.14
+Nodes (36): LIGHT_KM_PER_SECOND, METERS_PER_AU, SECONDS_PER_DAY, breaksMoon(), disperseRings(), hasRings(), startExposure(), startStellarEffects() (+28 more)
 
 ### Community 96 - "mapVector"
-Cohesion: 0.20
-Nodes (23): updateCatalog(), copy(), normal, simulateEncounter(), tangent, advanceStellarOrbits(), advanceYearSteps(), jumpOrbits() (+15 more)
+Cohesion: 0.15
+Nodes (37): updateCatalog(), encounterBlackHole(), launchCollision(), launchDemoImpact(), releaseMoons(), applyStellarExperiment(), createStellarBinary(), directBinaryImpact() (+29 more)
 
 ### Community 97 - "Iluminação na GPU"
 Cohesion: 0.43
@@ -570,44 +560,28 @@ Cohesion: 0.16
 Nodes (25): inputs, advanceBase(), basePower(), build(), conquer(), fresh(), interstellar, launch() (+17 more)
 
 ### Community 99 - "kilonova-orbit.js"
-Cohesion: 0.39
-Nodes (7): neutronRadiusKm, colors, drawNeutronOrbit(), drawOrbitLabel(), drawWake(), drawWaves(), waveTexture()
-
-### Community 100 - "galaxy/black-hole.js"
-Cohesion: 0.30
-Nodes (5): drawBlackHole(), drawCanvasDisk(), randomSeed(), smooth(), GalacticStarLayer
+Cohesion: 0.48
+Nodes (6): colors, drawNeutronOrbit(), drawOrbitLabel(), drawWake(), drawWaves(), waveTexture()
 
 ### Community 101 - "app/stellar-energy.js"
 Cohesion: 0.15
 Nodes (20): events, item(), labels, population, setupStellarEffects(), showFronts(), showHistory(), showWorld() (+12 more)
 
-### Community 102 - "Pluma de impacto"
-Cohesion: 0.40
-Nodes (4): impactVolume() [GLSL], plumeDensity() [GLSL], surfaceWorld() [GLSL], toView() [GLSL]
-
-### Community 103 - "Fusão de superfícies"
-Cohesion: 0.33
-Nodes (5): composeImpact() [GLSL], addGrazingEmission() [GLSL], grazingEmission() [GLSL], giantRingDensity() [GLSL], composeSurface() [GLSL]
-
 ### Community 104 - "Inicialização e estilos"
 Cohesion: 0.47
 Nodes (4): loadingDialog, loadPlanetTextures(), runGameScripts(), startGame()
 
-### Community 105 - "units.js"
-Cohesion: 0.21
-Nodes (12): auPerDayToMetersPerSecond(), LIGHT_KM_PER_SECOND, METERS_PER_AU, SECONDS_PER_DAY, SOLAR_LUMINOSITY_W, SOLAR_MASS_KG, STEFAN_BOLTZMANN_SI, fast (+4 more)
-
 ### Community 106 - "black-hole-cinema.js"
-Cohesion: 0.15
-Nodes (20): ringExtent(), collapseSeconds, drawBlackHoleEncounter(), drawCollapse(), drawFallback(), drawHole(), drawLimit(), drawMatter() (+12 more)
+Cohesion: 0.25
+Nodes (13): ringExtent(), collapseSeconds, drawBlackHoleEncounter(), drawCollapse(), drawFallback(), drawHole(), drawLimit(), drawMatter() (+5 more)
 
 ### Community 107 - "stellar-merger.js"
 Cohesion: 0.39
 Nodes (7): drawStellarComponent(), contactGlow(), drawCompanionEncounter(), drawName(), drawTrack(), encounterFrame(), plasmaBridge()
 
 ### Community 108 - "Verificação gráfica"
-Cohesion: 0.23
-Nodes (17): gameValidate(), projectileComposition(), finite(), MAX_COOLING_DAYS, MIN_COOLING_DAYS, maxStellarEvents, frontsOf(), historyOf() (+9 more)
+Cohesion: 0.20
+Nodes (19): GRAVITATIONAL_CONSTANT_SI, STEFAN_BOLTZMANN_SI, gameValidate(), projectileComposition(), finite(), MAX_COOLING_DAYS, MIN_COOLING_DAYS, maxStellarEvents (+11 more)
 
 ### Community 109 - "Configuração Prettier"
 Cohesion: 0.50
@@ -621,13 +595,13 @@ Nodes (12): arc(), channels(), createTimePlayback(), mix(), DAYS_PER_JULIAN_YEAR
 Cohesion: 0.18
 Nodes (8): assert, before, contact, elements, env, fs, shards, vm
 
-### Community 119 - "stellar-pair.js"
-Cohesion: 0.13
-Nodes (34): auPerDayToKmPerSecond(), availableCompanionName(), binaryMembers(), companionNumber(), describePair(), describeSystem(), headOnApproach(), newCompanion() (+26 more)
+### Community 119 - "units.js"
+Cohesion: 0.11
+Nodes (33): copy(), normal, simulateEncounter(), tangent, auPerDayToMetersPerSecond(), degreesToRadians(), G, KM_PER_AU (+25 more)
 
 ### Community 120 - "ref_node_vm"
-Cohesion: 0.07
-Nodes (20): assert, env, fs, names, vm, assert, context, fs (+12 more)
+Cohesion: 0.09
+Nodes (16): assert, env, fs, names, vm, assert, env, fs (+8 more)
 
 ### Community 121 - "gpu-aftermath.cjs"
 Cohesion: 0.83
@@ -637,17 +611,13 @@ Nodes (3): assert, check(), scenes()
 Cohesion: 0.25
 Nodes (6): assert, ctx, fs, result, sim, vm
 
-### Community 123 - "galaxy/coordinates.js"
-Cohesion: 0.21
-Nodes (8): LIGHT_YEARS_PER_PARSEC, colors, createCamera(), overview(), makeCatalog(), CENTRAL_BLACK_HOLE, EQUATORIAL_TO_GALACTIC, toGalactic()
-
 ### Community 125 - "services.js"
-Cohesion: 0.11
-Nodes (22): MILLISECONDS_PER_DAY, createGalaxyRenderer(), createGenesis(), createLab(), createLocalSimulation(), createOrbitComparison(), createPlanetRenderer(), createTimePlayback() (+14 more)
+Cohesion: 0.13
+Nodes (16): MILLISECONDS_PER_DAY, createGalaxyRenderer(), createGenesis(), createLab(), createOrbitComparison(), createPlanetRenderer(), getComets(), getExoplanets() (+8 more)
 
-### Community 126 - "stars/accretion.js"
-Cohesion: 0.20
-Nodes (21): captureInOrbit(), accretingRemnant(), accretionAt(), advanceAccretion(), combinedSupply(), encounterLimits(), massTransfer(), schwarzschildKm() (+13 more)
+### Community 126 - "fusion.js"
+Cohesion: 0.19
+Nodes (20): auPerDayToKmPerSecond(), captureInOrbit(), fuse(), grazingContact(), separateWorlds(), inputs, bodyRecord(), contactMaterial() (+12 more)
 
 ### Community 128 - "repeated-meteors.cjs"
 Cohesion: 0.17
@@ -661,29 +631,25 @@ Nodes (5): body(), effects(), events(), frontOf(), reading()
 Cohesion: 0.31
 Nodes (12): markBarycenter(), systemSpan(), createSceneController(), drawFocusedWorld(), drawScene(), focusedWorld(), home(), zoom() (+4 more)
 
-### Community 133 - "createCreationController"
-Cohesion: 0.60
-Nodes (6): createCreationController(), choosePreset(), moonDefaults(), orbitPreviewPoint(), updateFriendlyOrbit(), updateReplacement()
-
 ### Community 134 - "model.js"
-Cohesion: 0.19
-Nodes (24): SOLAR_RADIUS_KM, agingTrackPoint(), predictAging(), stellarColor(), stellarMerger(), engulfedBodies(), irradiance(), luminositySolar() (+16 more)
+Cohesion: 0.20
+Nodes (25): agingTrackPoint(), predictAging(), predictExperiment(), stellarValues(), blackHoleText(), distanceKm(), massText(), outcomes (+17 more)
 
 ### Community 135 - "kilonova-ejecta.js"
-Cohesion: 0.39
-Nodes (8): buildCloud(), cloudRenderer(), project(), createKilonovaEjecta(), deposit(), drawFilaments(), emissionTable(), expand()
+Cohesion: 0.29
+Nodes (10): blueComponent, redComponent, buildCloud(), cloudRenderer(), project(), createKilonovaEjecta(), deposit(), drawFilaments() (+2 more)
 
 ### Community 136 - "diagnostics.cjs"
 Cohesion: 0.31
 Nodes (8): run(), assert, baseline, candidate, assert, compare(), median(), summarize()
 
 ### Community 137 - "checkLaunch"
-Cohesion: 0.39
-Nodes (9): assert, central(), checkLaunch(), checkRestore(), clock(), copy(), near(), reopen() (+1 more)
+Cohesion: 0.33
+Nodes (10): irradiance(), assert, central(), checkLaunch(), checkRestore(), clock(), copy(), near() (+2 more)
 
 ### Community 141 - "conservation.cjs"
-Cohesion: 0.22
-Nodes (7): assert, before, initialEnergy, merger, near(), orbit, simulate()
+Cohesion: 0.20
+Nodes (8): collisions, assert, before, initialEnergy, merger, near(), orbit, simulate()
 
 ### Community 142 - "preview-genesis.cjs"
 Cohesion: 0.22
@@ -698,22 +664,22 @@ Cohesion: 0.40
 Nodes (5): assert, bodyTexture(), capture(), captureStars(), checkStars()
 
 ## Knowledge Gaps
-- **16 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **14 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `KM_PER_AU` connect `KM_PER_AU` to `Clima e expansão interestelar`, `laboratory/lab-ui.js`, `stellar-encounters.cjs`, `Projeção de impactos`, `Testes do renderizador`, `createGenesis`, `createBodiesController`, `encounter.js`, `kilonova.cjs`, `Lançamento estelar`, `Modelo estelar`, `modules.cjs`, `planets/globe.js`, `application/simulation.js`, `Publicação do simulador`, `stellar-binary.cjs`, `planets/planet-renderer.js`, `Interface de comparação`, `Evolução prolongada`, `mapVector`, `units.js`, `black-hole-cinema.js`, `stellar-merger.js`, `stellar-pair.js`, `services.js`, `stars/accretion.js`, `app/scene.js`, `model.js`?**
+- **Why does `KM_PER_AU` connect `units.js` to `KM_PER_AU`, `stellar-encounters.cjs`, `Projeção de impactos`, `Testes do renderizador`, `createGenesis`, `createBodiesController`, `encounter.js`, `kilonova.cjs`, `impact-playback.js`, `Lançamento estelar`, `Modelo estelar`, `domain/planets/climate.js`, `validateNumber`, `Publicação do simulador`, `stellar-binary.cjs`, `planets/planet-renderer.js`, `Interface de comparação`, `Evolução prolongada`, `mapVector`, `black-hole-cinema.js`, `stellar-merger.js`, `services.js`, `fusion.js`, `app/scene.js`, `model.js`?**
   _High betweenness centrality (0.028) - this node is a cross-community bridge._
+- **Should `KM_PER_AU` be split into smaller, more focused modules?**
+  _Cohesion score 0.0990990990990991 - nodes in this community are weakly interconnected._
+- **Why does `createBodiesController()` connect `createBodiesController` to `startApplication`, `getPlanetRenderer`, `ease`, `createCompactBodyPainter`, `Interface de civilizações`, `services.js`, `app/scene.js`?**
+  _High betweenness centrality (0.024) - this node is a cross-community bridge._
 - **Should `webgl.js` be split into smaller, more focused modules?**
-  _Cohesion score 0.12096774193548387 - nodes in this community are weakly interconnected._
-- **Why does `rollup` connect `Configuração do projeto` to `ref_node_fs`, `modules.cjs`?**
-  _High betweenness centrality (0.021) - this node is a cross-community bridge._
+  _Cohesion score 0.12183908045977011 - nodes in this community are weakly interconnected._
+- **Why does `G` connect `units.js` to `KM_PER_AU`, `stellar-encounters.cjs`, `Projeção de impactos`, `responsibilities.cjs`, `Corpos e rótulos`, `kilonova.cjs`, `Lançamento estelar`, `stellar-multiple.cjs`, `validateNumber`, `Publicação do simulador`, `stellar-binary.cjs`, `planets/planet-renderer.js`, `Evolução prolongada`, `mapVector`, `Recursos da GPU`, `services.js`, `fusion.js`, `conservation.cjs`?**
+  _High betweenness centrality (0.022) - this node is a cross-community bridge._
 - **Should `Testes de GPU` be split into smaller, more focused modules?**
   _Cohesion score 0.04081632653061224 - nodes in this community are weakly interconnected._
-- **Why does `G` connect `KM_PER_AU` to `stellar-encounters.cjs`, `Projeção de impactos`, `Corpos e rótulos`, `encounter.js`, `kilonova.cjs`, `Responsabilidades e rótulos`, `Lançamento estelar`, `stellar-multiple.cjs`, `modules.cjs`, `planets/globe.js`, `application/simulation.js`, `Publicação do simulador`, `stellar-binary.cjs`, `Evolução prolongada`, `mapVector`, `units.js`, `Recursos da GPU`, `stellar-pair.js`, `services.js`, `stars/accretion.js`, `model.js`, `conservation.cjs`?**
-  _High betweenness centrality (0.021) - this node is a cross-community bridge._
 - **Should `laboratory/lab-ui.js` be split into smaller, more focused modules?**
-  _Cohesion score 0.07227891156462585 - nodes in this community are weakly interconnected._
-- **Should `Testes da galáxia` be split into smaller, more focused modules?**
-  _Cohesion score 0.047619047619047616 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.08080808080808081 - nodes in this community are weakly interconnected._

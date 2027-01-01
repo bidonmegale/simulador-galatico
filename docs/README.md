@@ -24,6 +24,8 @@
 ## Acompanhar o desenvolvimento
 
 Consulte o [roadmap](roadmap.md) para ver os planos e as próximas tarefas. As [instruções do projeto](../AGENTS.md) orientam alterações no código e na documentação.
+O [plano de redução do download](planos/reducao-do-download.md) acompanha o tamanho do HTML único para jogar offline.
+
 
 O [guia de consultas no Graphify](tecnica/consultas-graphify.md) descreve o leitor e seus testes. O [histórico da otimização](historico/consultas-graphify.md) reúne as medições.
 

@@ -2262,6 +2262,13 @@
     <template data-loading-stage="Montando a Via Láctea…"><script src="app.js"></script></template>
     <template id="planet-textures"><script src="planet-assets.js"></script></template>
     <script type="text/javascript">
+      async function unpackScript(encoded) {
+        const binary = atob(encoded);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+        const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+        return new Response(stream).text();
+      }
       async function runGameScripts(template) {
         for (const source of template.content.querySelectorAll('script')) {
           const script = document.createElement('script');
@@ -2274,7 +2281,10 @@
             document.body.append(script);
             await loaded;
           } else {
-            script.textContent = source.textContent;
+            script.textContent =
+              source.type === 'application/gzip'
+                ? await unpackScript(source.textContent)
+                : source.textContent;
             document.body.append(script);
           }
         }

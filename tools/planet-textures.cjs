@@ -1,6 +1,6 @@
 // O Chrome restringe texturas WebGL lidas diretamente de outros file://.
 // Cada script local transporta uma imagem. A edição portátil usa os mesmos
-// PNGs em blocos de dados inertes que podem ser lidos individualmente.
+// pixels em blocos de dados inertes que podem ser lidos individualmente.
 const fs = require('node:fs');
 const path = require('node:path');
 const { decode, encode } = require('./png.cjs');
@@ -72,13 +72,4 @@ function buildPlanetTextures(earthImage) {
   );
 }
 
-function portableTextures() {
-  return textureFiles()
-    .map(({ file, script }) => {
-      const data = asImage(fs.readFileSync(path.join(staticDir, file)));
-      return '<script type="application/octet-stream" id="' + script + '">' + data + '</script>';
-    })
-    .join('\n');
-}
-
-module.exports = { buildPlanetTextures, portableTextures, textureFiles };
+module.exports = { buildPlanetTextures, textureFiles };
