@@ -15,6 +15,8 @@ Revisão de 01/01/2027. As contagens refletem as tarefas marcadas em cada plano.
 
 ## O que já existe
 
+- O [início da colisão Lua–Terra](planos/desempenho.md#nitidez-no-início-da-colisão) preserva o detalhe da superfície em fusão mesmo após uma aproximação lenta.
+
 - O contato entre duas estrelas de nêutrons em órbita livre pode gerar uma [quilonova](manual/README.md#quilonova). O [ensaio com um par hipotético](tecnica/arquitetura.md#quilonova) foi retirado do menu.
 - Na Gênese, [Dois sóis e Anã marrom](manual/README.md#dois-sóis-e-anã-marrom) permitem comparar uma fusão com uma passagem próxima. A prévia indica a velocidade, a energia do contato e a temperatura resultante. Na passagem, a companheira continua no sistema. [Testes dos encontros](../tests/stellar-encounters.cjs).
 - Na bancada, é possível ampliar um [par](manual/README.md#sistema-binário) para um [sistema múltiplo](manual/README.md#sistemas-múltiplos), acompanhar cada órbita e comparar o fluxo de todas as estrelas. Após uma colisão dirigida de A e B, é possível restaurar o grupo e depois o sistema original. [Testes de gravidade mútua e persistência](../tests/stellar-multiple.cjs).

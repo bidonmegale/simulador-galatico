@@ -518,6 +518,9 @@ console.log(
     ),
   );
   assert(calls.some((c) => c[0] === 'uniform1f' && c[1] === 'uGiantVapor' && c[2] === 1));
+  // Uma aproximação lenta pode deixar o limite adaptativo em apenas 128 px.
+  const previousLimit = renderer.encounterResolution;
+  renderer.recordDrawCost(550, 512);
   // Only the visible rectangle is shaded, even with an off-screen origin.
   calls.length = 0;
   let copy;
@@ -533,6 +536,8 @@ console.log(
     400,
     { now: 1100, time: 0, viewport: [640, 360] },
   );
+  assert.equal(copy[3], 640, 'O contato Lua–Terra mantém a resolução do recorte visível');
+  renderer.encounterResolution = previousLimit;
   const offset = calls.find((c) => c[1] === 'uViewOffset')[2];
   assert(Math.abs(offset[0] - 1) < 1e-6 && Math.abs(offset[1] + 0.15) < 1e-6);
   assert.deepEqual(copy.slice(-4), [0, -140, 640, 640]);

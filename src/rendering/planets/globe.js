@@ -201,7 +201,7 @@ function renderGlobe(renderer, target, body, x, y, radius, options, tile = null)
   const requested = crop
     ? Math.ceil((side * pixelRatio) / 32) * 32
     : globeResolution(side, options);
-  const resolution = Math.min(
+  const adaptiveResolution = Math.min(
     activeEffects || tide || options.encounter ? renderer.encounterResolution : Infinity,
     renderer.playbackRotation ? [640, 384, 256][renderer.qualityLevel] : Infinity,
     (options.cinematic || activeEffects ? [1536, 1024, 768] : [1024, 640, 384])[
@@ -209,6 +209,11 @@ function renderGlobe(renderer, target, body, x, y, radius, options, tile = null)
     ],
     Math.max(32, requested),
   );
+  // A pluma amplia o recorte e divide a resolução com a superfície em fusão.
+  // Preserve um pixel por pixel CSS até o teto de cinema em qualidade baixa.
+  const resolution = active?.giant
+    ? Math.max(adaptiveResolution, Math.min(768, requested, Math.ceil(side / 32) * 32))
+    : adaptiveResolution;
   // Reuse the allocated drawing buffer across large and small bodies. Resizing it
   // for every moon repeatedly reallocates GPU storage in the same scene.
   if (renderer.canvas.width < resolution) {

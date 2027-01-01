@@ -6,6 +6,10 @@ O objetivo é reduzir a espera entre o clique no Sol e o momento em que a câmer
 
 **Próxima tarefa** — Dividir a preparação gráfica e verificar a entrada com cache vazio no Chrome com o driver padrão.
 
+## Nitidez no início da colisão
+
+O [teste do renderizador](../../tests/planet-renderer.cjs) simulou um quadro de 550 ms antes do contato Lua–Terra. Aos 0,1 s, o recorte de 640 pixels recebia apenas 128 pixels de detalhe. Após [ajustar a resolução do impacto](../tecnica/desempenho.md#primeira-colisão-planetária), o teste confirmou os 640 pixels esperados. Os testes de preparação e de magma também passaram. Resta medir a fluidez em GPU física.
+
 ## Correção da perda do WebGL
 
 - [x] Reproduzir o aviso em hardware e identificar a etapa que interrompe a conexão.

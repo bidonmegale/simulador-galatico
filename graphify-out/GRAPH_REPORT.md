@@ -1,7 +1,7 @@
 # Graph Report - simulacao  (2027-01-01)
 
 ## Corpus Check
-- 315 files · ~277,770 words
+- 315 files · ~277,848 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
@@ -10,7 +10,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `4b6811f8`
+- Built from commit: `b3302b2a`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -167,24 +167,24 @@
 2. `ease01()` - 48 edges
 3. `KM_PER_AU` - 47 edges
 4. `PlanetRenderer` - 45 edges
-5. `startApplication()` - 41 edges
-6. `renderGlobe()` - 41 edges
+5. `renderGlobe()` - 41 edges
+6. `startApplication()` - 41 edges
 7. `randomImpact()` - 40 edges
 8. `degreesToRadians()` - 34 edges
 9. `G` - 34 edges
 10. `mapVector()` - 33 edges
 
 ## Surprising Connections (you probably didn't know these)
+- `pairOf()` --calls--> `stellarPair()`  [EXTRACTED]
+  tests/stellar-binary.cjs → src/domain/stars/stellar-pair.js
 - `simulation()` --calls--> `createSimulation()`  [EXTRACTED]
   tests/responsibilities.cjs → src/application/simulation.js
 - `angularMomentum()` --calls--> `cross()`  [EXTRACTED]
   tests/stellar-multiple.cjs → src/core/math/vectors.js
-- `pairOf()` --calls--> `stellarPair()`  [EXTRACTED]
-  tests/stellar-binary.cjs → src/domain/stars/stellar-pair.js
-- `checkTextureBlocks()` --calls--> `loadTextureDetail()`  [EXTRACTED]
-  tests/standalone.cjs → src/infrastructure/browser/planet-textures.js
-- `checkLaunch()` --calls--> `predictEncounter()`  [EXTRACTED]
-  tests/stellar-encounters.cjs → src/domain/stars/encounter.js
+- `inventory()` --calls--> `accretionAt()`  [EXTRACTED]
+  tests/black-hole.cjs → src/domain/stars/accretion.js
+- `checkLaunch()` --calls--> `stellarValues()`  [EXTRACTED]
+  tests/stellar-encounters.cjs → src/domain/stars/model.js
 
 ## Import Cycles
 - None detected.
@@ -734,15 +734,15 @@ Nodes (3): contactJet() [GLSL], contactEmission() [GLSL], giantEjectaVolume() [G
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `KM_PER_AU` connect `units.js` to `Clima e expansão interestelar`, `KM_PER_AU`, `stellar-encounters.cjs`, `Projeção de impactos`, `Testes do renderizador`, `createGenesis`, `encounter.js`, `kilonova.cjs`, `randomImpact`, `Lançamento estelar`, `impact-playback.js`, `getPlanetRenderer`, `validateNumber`, `Publicação do simulador`, `stellar-binary.cjs`, `planets/planet-renderer.js`, `Interface de comparação`, `Evolução prolongada`, `mapVector`, `black-hole-cinema.js`, `stellar-merger.js`, `stellar-pair.js`, `services.js`, `degreesToRadians`, `app/scene.js`?**
-  _High betweenness centrality (0.033) - this node is a cross-community bridge._
+  _High betweenness centrality (0.031) - this node is a cross-community bridge._
 - **Should `KM_PER_AU` be split into smaller, more focused modules?**
   _Cohesion score 0.13076923076923078 - nodes in this community are weakly interconnected._
-- **Why does `G` connect `units.js` to `KM_PER_AU`, `stellar-encounters.cjs`, `Projeção de impactos`, `Corpos e rótulos`, `kilonova.cjs`, `randomImpact`, `Lançamento estelar`, `stellar-multiple.cjs`, `responsibilities.cjs`, `validateNumber`, `Publicação do simulador`, `stellar-binary.cjs`, `Evolução prolongada`, `mapVector`, `Recursos da GPU`, `stellar-pair.js`, `services.js`, `degreesToRadians`, `application/simulation.js`?**
-  _High betweenness centrality (0.021) - this node is a cross-community bridge._
+- **Why does `auPerDayToKmPerSecond()` connect `degreesToRadians` to `KM_PER_AU`, `units.js`, `stellar-encounters.cjs`, `createGenesis`, `randomImpact`, `Navegação da interface`, `planets/planet-renderer.js`, `Evolução prolongada`, `stellar-pair.js`, `services.js`, `checkLaunch`?**
+  _High betweenness centrality (0.018) - this node is a cross-community bridge._
 - **Should `units.js` be split into smaller, more focused modules?**
   _Cohesion score 0.11576354679802955 - nodes in this community are weakly interconnected._
-- **Why does `getPlanetRenderer()` connect `getPlanetRenderer` to `laboratory/lab-ui.js`, `GalaxyRenderer`, `createGenesis`, `createBodiesController`, `createProjectionController`, `galaxy/galaxy-renderer.js`, `app/stellar-energy.js`, `black-hole-cinema.js`, `services.js`, `app/scene.js`?**
-  _High betweenness centrality (0.020) - this node is a cross-community bridge._
+- **Why does `PlanetRenderer` connect `Perfis climáticos` to `Projeção de impactos`, `randomImpact`, `planets/globe.js`, `simulation.d.ts`, `planets/planet-renderer.js`, `earth-canvas.js`?**
+  _High betweenness centrality (0.017) - this node is a cross-community bridge._
 - **Should `Testes de GPU` be split into smaller, more focused modules?**
   _Cohesion score 0.03896103896103896 - nodes in this community are weakly interconnected._
 - **Should `laboratory/lab-ui.js` be split into smaller, more focused modules?**

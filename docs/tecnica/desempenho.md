@@ -18,6 +18,8 @@ Para comparar entradas, use o [plano de desempenho](../planos/desempenho.md). Se
 
 ## Primeira colisão planetária
 
+Durante um impacto gigante, a superfície e a pluma compartilham o mesmo recorte. Para evitar que a ampliação da pluma deixe o magma pixelado, o renderizador preserva a resolução do recorte até 768 pixels de lado, respeitando a resolução solicitada pela vista. Esse piso pode aumentar o tempo de quadro em GPUs lentas. A aproximação e os meteoros continuam com o ajuste adaptativo anterior.
+
 Use uma aba nova para que o contexto WebGL ainda não tenha desenhado os planetas. Entre no Sistema Solar, abra o laboratório da Terra e lance a Lua a 12 km/s e 25°. Registre o carregamento separadamente da aproximação e do primeiro quadro de contato. Reinicie a simulação na mesma aba e repita o lançamento. Faça a comparação na mesma janela, com o mesmo zoom, primeiro na vista normal e depois em uma aba nova no modo cinema.
 
 Na primeira entrada, cada programa gráfico desenha um pixel antes de liberar os controles. Isso inclui a compilação que alguns drivers adiam até o primeiro desenho. A barra de carga indica a etapa em andamento. O tempo de simulação permanece parado durante a preparação.
