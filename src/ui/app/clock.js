@@ -65,6 +65,8 @@ export function createClockController({
     // This caps the shared playback clock only while the pair is closing.
     for (const source of snapshot.bodies) {
       const small = source.parent && ['asteroid', 'comet'].includes(source.kind);
+      // O brilho acompanha o voo sem frear o relógio do laboratório.
+      if (small && source.id.startsWith('meteor-')) continue;
       if (!small && (!source.disruptive || !['planet', 'moon'].includes(source.kind))) continue;
       const host = snapshot.bodies.find((b) => b.id === source.parent);
       if (!host || !(focus?.id === host.id || focus?.id === source.id)) continue;

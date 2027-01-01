@@ -2,6 +2,8 @@
 
 [Documentação](README.md) · [Funcionalidades disponíveis](manual/README.md)
 
+[Entrada atmosférica de meteoros](historico/entrada-atmosferica.md) concluída com aquecimento e [cauda de plasma](images/cauda-meteoros.png) na trajetória do próprio meteoro, sem desacelerar a simulação.
+
 Revisão de 01/01/2027. As contagens refletem as tarefas marcadas em cada plano. Elas não estimam o tempo restante.
 
 | Plano | Estado | Tarefas concluídas | Próximo passo |

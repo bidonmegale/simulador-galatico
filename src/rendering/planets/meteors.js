@@ -1,3 +1,4 @@
+import { entryAtmosphere } from '../../domain/planets/atmospheric-entry.js';
 import {
   auPerDayToKmPerSecond,
   DAYS_PER_JULIAN_YEAR,
@@ -33,15 +34,12 @@ function glowDisc(context, x, y, r, alpha, hot = true) {
 }
 // Isothermal atmosphere for the entry visual. Heights in km, speed in km/s.
 function entryStrength(body, altitude, speed) {
-  const air = body.environment || getLabProfiles()?.[body.name];
-  if (!air?.dry_pressure_bar || !(speed > 0)) return 0;
-  const gasConstant = 8314.46 / (air.molecular_mass || 29);
-  const thermal = gasConstant * air.temperature_k;
-  const gravity = ((1.3271244e11 * body.mass) / (body.radius * body.radius)) * 1000;
-  const density =
-    ((air.dry_pressure_bar * 1e5) / thermal) *
-    Math.exp((-Math.max(0, altitude) * 1000 * gravity) / thermal);
-  return -Math.expm1(-Math.sqrt(density / 1.225) * (speed / 20) ** 2);
+  const air = entryAtmosphere(body, body.environment || getLabProfiles()?.[body.name]);
+  if (!air || !(speed > 0)) return 0;
+  const density = air.density * Math.exp(-Math.max(0, altitude) / air.scaleHeightKm);
+  // Comprimir o brilho para tornar visível o início da entrada no ar rarefeito.
+  const heating = Math.sqrt(density / 1.225) * (speed / 20) ** 2;
+  return -Math.expm1(-1.8 * Math.cbrt(heating));
 }
 function incomingStrength(body, meteor) {
   const distance = Math.hypot(...meteor.position.map((v, k) => v - body.position[k])) * KM_PER_AU;
@@ -57,6 +55,82 @@ function projectileMix(source) {
     (mix?.metal ?? (source?.kind === 'comet' ? 5 : 0)) / 100,
   ];
 }
+// O eixo x local aponta para trás. Reutilizar o perfil radial em elipses
+// evita contornos duros sem aplicar filtros de desfoque ao quadro inteiro.
+function plasmaProfile(context, center, edge) {
+  const profile = context.createRadialGradient(0, 0, 0, 0, 0, 1);
+  profile.addColorStop(0, center);
+  profile.addColorStop(0.42, edge + '85');
+  profile.addColorStop(0.75, edge + '20');
+  profile.addColorStop(1, edge + '00');
+  return profile;
+}
+
+function plasmaCloud(context, profile, x, y, length, width, opacity, angle = 0) {
+  context.save();
+  context.translate(x, y);
+  if (angle) context.rotate(angle);
+  context.scale(length, width);
+  context.globalAlpha *= opacity;
+  context.fillStyle = profile;
+  context.fillRect(-1, -1, 2, 2);
+  context.restore();
+}
+
+function drawPlasmaWake(context, length, now, reduced, icy, metallic) {
+  const gas = plasmaProfile(context, icy ? '#78dfff' : '#ff9635', icy ? '#398aff' : '#ff4010');
+  const fire = plasmaProfile(context, icy ? '#efffff' : '#fffbd6', icy ? '#86ecff' : '#ffbc42');
+  // Uma base colorida mantém o rastro visível também sobre nuvens claras.
+  plasmaCloud(context, gas, length * 0.42, 0, length * 0.52, 2.25, 0.72);
+  context.globalCompositeOperation = 'lighter';
+  plasmaCloud(context, gas, length * 0.31, 0, length * 0.4, 3.2, 0.36);
+  plasmaCloud(context, fire, length * 0.25, 0, length * 0.34, 1.15, 0.78);
+
+  if (!reduced) {
+    // Cada porção de gás se alarga e perde energia ao se afastar da rocha.
+    // Usar o tempo absoluto mantém o movimento independente da taxa de quadros.
+    for (let i = 0; i < 28; i++) {
+      const age = (i / 28 + now / 720) % 1;
+      const drift = Math.sin(13 * age - now / 95) * 0.48 + randomImpact(i) * 2 - 1;
+      const spread = (0.32 + age * (icy ? 2.3 : 1.65)) * drift;
+      const width = (0.48 + randomImpact(i + 30)) * (0.55 + age);
+      const opacity = Math.sin(Math.PI * age) * (1 - age);
+      plasmaCloud(context, gas, length * age, spread, length * 0.17, width, opacity * 0.65);
+    }
+    for (let i = 0; i < 14; i++) {
+      const age = (randomImpact(i) + now / (380 + 310 * randomImpact(i + 20))) % 1;
+      const side = randomImpact(i + 50) * 2 - 1;
+      const scatter = side * (0.85 + 4 * age);
+      const lag = length * age * (0.5 + 0.45 * randomImpact(i + 70));
+      const intensity = Math.sin(Math.PI * age);
+      plasmaCloud(
+        context,
+        fire,
+        lag,
+        scatter,
+        0.24 + intensity * 0.8,
+        0.16,
+        intensity * 0.9,
+        side * 0.26,
+      );
+    }
+  }
+
+  // Núcleo estreito com ponta translúcida e frente arredondada.
+  const core = context.createLinearGradient(0, 0, length, 0);
+  core.addColorStop(0, '#fffff9');
+  core.addColorStop(0.18, icy ? '#b4faffed' : metallic ? '#fff3b5ed' : '#ffc16dd9');
+  core.addColorStop(0.48, icy ? '#4cbfff66' : '#f7612c63');
+  core.addColorStop(1, icy ? '#425fff00' : '#a22d1500');
+  context.fillStyle = core;
+  context.beginPath();
+  context.moveTo(0, -0.72);
+  context.quadraticCurveTo(length * 0.25, -0.18, length, 0);
+  context.quadraticCurveTo(length * 0.25, 0.18, 0, 0.72);
+  context.arc(0, 0, 0.72, Math.PI / 2, 1.5 * Math.PI);
+  context.fill();
+}
+
 function drawMeteorHead(
   context,
   x,
@@ -69,6 +143,8 @@ function drawMeteorHead(
   strength = 1,
   source,
 ) {
+  const heat = Math.max(0, (strength - 0.08) / 0.92);
+  size = Math.max(size, 5 * Math.sqrt(heat));
   const [ice, metal] = projectileMix(source);
   const icy = ice > 0.25;
   // The diffuse coma persists above the atmosphere. Plasma below still
@@ -121,113 +197,26 @@ function drawMeteorHead(
     context.fill();
   }
   context.restore();
-  if (!(strength > 0.001)) return;
-  const norm = Math.hypot(dx, dy);
-  if (norm < 0.0001) {
-    context.save();
-    context.globalCompositeOperation = 'lighter';
-    glowDisc(context, x, y, size * 4, 0.65 * strength);
-    context.restore();
-    return;
-  }
-  dx /= norm;
-  dy /= norm;
-  const length = size * (reduced ? 7 : 20) * Math.sqrt(strength);
-  const tailX = x - dx * length;
-  const tailY = y - dy * length;
+  if (!heat) return;
   context.save();
+  context.translate(x, y);
+  context.scale(size, size);
+  context.globalAlpha *= heat * (reduced ? 0.65 : 1);
+  const halo = plasmaProfile(context, heat > 0.65 ? '#ffcd72' : '#ff6925', '#ff3510');
+  plasmaCloud(context, halo, 0, 0, 3.6, 3.6, 1);
+  // De frente só se vê a região incandescente em torno da rocha.
+  if (Math.hypot(dx, dy) >= 0.0001) {
+    context.rotate(Math.atan2(-dy, -dx));
+    const length = (reduced ? 7 : 22) * Math.sqrt(heat);
+    drawPlasmaWake(context, length, now, reduced, icy, metal > 0.5);
+  }
   context.globalCompositeOperation = 'lighter';
-  context.globalAlpha *= strength;
-  const tail = context.createLinearGradient(x, y, tailX, tailY);
-  tail.addColorStop(0, '#fffcef');
-  tail.addColorStop(0.12, icy ? '#b4faffed' : metal > 0.5 ? '#fff3b5ed' : '#ffc16dd9');
-  tail.addColorStop(0.5, icy ? '#4cbfff88' : '#f7612c70');
-  tail.addColorStop(1, icy ? '#425fff00' : '#a22d1500');
-  // A textured, widening wake. The same traveling eddies bend the
-  // hot core and the cooler gas around it at different amplitudes.
-  const wave = (t, phase) =>
-    Math.sin(t * 13 - now * 0.006 + phase) + 0.43 * Math.sin(t * 29 - now * 0.01 + phase * 2);
-  const steps = reduced ? 6 : 24;
-  for (let layer = reduced ? 0 : 2; layer >= 0; layer--) {
-    context.save();
-    context.globalAlpha *= [0.82, 0.26, 0.12][layer];
-    context.fillStyle = tail;
-    context.beginPath();
-    for (const side of [-1, 1])
-      for (let k = 0; k <= steps; k++) {
-        const t = side < 0 ? k / steps : 1 - k / steps;
-        const ripple = reduced ? 0 : wave(t, side + layer) * t;
-        const width = (0.79 + t * (1.2 + ice) + layer * (0.33 + 1.65 * t)) * (1 - t ** 1.6);
-        const bend =
-          size * (side * width * (1 + 0.36 * ripple) + (reduced ? 0 : 0.41 * t * wave(t, 0.4)));
-        const px = x - dx * length * t - dy * bend;
-        const py = y - dy * length * t + dx * bend;
-        if (side < 0 && !k) context.moveTo(px, py);
-        else context.lineTo(px, py);
-      }
-    context.closePath();
-    context.fill();
-    context.restore();
-  }
-  if (!reduced) {
-    for (let strand = 0; strand < 7; strand++) {
-      context.strokeStyle = tail;
-      context.lineWidth = Math.max(0.35, size * (strand < 2 ? 0.12 : 0.19));
-      context.beginPath();
-      for (let k = 0; k <= 18; k++) {
-        const t = k / 18;
-        const envelope = Math.sin(t * Math.PI);
-        const bend =
-          (strand - 3) * size * t * (0.65 + 0.42 * ice) +
-          wave(t, strand * 1.8) * size * 0.57 * envelope;
-        const px = x - dx * length * t - dy * bend;
-        const py = y - dy * length * t + dx * bend;
-        if (k) context.lineTo(px, py);
-        else context.moveTo(px, py);
-      }
-      context.stroke();
-    }
-    // Bow-shaped ionized air around the leading edge, aligned with flight.
-    context.strokeStyle = 'rgba(180,222,255,.55)';
-    context.lineWidth = Math.max(0.5, size * 0.12);
-    context.beginPath();
-    context.moveTo(x - dx * size - dy * size * 1.8, y - dy * size + dx * size * 1.8);
-    context.quadraticCurveTo(
-      x + dx * size * 2.1,
-      y + dy * size * 2.1,
-      x - dx * size + dy * size * 1.8,
-      y - dy * size - dx * size * 1.8,
-    );
-    context.stroke();
-  }
-  glowDisc(context, x, y, size * 5, 0.6);
+  context.globalAlpha *= heat ** 2;
+  glowDisc(context, 0, 0, 4.5, 0.68);
   context.fillStyle = '#fff9df';
   context.beginPath();
-  context.arc(x, y, size * 0.65, 0, Math.PI * 2);
+  context.arc(0, 0, 0.72, 0, Math.PI * 2);
   context.fill();
-  if (!reduced)
-    for (let i = 0; i < 9; i++) {
-      const f = (i * 0.173 + now * 0.00042) % 1;
-      const side = Math.sin(i * 7.3);
-      const scatter = side * size * (1.1 * f + 6 * f * f);
-      const lag = length * f * (0.65 + i * 0.045);
-      const sx = x - dx * lag - dy * scatter;
-      const sy = y - dy * lag + dx * scatter;
-      const heat = Math.sin(Math.PI * f);
-      const wake = size * (0.42 + 2.2 * heat) * (0.4 + randomImpact(i));
-      context.strokeStyle = icy
-        ? `rgba(171,240,255,${heat * 0.75})`
-        : `rgba(255,${155 + i * 8},90,${heat * 0.62})`;
-      context.lineWidth = Math.max(0.5, size * 0.22);
-      context.beginPath();
-      context.moveTo(sx, sy);
-      context.lineTo(
-        sx - dx * wake - dy * side * wake * 0.36,
-        sy - dy * wake + dx * side * wake * 0.36,
-      );
-      context.stroke();
-      if (!icy || i % 3 === 0) glowDisc(context, sx, sy, size * 2, heat * 0.45);
-    }
   context.restore();
 }
 

@@ -288,14 +288,30 @@ const incoming = {
   velocity: [-12, -10, 0].map((v) => (v * 86400) / au),
 };
 const gradients = [];
+// Track the Canvas transform so alignment is checked in screen coordinates.
+const transforms = [];
+let pose = { x: 0, y: 0, angle: 0, scale: 1 };
+function screenPoint(x, y) {
+  const cos = Math.cos(pose.angle),
+    sin = Math.sin(pose.angle);
+  return [pose.x + pose.scale * (x * cos - y * sin), pose.y + pose.scale * (x * sin + y * cos)];
+}
 const pen = new Proxy(graphics, {
-  get: (g, k) =>
-    k === 'createLinearGradient'
-      ? (...args) => {
-          gradients.push(args);
-          return { addColorStop() {} };
-        }
-      : g[k],
+  get(g, key) {
+    if (key === 'createLinearGradient')
+      return (x, y, endX, endY) => {
+        gradients.push([...screenPoint(x, y), ...screenPoint(endX, endY)]);
+        return { addColorStop() {} };
+      };
+    return (...args) => {
+      if (key === 'save') transforms.push({ ...pose });
+      if (key === 'restore') pose = transforms.pop();
+      if (key === 'translate') [pose.x, pose.y] = screenPoint(...args);
+      if (key === 'rotate') pose.angle += args[0];
+      if (key === 'scale') pose.scale *= args[0];
+      return g[key](...args);
+    };
+  },
 });
 renderer.reducedMotion = false;
 renderer.drawIncoming(pen, airTarget, [incoming], 0, 0, 200, { now: 400 });
@@ -341,6 +357,49 @@ console.log(
   'Live entry OK: velocity-aligned wake, end-on flight, occlusion, continuity at contact and pre-impact material.',
 );
 
+// O fogo nasce na própria rocha. Uma aproximação retilínea uniforme
+// deve percorrer passos iguais antes e depois de acender, sem outra queda.
+renderer.impactVisuals.clear();
+const shot = {
+  ...incoming,
+  id: 'meteor-test',
+  velocity: [-12, -16, 0].map((v) => (v * 86400) / au),
+};
+const normal = [0.6, 0.8, 0];
+const daysPerSecond = 0.01;
+const distanceKm = 20 * 86400 * daysPerSecond;
+const samples = [];
+for (let i = 0; i <= 12; i++) {
+  const gap = ((12 - i) * distanceKm) / 10;
+  shot.position = normal.map((n) => (n * (earth.radius + shot.radius + gap)) / au);
+  const options = { daysPerSecond, now: i * 100 };
+  const frame = renderer.meteorFrame(airTarget, shot, options);
+  samples.push(frame);
+  assert(Math.abs(frame.point[0] - 0.6 * (1 + gap / distanceKm)) < 1e-9);
+  assert(Math.abs(frame.point[1]) < 1e-9);
+  for (const available of [true, false]) {
+    renderer.available = available;
+    gradients.length = 0;
+    commands.length = 0;
+    renderer.drawIncoming(pen, airTarget, [shot], 0, 0, 200, options);
+    const [, x, y] = commands.find(([op]) => op === 'translate');
+    assert.equal(x, frame.point[0] * 200);
+    if (frame.strength > 0.08) {
+      const [startX, startY, tailX] = gradients[0];
+      assert.equal(startX, x);
+      assert.equal(startY, y);
+      assert(tailX > startX);
+    }
+  }
+}
+assert.equal(samples[0].strength, 0);
+assert(samples[7].strength > 0 && samples[7].strength < samples.at(-1).strength);
+const entryEvent = { ...effect.event, id: 'short-entry', normal, removed: shot.id, speed_kms: 20 };
+renderer.observeImpacts({ bodies: [airTarget], events: [entryEvent] });
+const contact = renderer.impactVisuals.get(entryEvent.id);
+assert.equal(R.impactAge(contact, 0), 0);
+assert(!renderer.entryDistances.has(shot.id));
+renderer.available = true;
 renderer.impactVisuals.clear();
 const behindLimb = R.worldToSurface(earth, [Math.sqrt(0.96), -0.2, 0], 0);
 renderer.impactVisuals.set('limb', { ...effect, point: behindLimb });
@@ -372,3 +431,20 @@ assert.notDeepEqual(entryPalette(icyMix, 1), entryPalette(metalMix, 1));
 assert.notDeepEqual(entryPalette(metalMix, 1), entryPalette({ rock: 100 }, 1));
 assert.deepEqual(entryPalette(icyMix, 1), entryPalette(icyMix, 1));
 console.log('Entry palettes OK: icy coma above the atmosphere and distinct plasma colors.');
+
+function plasmaFrame(now, reduced) {
+  commands.length = 0;
+  gradients.length = 0;
+  R.drawMeteorHead(pen, 90, 50, 3, -4, 5, now, reduced, 1);
+  assert.equal(transforms.length, 0);
+  const [x, y, endX, endY] = gradients[0];
+  assert(endX < x && endY > y);
+  assert(Math.abs((endX - x) * 4 + (endY - y) * 3) < 1e-8);
+  return commands.filter(([op]) => op === 'translate');
+}
+const fullWake = plasmaFrame(400, false);
+assert.notDeepEqual(fullWake, plasmaFrame(500, false));
+assert.deepEqual(fullWake, plasmaFrame(400, false));
+const quietWake = plasmaFrame(400, true);
+assert.deepEqual(quietWake, plasmaFrame(500, true));
+assert(quietWake.length < fullWake.length);

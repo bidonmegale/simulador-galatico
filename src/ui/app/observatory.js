@@ -169,6 +169,7 @@ export function createObservatoryController({
         )
       : 0;
     const impactView = {
+      daysPerSecond: simulationSession.effectivePlaybackSpeed ?? simulationSession.snapshot.speed,
       now,
       time: simulationSession.snapshot.time,
       rotationTime: surfaceState.impactRotation ?? undefined,
@@ -281,16 +282,15 @@ export function createObservatoryController({
       );
     }
     if (!focused) planetRenderer.drawImpactOverlay(context, body, cx, cy, radius, impactView);
-    if (planetRenderer.available)
-      planetRenderer.drawIncoming(
-        context,
-        body,
-        simulationSession.snapshot.bodies,
-        cx,
-        cy,
-        radius,
-        impactView,
-      );
+    planetRenderer.drawIncoming(
+      context,
+      body,
+      simulationSession.snapshot.bodies,
+      cx,
+      cy,
+      radius,
+      impactView,
+    );
   }
   $('surface-view').onclick = () =>
     openObservatory(

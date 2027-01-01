@@ -763,6 +763,24 @@ module.exports = (async () => {
       )
       .includes('-23.50'),
   );
+  // O meteoro já na atmosfera não deve alterar o relógio da cena.
+  assert(
+    vm.runInContext(
+      `(() => {
+    const trial = JSON.parse(JSON.stringify(state));
+    const meteor = trial.bodies.pop();
+    const earth = trial.bodies.find(b => b.id === meteor.parent);
+    meteor.position = [...earth.position];
+    meteor.position[0] += (earth.radius + meteor.radius + 20) / 149597870.7;
+    meteor.velocity = [...earth.velocity];
+    meteor.velocity[0] -= 20 * 86400 / 149597870.7;
+    const baseline = localSimulation.playbackSpeed(trial, 0.1);
+    trial.bodies.push(meteor);
+    return baseline > 0 && localSimulation.playbackSpeed(trial, 0.1) === baseline;
+  })()`,
+      sandbox,
+    ),
+  );
   frames.shift()(1950);
   vm.runInContext(
     'localSimulation.advance(.5);acceptState(localSimulation.request("state"))',

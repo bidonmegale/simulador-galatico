@@ -31,6 +31,17 @@
     return (impactElapsed(effect, now) - lead) / ((impactTiming(effect) - lead) / 19);
   }
 
+  // Atmosfera isotérmica usada apenas na apresentação da entrada.
+  function entryAtmosphere(body, air = body.environment) {
+    if (!(air?.dry_pressure_bar > 0 && air.temperature_k > 0 && body.mass > 0)) return null;
+    const thermal = (8314.46 / (air.molecular_mass || 29)) * air.temperature_k;
+    const gravity = (1.3271244e11 * body.mass * 1000) / body.radius ** 2;
+    return {
+      scaleHeightKm: thermal / (1000 * gravity),
+      density: (air.dry_pressure_bar * 1e5) / thermal,
+    };
+  }
+
   // Orbital state uses AU, days and solar masses. Body radii stay in km.
   // See docs/tecnica/unidades.md for reference values and compatibility rounding.
   const G = 0.0002959122082855911; // AU³ / (solar mass × day²)
@@ -105,15 +116,12 @@
   }
   // Isothermal atmosphere for the entry visual. Heights in km, speed in km/s.
   function entryStrength(body, altitude, speed) {
-    const air = body.environment || getLabProfiles()?.[body.name];
-    if (!air?.dry_pressure_bar || !(speed > 0)) return 0;
-    const gasConstant = 8314.46 / (air.molecular_mass || 29);
-    const thermal = gasConstant * air.temperature_k;
-    const gravity = ((1.3271244e11 * body.mass) / (body.radius * body.radius)) * 1000;
-    const density =
-      ((air.dry_pressure_bar * 1e5) / thermal) *
-      Math.exp((-Math.max(0, altitude) * 1000 * gravity) / thermal);
-    return -Math.expm1(-Math.sqrt(density / 1.225) * (speed / 20) ** 2);
+    const air = entryAtmosphere(body, body.environment || getLabProfiles()?.[body.name]);
+    if (!air || !(speed > 0)) return 0;
+    const density = air.density * Math.exp(-Math.max(0, altitude) / air.scaleHeightKm);
+    // Comprimir o brilho para tornar visível o início da entrada no ar rarefeito.
+    const heating = Math.sqrt(density / 1.225) * (speed / 20) ** 2;
+    return -Math.expm1(-1.8 * Math.cbrt(heating));
   }
   function incomingStrength(body, meteor) {
     const distance = Math.hypot(...meteor.position.map((v, k) => v - body.position[k])) * KM_PER_AU;
@@ -129,6 +137,82 @@
       (mix?.metal ?? (source?.kind === 'comet' ? 5 : 0)) / 100,
     ];
   }
+  // O eixo x local aponta para trás. Reutilizar o perfil radial em elipses
+  // evita contornos duros sem aplicar filtros de desfoque ao quadro inteiro.
+  function plasmaProfile(context, center, edge) {
+    const profile = context.createRadialGradient(0, 0, 0, 0, 0, 1);
+    profile.addColorStop(0, center);
+    profile.addColorStop(0.42, edge + '85');
+    profile.addColorStop(0.75, edge + '20');
+    profile.addColorStop(1, edge + '00');
+    return profile;
+  }
+
+  function plasmaCloud(context, profile, x, y, length, width, opacity, angle = 0) {
+    context.save();
+    context.translate(x, y);
+    if (angle) context.rotate(angle);
+    context.scale(length, width);
+    context.globalAlpha *= opacity;
+    context.fillStyle = profile;
+    context.fillRect(-1, -1, 2, 2);
+    context.restore();
+  }
+
+  function drawPlasmaWake(context, length, now, reduced, icy, metallic) {
+    const gas = plasmaProfile(context, icy ? '#78dfff' : '#ff9635', icy ? '#398aff' : '#ff4010');
+    const fire = plasmaProfile(context, icy ? '#efffff' : '#fffbd6', icy ? '#86ecff' : '#ffbc42');
+    // Uma base colorida mantém o rastro visível também sobre nuvens claras.
+    plasmaCloud(context, gas, length * 0.42, 0, length * 0.52, 2.25, 0.72);
+    context.globalCompositeOperation = 'lighter';
+    plasmaCloud(context, gas, length * 0.31, 0, length * 0.4, 3.2, 0.36);
+    plasmaCloud(context, fire, length * 0.25, 0, length * 0.34, 1.15, 0.78);
+
+    if (!reduced) {
+      // Cada porção de gás se alarga e perde energia ao se afastar da rocha.
+      // Usar o tempo absoluto mantém o movimento independente da taxa de quadros.
+      for (let i = 0; i < 28; i++) {
+        const age = (i / 28 + now / 720) % 1;
+        const drift = Math.sin(13 * age - now / 95) * 0.48 + randomImpact(i) * 2 - 1;
+        const spread = (0.32 + age * (icy ? 2.3 : 1.65)) * drift;
+        const width = (0.48 + randomImpact(i + 30)) * (0.55 + age);
+        const opacity = Math.sin(Math.PI * age) * (1 - age);
+        plasmaCloud(context, gas, length * age, spread, length * 0.17, width, opacity * 0.65);
+      }
+      for (let i = 0; i < 14; i++) {
+        const age = (randomImpact(i) + now / (380 + 310 * randomImpact(i + 20))) % 1;
+        const side = randomImpact(i + 50) * 2 - 1;
+        const scatter = side * (0.85 + 4 * age);
+        const lag = length * age * (0.5 + 0.45 * randomImpact(i + 70));
+        const intensity = Math.sin(Math.PI * age);
+        plasmaCloud(
+          context,
+          fire,
+          lag,
+          scatter,
+          0.24 + intensity * 0.8,
+          0.16,
+          intensity * 0.9,
+          side * 0.26,
+        );
+      }
+    }
+
+    // Núcleo estreito com ponta translúcida e frente arredondada.
+    const core = context.createLinearGradient(0, 0, length, 0);
+    core.addColorStop(0, '#fffff9');
+    core.addColorStop(0.18, icy ? '#b4faffed' : metallic ? '#fff3b5ed' : '#ffc16dd9');
+    core.addColorStop(0.48, icy ? '#4cbfff66' : '#f7612c63');
+    core.addColorStop(1, icy ? '#425fff00' : '#a22d1500');
+    context.fillStyle = core;
+    context.beginPath();
+    context.moveTo(0, -0.72);
+    context.quadraticCurveTo(length * 0.25, -0.18, length, 0);
+    context.quadraticCurveTo(length * 0.25, 0.18, 0, 0.72);
+    context.arc(0, 0, 0.72, Math.PI / 2, 1.5 * Math.PI);
+    context.fill();
+  }
+
   function drawMeteorHead(
     context,
     x,
@@ -141,6 +225,8 @@
     strength = 1,
     source,
   ) {
+    const heat = Math.max(0, (strength - 0.08) / 0.92);
+    size = Math.max(size, 5 * Math.sqrt(heat));
     const [ice, metal] = projectileMix(source);
     const icy = ice > 0.25;
     // The diffuse coma persists above the atmosphere. Plasma below still
@@ -193,113 +279,26 @@
       context.fill();
     }
     context.restore();
-    if (!(strength > 0.001)) return;
-    const norm = Math.hypot(dx, dy);
-    if (norm < 0.0001) {
-      context.save();
-      context.globalCompositeOperation = 'lighter';
-      glowDisc(context, x, y, size * 4, 0.65 * strength);
-      context.restore();
-      return;
-    }
-    dx /= norm;
-    dy /= norm;
-    const length = size * (reduced ? 7 : 20) * Math.sqrt(strength);
-    const tailX = x - dx * length;
-    const tailY = y - dy * length;
+    if (!heat) return;
     context.save();
+    context.translate(x, y);
+    context.scale(size, size);
+    context.globalAlpha *= heat * (reduced ? 0.65 : 1);
+    const halo = plasmaProfile(context, heat > 0.65 ? '#ffcd72' : '#ff6925', '#ff3510');
+    plasmaCloud(context, halo, 0, 0, 3.6, 3.6, 1);
+    // De frente só se vê a região incandescente em torno da rocha.
+    if (Math.hypot(dx, dy) >= 0.0001) {
+      context.rotate(Math.atan2(-dy, -dx));
+      const length = (reduced ? 7 : 22) * Math.sqrt(heat);
+      drawPlasmaWake(context, length, now, reduced, icy, metal > 0.5);
+    }
     context.globalCompositeOperation = 'lighter';
-    context.globalAlpha *= strength;
-    const tail = context.createLinearGradient(x, y, tailX, tailY);
-    tail.addColorStop(0, '#fffcef');
-    tail.addColorStop(0.12, icy ? '#b4faffed' : metal > 0.5 ? '#fff3b5ed' : '#ffc16dd9');
-    tail.addColorStop(0.5, icy ? '#4cbfff88' : '#f7612c70');
-    tail.addColorStop(1, icy ? '#425fff00' : '#a22d1500');
-    // A textured, widening wake. The same traveling eddies bend the
-    // hot core and the cooler gas around it at different amplitudes.
-    const wave = (t, phase) =>
-      Math.sin(t * 13 - now * 0.006 + phase) + 0.43 * Math.sin(t * 29 - now * 0.01 + phase * 2);
-    const steps = reduced ? 6 : 24;
-    for (let layer = reduced ? 0 : 2; layer >= 0; layer--) {
-      context.save();
-      context.globalAlpha *= [0.82, 0.26, 0.12][layer];
-      context.fillStyle = tail;
-      context.beginPath();
-      for (const side of [-1, 1])
-        for (let k = 0; k <= steps; k++) {
-          const t = side < 0 ? k / steps : 1 - k / steps;
-          const ripple = reduced ? 0 : wave(t, side + layer) * t;
-          const width = (0.79 + t * (1.2 + ice) + layer * (0.33 + 1.65 * t)) * (1 - t ** 1.6);
-          const bend =
-            size * (side * width * (1 + 0.36 * ripple) + (reduced ? 0 : 0.41 * t * wave(t, 0.4)));
-          const px = x - dx * length * t - dy * bend;
-          const py = y - dy * length * t + dx * bend;
-          if (side < 0 && !k) context.moveTo(px, py);
-          else context.lineTo(px, py);
-        }
-      context.closePath();
-      context.fill();
-      context.restore();
-    }
-    if (!reduced) {
-      for (let strand = 0; strand < 7; strand++) {
-        context.strokeStyle = tail;
-        context.lineWidth = Math.max(0.35, size * (strand < 2 ? 0.12 : 0.19));
-        context.beginPath();
-        for (let k = 0; k <= 18; k++) {
-          const t = k / 18;
-          const envelope = Math.sin(t * Math.PI);
-          const bend =
-            (strand - 3) * size * t * (0.65 + 0.42 * ice) +
-            wave(t, strand * 1.8) * size * 0.57 * envelope;
-          const px = x - dx * length * t - dy * bend;
-          const py = y - dy * length * t + dx * bend;
-          if (k) context.lineTo(px, py);
-          else context.moveTo(px, py);
-        }
-        context.stroke();
-      }
-      // Bow-shaped ionized air around the leading edge, aligned with flight.
-      context.strokeStyle = 'rgba(180,222,255,.55)';
-      context.lineWidth = Math.max(0.5, size * 0.12);
-      context.beginPath();
-      context.moveTo(x - dx * size - dy * size * 1.8, y - dy * size + dx * size * 1.8);
-      context.quadraticCurveTo(
-        x + dx * size * 2.1,
-        y + dy * size * 2.1,
-        x - dx * size + dy * size * 1.8,
-        y - dy * size - dx * size * 1.8,
-      );
-      context.stroke();
-    }
-    glowDisc(context, x, y, size * 5, 0.6);
+    context.globalAlpha *= heat ** 2;
+    glowDisc(context, 0, 0, 4.5, 0.68);
     context.fillStyle = '#fff9df';
     context.beginPath();
-    context.arc(x, y, size * 0.65, 0, Math.PI * 2);
+    context.arc(0, 0, 0.72, 0, Math.PI * 2);
     context.fill();
-    if (!reduced)
-      for (let i = 0; i < 9; i++) {
-        const f = (i * 0.173 + now * 0.00042) % 1;
-        const side = Math.sin(i * 7.3);
-        const scatter = side * size * (1.1 * f + 6 * f * f);
-        const lag = length * f * (0.65 + i * 0.045);
-        const sx = x - dx * lag - dy * scatter;
-        const sy = y - dy * lag + dx * scatter;
-        const heat = Math.sin(Math.PI * f);
-        const wake = size * (0.42 + 2.2 * heat) * (0.4 + randomImpact(i));
-        context.strokeStyle = icy
-          ? `rgba(171,240,255,${heat * 0.75})`
-          : `rgba(255,${155 + i * 8},90,${heat * 0.62})`;
-        context.lineWidth = Math.max(0.5, size * 0.22);
-        context.beginPath();
-        context.moveTo(sx, sy);
-        context.lineTo(
-          sx - dx * wake - dy * side * wake * 0.36,
-          sy - dy * wake + dx * side * wake * 0.36,
-        );
-        context.stroke();
-        if (!icy || i % 3 === 0) glowDisc(context, sx, sy, size * 2, heat * 0.45);
-      }
     context.restore();
   }
 
@@ -5338,6 +5337,7 @@ uniform float uSceneSize;
       renderer.impactVisuals.clear();
       renderer.knownImpacts.clear();
       renderer.rotationLocks.clear();
+      renderer.entryDistances.clear();
     }
     const now = visualNow();
     const incoming = state.bodies.filter(
@@ -5453,7 +5453,10 @@ uniform float uSceneSize;
             effect.projectileClimate = surfaceClimate(source);
           }
         }
-        if (!effect.giant && renderer.incomingIds?.has(event.removed))
+        if (
+          !effect.giant &&
+          (renderer.incomingIds?.has(event.removed) || event.removed?.startsWith('meteor-'))
+        )
           effect.born -= IMPACT_LEAD * 1000;
         renderer.impactVisuals.set(event.id, effect);
         if (event.second_survivor) {
@@ -5467,6 +5470,8 @@ uniform float uSceneSize;
       }
     }
     renderer.incomingIds = new Set(incoming.map((b) => b.id));
+    for (const id of renderer.entryDistances.keys())
+      if (!renderer.incomingIds.has(id)) renderer.entryDistances.delete(id);
     for (const [id, effect] of renderer.impactVisuals) {
       if (state.paused) effect.pausedAt ??= now;
       else if (effect.pausedAt != null) {
@@ -6079,7 +6084,6 @@ uniform float uSceneSize;
   }
 
   function drawImpactOverlay(renderer, context, body, x, y, radius, options) {
-    if (!renderer.available) return;
     const now = options.now ?? visualNow();
     const time = options.time || 0;
     const spinTime = options.rotationTime ?? renderer.rotationTime(body, time);
@@ -6098,7 +6102,8 @@ uniform float uSceneSize;
       y - (q[1] - offset[1]) * radius * zoom,
     ];
     for (const effect of effects) {
-      if (effect.grazing) continue;
+      if (effect.grazing || (!renderer.available && !effect.event.removed?.startsWith('meteor-')))
+        continue;
       const age = impactAge(effect, now);
       const power = effect.power;
       const material = renderer.impactMaterial(body, effect.point, effect.event);
@@ -6227,6 +6232,8 @@ uniform float uSceneSize;
         continue;
       }
       if (age < 0) {
+        // Um RAF anterior à publicação do contato não deve repetir a queda.
+        if (effect.event.removed?.startsWith('meteor-')) continue;
         if (!renderer.reducedMotion) {
           const drift = effect.obliquity || 0;
           const radial = Math.sqrt(Math.max(0, 1 - drift * drift));
@@ -7218,36 +7225,82 @@ uniform float uSceneSize;
       }
     context.restore();
   }
-  function drawIncoming(renderer, context, body, bodies, x, y, radius, options) {
-    const cameraMatrix = viewMatrix(options.yaw || 0, options.pitch || 0, options.roll || 0);
-    const now = options.now ?? visualNow();
+  // Uma única projeção para a rocha e o plasma. A escala da distância fica
+  // fixa durante todo o lançamento, inclusive quando começa a incandescência.
+  function meteorFrame(renderer, body, meteor, options) {
     const time = options.time || 0;
     const spin = options.rotationTime ?? renderer.rotationTime(body, time);
-    const project = (vector) => {
-      const world = surfaceToWorld(body, worldToSurface(body, vector, time), spin);
-      return [0, 3, 6].map((i) => dot3(world, cameraMatrix.slice(i, i + 3)));
+    const camera = viewMatrix(options.yaw || 0, options.pitch || 0, options.roll || 0);
+    const relative = meteor.position.map((v, k) => v - body.position[k]);
+    const velocity = meteor.velocity.map((v, k) => v - body.velocity[k]);
+    const project = (offset, at) => {
+      const world = surfaceToWorld(body, worldToSurface(body, offset, at), spin);
+      return [0, 3, 6].map((i) => dot3(world, camera.slice(i, i + 3)));
     };
+    const speed = Math.hypot(...velocity);
+    if (!meteor.id?.startsWith('meteor-') || !body.environment?.dry_pressure_bar || !speed) {
+      const point = project(
+        relative.map((v) => (v * KM_PER_AU) / body.radius),
+        time,
+      );
+      return {
+        point,
+        direction: project(unit3(velocity), time),
+        strength: incomingStrength(body, meteor),
+        visible: isVisiblePoint(point),
+      };
+    }
+
+    // Um segundo de voo na velocidade inicial corresponde a um raio na tela.
+    // O relógio e os vetores da simulação permanecem intactos.
+    if (!renderer.entryDistances.has(meteor.id)) {
+      const daysPerSecond = Math.min(0.1, options.daysPerSecond || 0.1);
+      renderer.entryDistances.set(meteor.id, Math.max(1, speed * KM_PER_AU * daysPerSecond));
+    }
+    const distanceScaleKm = renderer.entryDistances.get(meteor.id);
+    const gapKm = (offset) =>
+      Math.max(0, Math.hypot(...offset) * KM_PER_AU - body.radius - meteor.radius);
+    const projectFlight = (offset, at) => {
+      const distance = 1 + gapKm(offset) / distanceScaleKm;
+      return project(unit3(offset), at).map((v) => v * distance);
+    };
+    const altitudeKm = gapKm(relative);
+    const speedKms = auPerDayToKmPerSecond(speed);
+    const ignition = dot3(relative, velocity) < 0 ? ease01(1 - altitudeKm / distanceScaleKm) : 0;
+    const strength = Math.max(
+      entryStrength(body, altitudeKm, speedKms),
+      ignition * entryStrength(body, 0, speedKms),
+    );
+    const point = projectFlight(relative, time);
+    // Diferenciar a mesma projeção inclui a rotação aparente no globo travado.
+    const stepDays = Math.min(1e-6, (0.001 * distanceScaleKm) / (speed * KM_PER_AU));
+    const previous = projectFlight(
+      relative.map((v, k) => v - velocity[k] * stepDays),
+      time - stepDays,
+    );
+    const direction = unit3(point.map((v, k) => v - previous[k]));
+    return { point, direction, strength, visible: isVisiblePoint(point) };
+  }
+
+  function drawIncoming(renderer, context, body, bodies, x, y, radius, options) {
+    const now = options.now ?? visualNow();
     const scale = radius * (options.zoom || 1);
     const center = options.center || [0, 0];
     for (const meteor of bodies.filter(
       (b) => b.parent === body.id && (b.kind === 'asteroid' || b.kind === 'comet'),
     )) {
-      const q = project(
-        meteor.position.map((v, k) => ((v - body.position[k]) * KM_PER_AU) / body.radius),
-      );
-      if (Math.hypot(...q) > 80 || !isVisiblePoint(q)) continue;
-      const velocity = project(unit3(meteor.velocity.map((v, k) => v - body.velocity[k])));
-      const size = Math.max(1.4, (scale * meteor.radius) / body.radius);
+      const { point: q, direction, strength, visible } = meteorFrame(renderer, body, meteor, options);
+      if (Math.hypot(...q) > 80 || !visible) continue;
       drawMeteorHead(
         context,
         x + (q[0] - center[0]) * scale,
         y - (q[1] - center[1]) * scale,
-        velocity[0],
-        -velocity[1],
-        size,
+        direction[0],
+        -direction[1],
+        Math.max(1.4, (scale * meteor.radius) / body.radius),
         now,
         renderer.reducedMotion,
-        incomingStrength(body, meteor),
+        strength,
         meteor,
       );
     }
@@ -9884,6 +9937,7 @@ uniform float uSceneSize;
       this.lunarFlashes = new Map();
       this.knownContacts = new Set();
       this.rotationLocks = new Map();
+      this.entryDistances = new Map();
       this.reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches || false;
       this.available = false;
       /** @type {{key: string, texture: WebGLTexture, ready: boolean, requested?: boolean, detailed?: boolean}} */
@@ -10103,6 +10157,10 @@ uniform float uSceneSize;
 
     drawGenesis(context, body, bodies, x, y, radius, options = {}) {
       return drawGenesis(this, context, body, bodies, x, y, radius, options);
+    }
+
+    meteorFrame(body, meteor, options) {
+      return meteorFrame(this, body, meteor, options);
     }
 
     drawIncoming(context, body, bodies, x, y, radius, options = {}) {

@@ -22,6 +22,29 @@ export function createBodiesController({
     projectedBodyRadius(body, projection, navigationState, sceneState);
   // Use the disk's host-relative projection for its surviving body as well.
   function projectSceneBody(body, now = performance.now()) {
+    if (body.id.startsWith('meteor-') && body.parent) {
+      const host = simulationSession.snapshot.bodies.find((other) => other.id === body.parent);
+      const center = host && project(bodyDisplayPosition(host, now));
+      if (center && host.environment?.dry_pressure_bar > 0) {
+        const frame = planetRenderer.meteorFrame(host, body, {
+          time: simulationSession.snapshot.time,
+          daysPerSecond:
+            simulationSession.effectivePlaybackSpeed ?? simulationSession.snapshot.speed,
+          yaw: navigationState.yaw,
+          pitch: navigationState.pitch,
+          roll: navigationState.roll,
+        });
+        if (!frame.visible) return null;
+        const radius = bodyVisualRadius(host, center);
+        return {
+          ...center,
+          x: center.x + frame.point[0] * radius,
+          y: center.y - frame.point[1] * radius,
+          depth: center.depth - (frame.point[2] * radius) / center.scale,
+          meteorFrame: frame,
+        };
+      }
+    }
     const point = project(bodyDisplayPosition(body, now));
     if (
       !point ||
@@ -336,7 +359,21 @@ export function createBodiesController({
         pitch: navigationState.pitch,
         roll: navigationState.roll,
       });
-    if (incoming) {
+    if (projection.meteorFrame) {
+      const { direction, strength } = projection.meteorFrame;
+      getPlanetRenderer().drawMeteorHead(
+        ctx,
+        projection.x,
+        projection.y,
+        direction[0],
+        -direction[1],
+        radius,
+        now,
+        planetRenderer.reducedMotion,
+        strength,
+        body,
+      );
+    } else if (incoming) {
       const parent = incoming;
       const destination = project(bodyDisplayPosition(parent));
       if (destination) {

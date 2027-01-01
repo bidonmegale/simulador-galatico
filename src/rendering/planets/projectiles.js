@@ -1,10 +1,10 @@
-import { KM_PER_AU } from '../../core/physics/units.js';
+import { KM_PER_AU, auPerDayToKmPerSecond } from '../../core/physics/units.js';
 import { viewMatrix, surfaceToWorld, worldToSurface } from './coordinates.js';
 import { dot3, impactBasis, unit3 } from './vectors.js';
 import { debrisFlight, giantShard } from './debris.js';
 import { shortArc } from './disk-playback.js';
 import { ease01 } from './timing.js';
-import { glowDisc, visualNow, drawMeteorHead, incomingStrength } from './meteors.js';
+import { glowDisc, visualNow, drawMeteorHead, incomingStrength, entryStrength } from './meteors.js';
 import { isVisiblePoint } from './ejecta.js';
 
 function projectileImage(renderer, body, options) {
@@ -237,39 +237,85 @@ function drawGenesis(renderer, context, body, bodies, x, y, radius, options) {
     }
   context.restore();
 }
-function drawIncoming(renderer, context, body, bodies, x, y, radius, options) {
-  const cameraMatrix = viewMatrix(options.yaw || 0, options.pitch || 0, options.roll || 0);
-  const now = options.now ?? visualNow();
+// Uma única projeção para a rocha e o plasma. A escala da distância fica
+// fixa durante todo o lançamento, inclusive quando começa a incandescência.
+function meteorFrame(renderer, body, meteor, options) {
   const time = options.time || 0;
   const spin = options.rotationTime ?? renderer.rotationTime(body, time);
-  const project = (vector) => {
-    const world = surfaceToWorld(body, worldToSurface(body, vector, time), spin);
-    return [0, 3, 6].map((i) => dot3(world, cameraMatrix.slice(i, i + 3)));
+  const camera = viewMatrix(options.yaw || 0, options.pitch || 0, options.roll || 0);
+  const relative = meteor.position.map((v, k) => v - body.position[k]);
+  const velocity = meteor.velocity.map((v, k) => v - body.velocity[k]);
+  const project = (offset, at) => {
+    const world = surfaceToWorld(body, worldToSurface(body, offset, at), spin);
+    return [0, 3, 6].map((i) => dot3(world, camera.slice(i, i + 3)));
   };
+  const speed = Math.hypot(...velocity);
+  if (!meteor.id?.startsWith('meteor-') || !body.environment?.dry_pressure_bar || !speed) {
+    const point = project(
+      relative.map((v) => (v * KM_PER_AU) / body.radius),
+      time,
+    );
+    return {
+      point,
+      direction: project(unit3(velocity), time),
+      strength: incomingStrength(body, meteor),
+      visible: isVisiblePoint(point),
+    };
+  }
+
+  // Um segundo de voo na velocidade inicial corresponde a um raio na tela.
+  // O relógio e os vetores da simulação permanecem intactos.
+  if (!renderer.entryDistances.has(meteor.id)) {
+    const daysPerSecond = Math.min(0.1, options.daysPerSecond || 0.1);
+    renderer.entryDistances.set(meteor.id, Math.max(1, speed * KM_PER_AU * daysPerSecond));
+  }
+  const distanceScaleKm = renderer.entryDistances.get(meteor.id);
+  const gapKm = (offset) =>
+    Math.max(0, Math.hypot(...offset) * KM_PER_AU - body.radius - meteor.radius);
+  const projectFlight = (offset, at) => {
+    const distance = 1 + gapKm(offset) / distanceScaleKm;
+    return project(unit3(offset), at).map((v) => v * distance);
+  };
+  const altitudeKm = gapKm(relative);
+  const speedKms = auPerDayToKmPerSecond(speed);
+  const ignition = dot3(relative, velocity) < 0 ? ease01(1 - altitudeKm / distanceScaleKm) : 0;
+  const strength = Math.max(
+    entryStrength(body, altitudeKm, speedKms),
+    ignition * entryStrength(body, 0, speedKms),
+  );
+  const point = projectFlight(relative, time);
+  // Diferenciar a mesma projeção inclui a rotação aparente no globo travado.
+  const stepDays = Math.min(1e-6, (0.001 * distanceScaleKm) / (speed * KM_PER_AU));
+  const previous = projectFlight(
+    relative.map((v, k) => v - velocity[k] * stepDays),
+    time - stepDays,
+  );
+  const direction = unit3(point.map((v, k) => v - previous[k]));
+  return { point, direction, strength, visible: isVisiblePoint(point) };
+}
+
+function drawIncoming(renderer, context, body, bodies, x, y, radius, options) {
+  const now = options.now ?? visualNow();
   const scale = radius * (options.zoom || 1);
   const center = options.center || [0, 0];
   for (const meteor of bodies.filter(
     (b) => b.parent === body.id && (b.kind === 'asteroid' || b.kind === 'comet'),
   )) {
-    const q = project(
-      meteor.position.map((v, k) => ((v - body.position[k]) * KM_PER_AU) / body.radius),
-    );
-    if (Math.hypot(...q) > 80 || !isVisiblePoint(q)) continue;
-    const velocity = project(unit3(meteor.velocity.map((v, k) => v - body.velocity[k])));
-    const size = Math.max(1.4, (scale * meteor.radius) / body.radius);
+    const { point: q, direction, strength, visible } = meteorFrame(renderer, body, meteor, options);
+    if (Math.hypot(...q) > 80 || !visible) continue;
     drawMeteorHead(
       context,
       x + (q[0] - center[0]) * scale,
       y - (q[1] - center[1]) * scale,
-      velocity[0],
-      -velocity[1],
-      size,
+      direction[0],
+      -direction[1],
+      Math.max(1.4, (scale * meteor.radius) / body.radius),
       now,
       renderer.reducedMotion,
-      incomingStrength(body, meteor),
+      strength,
       meteor,
     );
   }
 }
 
-export { projectileImage, drawGenesis, drawIncoming };
+export { projectileImage, drawGenesis, drawIncoming, meteorFrame };

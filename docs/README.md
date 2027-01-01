@@ -29,4 +29,4 @@ O [plano de redução do download](planos/reducao-do-download.md) acompanha o ta
 
 O [guia de consultas no Graphify](tecnica/consultas-graphify.md) descreve o leitor e seus testes. O [histórico da otimização](historico/consultas-graphify.md) reúne as medições.
 
-A [revisão visual](historico/revisao-visual.md) reúne decisões e capturas anteriores. As [imagens e demonstrações](images/) incluem comparações entre versões. A regra atual preserva planetas, luas e anéis inteiramente iluminados.
+O [histórico da entrada atmosférica](historico/entrada-atmosferica.md) registra os testes de aproximação. A [revisão visual](historico/revisao-visual.md) reúne decisões e capturas anteriores. As [imagens e demonstrações](images/) incluem comparações entre versões. A regra atual preserva planetas, luas e anéis inteiramente iluminados.

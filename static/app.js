@@ -6671,6 +6671,8 @@
       // This caps the shared playback clock only while the pair is closing.
       for (const source of snapshot.bodies) {
         const small = source.parent && ['asteroid', 'comet'].includes(source.kind);
+        // O brilho acompanha o voo sem frear o relógio do laboratório.
+        if (small && source.id.startsWith('meteor-')) continue;
         if (!small && (!source.disruptive || !['planet', 'moon'].includes(source.kind))) continue;
         const host = snapshot.bodies.find((b) => b.id === source.parent);
         if (!host || !(focus?.id === host.id || focus?.id === source.id)) continue;
@@ -7928,6 +7930,7 @@
           )
         : 0;
       const impactView = {
+        daysPerSecond: simulationSession.effectivePlaybackSpeed ?? simulationSession.snapshot.speed,
         now,
         time: simulationSession.snapshot.time,
         rotationTime: surfaceState.impactRotation ?? undefined,
@@ -8040,16 +8043,15 @@
         );
       }
       if (!focused) planetRenderer.drawImpactOverlay(context, body, cx, cy, radius, impactView);
-      if (planetRenderer.available)
-        planetRenderer.drawIncoming(
-          context,
-          body,
-          simulationSession.snapshot.bodies,
-          cx,
-          cy,
-          radius,
-          impactView,
-        );
+      planetRenderer.drawIncoming(
+        context,
+        body,
+        simulationSession.snapshot.bodies,
+        cx,
+        cy,
+        radius,
+        impactView,
+      );
     }
     $('surface-view').onclick = () =>
       openObservatory(
@@ -8295,6 +8297,29 @@
       projectedBodyRadius(body, projection, navigationState, sceneState);
     // Use the disk's host-relative projection for its surviving body as well.
     function projectSceneBody(body, now = performance.now()) {
+      if (body.id.startsWith('meteor-') && body.parent) {
+        const host = simulationSession.snapshot.bodies.find((other) => other.id === body.parent);
+        const center = host && project(bodyDisplayPosition(host, now));
+        if (center && host.environment?.dry_pressure_bar > 0) {
+          const frame = planetRenderer.meteorFrame(host, body, {
+            time: simulationSession.snapshot.time,
+            daysPerSecond:
+              simulationSession.effectivePlaybackSpeed ?? simulationSession.snapshot.speed,
+            yaw: navigationState.yaw,
+            pitch: navigationState.pitch,
+            roll: navigationState.roll,
+          });
+          if (!frame.visible) return null;
+          const radius = bodyVisualRadius(host, center);
+          return {
+            ...center,
+            x: center.x + frame.point[0] * radius,
+            y: center.y - frame.point[1] * radius,
+            depth: center.depth - (frame.point[2] * radius) / center.scale,
+            meteorFrame: frame,
+          };
+        }
+      }
       const point = project(bodyDisplayPosition(body, now));
       if (
         !point ||
@@ -8609,7 +8634,21 @@
           pitch: navigationState.pitch,
           roll: navigationState.roll,
         });
-      if (incoming) {
+      if (projection.meteorFrame) {
+        const { direction, strength } = projection.meteorFrame;
+        getPlanetRenderer().drawMeteorHead(
+          ctx,
+          projection.x,
+          projection.y,
+          direction[0],
+          -direction[1],
+          radius,
+          now,
+          planetRenderer.reducedMotion,
+          strength,
+          body,
+        );
+      } else if (incoming) {
         const parent = incoming;
         const destination = project(bodyDisplayPosition(parent));
         if (destination) {

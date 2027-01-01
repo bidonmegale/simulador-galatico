@@ -13,7 +13,7 @@ import {
 import { visualNow, craterHeat, drawMeteorHead, incomingStrength } from './meteors.js';
 import { drawImpactOverlay } from './impact-overlay.js';
 import { drawOrbitalSunshade, drawOrbitalMirrors, drawInfrastructure } from './infrastructure.js';
-import { projectileImage, drawGenesis, drawIncoming } from './projectiles.js';
+import { projectileImage, drawGenesis, drawIncoming, meteorFrame } from './projectiles.js';
 import { profile } from './profiles.js';
 import {
   debrisDustSprite,
@@ -82,6 +82,7 @@ class PlanetRenderer {
     this.lunarFlashes = new Map();
     this.knownContacts = new Set();
     this.rotationLocks = new Map();
+    this.entryDistances = new Map();
     this.reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches || false;
     this.available = false;
     /** @type {{key: string, texture: WebGLTexture, ready: boolean, requested?: boolean, detailed?: boolean}} */
@@ -301,6 +302,10 @@ class PlanetRenderer {
 
   drawGenesis(context, body, bodies, x, y, radius, options = {}) {
     return drawGenesis(this, context, body, bodies, x, y, radius, options);
+  }
+
+  meteorFrame(body, meteor, options) {
+    return meteorFrame(this, body, meteor, options);
   }
 
   drawIncoming(context, body, bodies, x, y, radius, options = {}) {

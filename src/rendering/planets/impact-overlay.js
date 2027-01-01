@@ -15,7 +15,6 @@ import {
 import { contactView, drawContactSpray } from './contact.js';
 
 function drawImpactOverlay(renderer, context, body, x, y, radius, options) {
-  if (!renderer.available) return;
   const now = options.now ?? visualNow();
   const time = options.time || 0;
   const spinTime = options.rotationTime ?? renderer.rotationTime(body, time);
@@ -34,7 +33,8 @@ function drawImpactOverlay(renderer, context, body, x, y, radius, options) {
     y - (q[1] - offset[1]) * radius * zoom,
   ];
   for (const effect of effects) {
-    if (effect.grazing) continue;
+    if (effect.grazing || (!renderer.available && !effect.event.removed?.startsWith('meteor-')))
+      continue;
     const age = impactAge(effect, now);
     const power = effect.power;
     const material = renderer.impactMaterial(body, effect.point, effect.event);
@@ -163,6 +163,8 @@ function drawImpactOverlay(renderer, context, body, x, y, radius, options) {
       continue;
     }
     if (age < 0) {
+      // Um RAF anterior à publicação do contato não deve repetir a queda.
+      if (effect.event.removed?.startsWith('meteor-')) continue;
       if (!renderer.reducedMotion) {
         const drift = effect.obliquity || 0;
         const radial = Math.sqrt(Math.max(0, 1 - drift * drift));

@@ -194,3 +194,11 @@ O teste de navegador usa Playwright Core com o Chrome instalado ou um Chromium i
 `npm run test:coverage` usa o V8 do Node 24 para listar linhas, ramificações e funções por módulo de `src/` carregado diretamente. O relatório exclui código empacotado executado em máquinas virtuais, Chrome e GPU. Módulos ausentes do relatório precisam de inspeção separada. Use a coluna de linhas descobertas para escolher novos cenários de teste.
 
 Em [conservation.cjs](../../tests/conservation.cjs), a órbita circular de dois corpos de 0,5 massa solar a 1 UA de separação tem energia total −G/8. As 32 amostras limitam o erro relativo a 10⁻⁹ e o erro absoluto do momento linear a 10⁻¹⁵ massas solares · UA/dia por eixo. O integrador usa passos de até 0,25 dia. O retorno admite 3 × 10⁻⁵ UA na direção tangencial e 10⁻⁷ UA na radial para acomodar o erro de fase. Na fusão frontal idealizada sem ejeção, a energia mecânica diminui. A massa e o momento devem permanecer constantes dentro de 10⁻²⁵ massas solares e 10⁻²³ massas solares · UA/dia por eixo, respectivamente.
+
+## Entrada atmosférica
+
+A cena e o observatório usam [meteorFrame](../../src/rendering/planets/projectiles.js) para projetar o meteoro do laboratório em relação ao alvo com atmosfera. A orientação segue o vetor relativo no referencial do globo. A distância entre superfícies usa uma escala visual fixa por lançamento. Um raio na tela corresponde ao percurso estimado em um segundo ao observar o projétil pela primeira vez. No contato, a distância entre superfícies zera e a projeção coincide com o local do clarão.
+
+O rastro segue o deslocamento projetado, incluindo a rotação aparente. Em [meteors.js](../../src/rendering/planets/meteors.js), o eixo local da cauda aponta contra esse deslocamento. O desenho reutiliza gradientes radiais em elipses para o gás e as fagulhas. A posição de cada partícula depende do tempo absoluto, sem acumular quadros.
+
+O brilho combina o [modelo isotérmico](../../src/domain/planets/atmospheric-entry.js) com uma antecipação visual gradual no trecho final. Não é uma medição da temperatura ou da altitude de ignição. A [apresentação do impacto](../../src/rendering/planets/impact-playback.js) descarta a escala ao remover o projétil e inicia o clarão sem repetir a aproximação.

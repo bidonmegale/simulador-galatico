@@ -37,6 +37,7 @@ function observeImpacts(renderer, state, silent, silentContacts, previousBodies,
     renderer.impactVisuals.clear();
     renderer.knownImpacts.clear();
     renderer.rotationLocks.clear();
+    renderer.entryDistances.clear();
   }
   const now = visualNow();
   const incoming = state.bodies.filter(
@@ -152,7 +153,10 @@ function observeImpacts(renderer, state, silent, silentContacts, previousBodies,
           effect.projectileClimate = surfaceClimate(source);
         }
       }
-      if (!effect.giant && renderer.incomingIds?.has(event.removed))
+      if (
+        !effect.giant &&
+        (renderer.incomingIds?.has(event.removed) || event.removed?.startsWith('meteor-'))
+      )
         effect.born -= IMPACT_LEAD * 1000;
       renderer.impactVisuals.set(event.id, effect);
       if (event.second_survivor) {
@@ -166,6 +170,8 @@ function observeImpacts(renderer, state, silent, silentContacts, previousBodies,
     }
   }
   renderer.incomingIds = new Set(incoming.map((b) => b.id));
+  for (const id of renderer.entryDistances.keys())
+    if (!renderer.incomingIds.has(id)) renderer.entryDistances.delete(id);
   for (const [id, effect] of renderer.impactVisuals) {
     if (state.paused) effect.pausedAt ??= now;
     else if (effect.pausedAt != null) {
