@@ -1549,6 +1549,18 @@ module.exports = Promise.resolve(module.exports)
       assert.equal(evaluate('labUI.target'), id);
       assert.equal(element('stellar-controls').hidden, name !== 'Sol');
       assert.equal(element('stellar-info').hidden, name !== 'Sol');
+      if (name === 'Sol') {
+        element('stellar-play').onclick();
+        assert.equal(element('stellar-play').textContent, 'Pausar prévia');
+        element('stellar-progress').value = '100';
+        element('stellar-progress').oninput();
+        assert.match(element('stellar-phase').textContent, /Gigante vermelha/);
+        assert.match(element('stellar-warning').textContent, /Mercúrio/);
+        assert.equal(element('stellar-apply').textContent, 'Aplicar evolução');
+        element('stellar-reset').onclick();
+        assert.equal(element('stellar-fields').hidden, false);
+        assert.equal(element('stellar-warning').textContent, '');
+      }
       assert.equal(evaluate('JSON.stringify([yaw,pitch])'), orientation);
       assert.equal(
         evaluate(

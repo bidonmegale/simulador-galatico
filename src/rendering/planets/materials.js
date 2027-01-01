@@ -433,9 +433,12 @@ vec3 extrasolarWeather(vec3 b) {
 }
 `;
 
-const sharedShader = shaderHeader + `#ifdef ORBITA_COMPATIBLE_NOISE
+const sharedShader =
+  shaderHeader +
+  `#ifdef ORBITA_COMPATIBLE_NOISE
 ${bakedNoise}#else
 ${runtimeNoise}#endif
-` + materialFunctions;
+` +
+  materialFunctions;
 const authoringShader = shaderHeader + bakedNoise + materialFunctions;
 export { authoringShader, sharedShader, vertex };

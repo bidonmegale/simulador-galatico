@@ -28,13 +28,29 @@ export function beginImpactSurface(renderer, resolution) {
     // WebGL 1 aceita RGBA com a mesma precisão do canvas de saída.
     if (target.floatingPoint) {
       gl.texImage2D(
-        gl.TEXTURE_2D, 0, gl.RGBA16F, resolution, resolution, 0, gl.RGBA, gl.HALF_FLOAT, null,
+        gl.TEXTURE_2D,
+        0,
+        gl.RGBA16F,
+        resolution,
+        resolution,
+        0,
+        gl.RGBA,
+        gl.HALF_FLOAT,
+        null,
       );
       target.floatingPoint = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
     }
     if (!target.floatingPoint)
       gl.texImage2D(
-        gl.TEXTURE_2D, 0, gl.RGBA, resolution, resolution, 0, gl.RGBA, gl.UNSIGNED_BYTE, null,
+        gl.TEXTURE_2D,
+        0,
+        gl.RGBA,
+        resolution,
+        resolution,
+        0,
+        gl.RGBA,
+        gl.UNSIGNED_BYTE,
+        null,
       );
     target.size = resolution;
   }

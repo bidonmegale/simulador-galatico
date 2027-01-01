@@ -399,6 +399,62 @@
     return { result, captured };
   }
 
+  /** @import {CelestialBody} from '../../types/simulation' */
+
+  /** Fração do percurso didático, sem relação com a data orbital.
+   * @param {unknown} value */
+  function stellarProgress(value) {
+    return validateNumber(value, 'Evolução estelar (%)', 0, 100);
+  }
+
+  /** @param {number} mass
+   * @param {number} progress */
+  function agingTrackPoint(mass, progress) {
+    // O catálogo não informa a idade. Partimos da estrela atual e reservamos
+    // os últimos 30% do controle para explorar em detalhe as fases rápidas.
+    const main = Math.min(progress / 70, 1);
+    const late = Math.max(0, (progress - 70) / 30);
+    const dwarf = mass < 0.35;
+    const giant = mass >= 8 ? 'Supergigante vermelha' : 'Gigante vermelha';
+    const phase =
+      progress < 70
+        ? 'Sequência principal'
+        : dwarf
+          ? late < 2 / 3
+            ? 'Aquecimento da anã'
+            : 'Anã azul hipotética'
+          : late < 2 / 3
+            ? 'Expansão'
+            : giant;
+    // Multiplicadores ilustrativos contínuos. As anãs de baixa massa
+    // aquecem sem passar pela expansão de uma gigante solar.
+    const radius = 1.2 ** main * (dwarf ? 0.9 : 100) ** late;
+    const temperature = 1.04 ** main * (dwarf ? 2 : 0.6) ** late;
+    const millionYears = Math.max(3, 5000 * mass ** -2.5) * (main + 0.1 * late);
+    return { phase, radius, temperature, millionYears };
+  }
+
+  /** @param {CelestialBody} star
+   * @param {CelestialBody[]} bodies
+   * @param {number} previous
+   * @param {number} progress */
+  function predictAging(star, bodies, previous, progress) {
+    if (star.kind !== 'star' || star.brown_dwarf || star.mass < 0.075)
+      throw new Error('Escolha uma estrela em fusão para acompanhar a evolução.');
+    if (stellarProgress(progress) <= previous) throw new Error('Escolha uma fase posterior.');
+    const current = stellarValues(star);
+    const from = agingTrackPoint(star.mass, previous);
+    const to = agingTrackPoint(star.mass, progress);
+    // Usar razões evita reaplicar a expansão já salva ao retomar o percurso.
+    return predictExperiment(star, bodies, {
+      kind: 'star',
+      mode: 'free',
+      radius: current.radius * (to.radius / from.radius),
+      temperature: current.temperature * (to.temperature / from.temperature),
+      period: current.period,
+    });
+  }
+
   /** @param {number} initialMass
    * @param {unknown} percent */
   function massBalance(initialMass, percent) {
@@ -6058,6 +6114,36 @@
           });
     let lastReading = 0;
     let editing = false;
+    const timeline = field('progress');
+    const appliedProgress = () => state().stellar_experiment?.progress ?? 0;
+    const aging = () => Number(timeline.value) > appliedProgress();
+    let playing = false;
+    function stopPlayback() {
+      playing = false;
+      field('play').textContent = 'Acelerar prévia';
+    }
+    function previewAge() {
+      if (!aging()) return refresh();
+      editing = true;
+      field('fields').hidden = true;
+      if (Number(timeline.value) >= 100) stopPlayback();
+      update();
+    }
+    timeline.oninput = () => {
+      stopPlayback();
+      previewAge();
+    };
+    field('play').onclick = () => {
+      if (playing) return stopPlayback();
+      playing = true;
+      field('play').textContent = 'Pausar prévia';
+      timeline.value = Math.min(100, Number(timeline.value) + 2);
+      previewAge();
+    };
+    field('reset').onclick = () => refresh();
+    field('aging').ontoggle = () => {
+      if (!field('aging').open) stopPlayback();
+    };
     function row(label, before, after) {
       const tr = document.createElement('tr');
       for (const value of [label, format(before), format(after)]) {
@@ -6068,6 +6154,13 @@
       return tr;
     }
     function inputs() {
+      if (aging())
+        return {
+          kind: /** @type {const} */ ('star'),
+          mode: /** @type {const} */ ('free'),
+          progress: Number(timeline.value),
+          activity: null,
+        };
       const kind = field('kind').value;
       return {
         kind,
@@ -6105,6 +6198,14 @@
       const star = center(state());
       if (!star) return;
       reportExperiment(star);
+      field('aging').hidden = star.kind !== 'star' || star.brown_dwarf || star.mass < 0.075;
+      const progress = Number(timeline.value);
+      const stage = agingTrackPoint(star.mass, progress);
+      field('phase').textContent =
+        stage.phase + ' · +' + format(stage.millionYears) + ' milhões de anos';
+      field('play').disabled = progress >= 100;
+      field('reset').disabled = !aging();
+      timeline.disabled = appliedProgress() >= 100;
       field('photosphere').hidden = field('kind').value !== 'star';
       field('mass').disabled = field('keep').checked;
       if (field('keep').checked) field('mass').value = star.mass;
@@ -6116,12 +6217,9 @@
       let invalid = '';
       if (editing) {
         try {
-          ({ result: preview, captured } = predictExperiment(
-            star,
-            state().bodies,
-            data,
-            state().time,
-          ));
+          ({ result: preview, captured } = aging()
+            ? predictAging(star, state().bodies, appliedProgress(), progress)
+            : predictExperiment(star, state().bodies, data, state().time));
         } catch (error) {
           invalid = error.message;
         }
@@ -6142,11 +6240,13 @@
           '.'
         : invalid;
       if (invalid) {
+        stopPlayback();
         field('steps').hidden = true;
         field('energy-note').textContent = 'Dados atuais. Corrija os ajustes para ver a previsão.';
       }
-      field('apply').disabled = !!invalid;
+      field('apply').disabled = !!invalid || (!editing && appliedProgress() > 0);
       holes.inventory(preview);
+      if (aging()) field('apply').textContent = 'Aplicar evolução';
       binary.update();
       kilonova.update();
     }
@@ -6194,6 +6294,10 @@
       if (field('report').textContent !== text) field('report').textContent = text;
     }
     function refresh() {
+      stopPlayback();
+      timeline.min = appliedProgress();
+      timeline.value = appliedProgress();
+      field('fields').hidden = false;
       editing = false;
       const experiment = state().stellar_experiment;
       const star = center(state());
@@ -6266,6 +6370,7 @@
       home();
     };
     async function run(undo) {
+      stopPlayback();
       try {
         const restorePair = undo && state().stellar_experiment?.beforeBinaryImpact;
         if (!restorePair) player.close();
@@ -6312,10 +6417,18 @@
         const now = performance.now();
         if (now - lastReading > 400) {
           lastReading = now;
+          if (playing) {
+            if (!field('settings').open || field('workspace').hidden) stopPlayback();
+            else {
+              timeline.value = Math.min(100, Number(timeline.value) + 2);
+              return previewAge();
+            }
+          }
           update();
         }
       },
       close() {
+        stopPlayback();
         player.close();
         $('nova-armed').checked = false;
         sceneState.stellarPreview = null;

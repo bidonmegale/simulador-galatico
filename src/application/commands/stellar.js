@@ -1,3 +1,4 @@
+import { predictAging, stellarProgress } from '../../domain/stars/aging.js';
 import { predictSupernova } from '../../domain/stars/supernova.js';
 import { predictKilonova } from '../../domain/stars/kilonova.js';
 import { predictEncounter } from '../../domain/stars/encounter.js';
@@ -11,9 +12,14 @@ import { predictExperiment } from '../../domain/stars/model.js';
 export function applyStellarExperiment(state, input) {
   const star = state.bodies.find((body) => body.id === 'sun');
   if (!star) throw new Error('O sistema não tem estrela central.');
-  const { result, captured } = predictExperiment(star, state.bodies, input, state.time);
+  const progress = input.progress === undefined ? undefined : stellarProgress(input.progress);
+  const { result, captured } =
+    progress === undefined
+      ? predictExperiment(star, state.bodies, input, state.time)
+      : predictAging(star, state.bodies, state.stellar_experiment?.progress ?? 0, progress);
   state.stellar_experiment = {
     before: state.stellar_experiment?.before ?? cloneJson(state),
+    progress,
     mode: input.mode,
     activity: input.activity || null,
     blackHole: result.kind === 'black_hole' ? state.stellar_experiment?.blackHole : undefined,

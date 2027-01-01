@@ -116,7 +116,12 @@ const earth = {
 };
 
 module.exports = (async () => {
-  for (const [webgl2, parallel] of [[true, true], [true, false], [false, false], [false, true]]) {
+  for (const [webgl2, parallel] of [
+    [true, true],
+    [true, false],
+    [false, false],
+    [false, true],
+  ]) {
     const { renderer, linked, draws, events, fences, pixels } = environment({ webgl2, parallel });
     assert.equal(linked.length, 0, 'Abrir a galáxia não compila os planetas');
     const stages = [];
@@ -125,7 +130,7 @@ module.exports = (async () => {
     await Promise.all([opening, renderer.prepareSystem(null)]);
     assert.deepEqual(stages, ['overview', 'exploration', 'impact']);
     assert.equal(linked.length, 3);
-    assert.deepEqual(draws, [linked[0],linked[1],linked[1],linked[2]]);
+    assert.deepEqual(draws, [linked[0], linked[1], linked[1], linked[2]]);
     assert.equal(new Set(draws).size, 3);
     assert.equal(fences.size, 0);
     assert.equal(pixels(), webgl2 ? 0 : 3);
@@ -141,17 +146,28 @@ module.exports = (async () => {
     const scarred = { ...earth, environment: { craters: [{}] } };
     renderer.draw(target, scarred, 100, 100, 90);
     assert.equal(draws.at(-1), linked[1], 'Uma cratera antiga não exige vapor');
-    const effect = {born: 1000, power: 1, point:[1,0,0], tangent:[0,1,0], scale:0.1, event:{time:0}};
-    renderer.draw(target,earth,100,100,90,{now:1200,replayImpact:effect});
+    const effect = {
+      born: 1000,
+      power: 1,
+      point: [1, 0, 0],
+      tangent: [0, 1, 0],
+      scale: 0.1,
+      event: { time: 0 },
+    };
+    renderer.draw(target, earth, 100, 100, 90, { now: 1200, replayImpact: effect });
     assert.deepEqual(draws.slice(-2), [linked[1], linked[2]]);
-    renderer.draw(target,earth,100,100,90,{now:1200,replayImpact:effect, comparison:true});
+    renderer.draw(target, earth, 100, 100, 90, {
+      now: 1200,
+      replayImpact: effect,
+      comparison: true,
+    });
     assert.equal(draws.at(-1), linked[1], 'A comparação não reutiliza o vapor do quadro anterior');
     assert.equal(linked.length, 3, 'O impacto deve usar o programa já desenhado');
     events.webglcontextlost({ preventDefault() {} });
     events.webglcontextrestored();
     await new Promise(setImmediate);
     assert.equal(linked.length, 6);
-    assert.deepEqual(draws.slice(-4),[linked[3],linked[4],linked[4],linked[5]]);
+    assert.deepEqual(draws.slice(-4), [linked[3], linked[4], linked[4], linked[5]]);
     assert(renderer.available && !renderer.graphicsPreparation);
     assert.equal(fences.size, 0);
   }
@@ -165,7 +181,7 @@ module.exports = (async () => {
   for (const map of textures.values()) assert(map.ready && !map.requested && !map.detailed);
   assert(!textures.has('Vênus') && !textures.has('Júpiter'));
   assert.equal(mapped.fragments.length, 3);
-  const [overview,surface,volumes]=mapped.fragments;
+  const [overview, surface, volumes] = mapped.fragments;
   assert(!overview.includes('vec4 planet(') && overview.includes('vec4 stellarSurface('));
   assert(overview.includes('vec4 smallBody('));
   assert(!surface.includes('float oldTerrain'), 'O albedo pronto dispensa a geração de relevo');
@@ -191,7 +207,7 @@ module.exports = (async () => {
   assert.notEqual(mapped.renderer.surfaceTextures.get('Lua'), moonMap);
   assert.equal(mapped.renderer.surfaceTextures.size, 13);
   const restored = mapped.linked.slice(-3);
-  assert.deepEqual(mapped.draws.slice(-4),[restored[0],restored[1],restored[1],restored[2]]);
+  assert.deepEqual(mapped.draws.slice(-4), [restored[0], restored[1], restored[1], restored[2]]);
 
   // Um mapa ausente ou lento não pode suspender a entrada nem eliminar
   // a alternativa procedural. A chegada tardia não recompila a cena.
@@ -209,34 +225,38 @@ module.exports = (async () => {
     }
   }
   for (const reject of [1, 2, 3]) {
-    const original = environment({ surfaces, reject, parallel:true });
+    const original = environment({ surfaces, reject, parallel: true });
     await original.renderer.prepareSystem(null);
     assert(original.renderer.available && original.renderer.impactProgram);
-    assert.equal(original.linked.length,4);
-    assert(!original.draws.includes(original.linked[reject-1]));
-    const alternate=original.fragments[reject];
-    if (reject===2) assert(alternate.includes('float oldTerrain'));
+    assert.equal(original.linked.length, 4);
+    assert(!original.draws.includes(original.linked[reject - 1]));
+    const alternate = original.fragments[reject];
+    if (reject === 2) assert(alternate.includes('float oldTerrain'));
     else assert(alternate.includes('#define ORBITA_COMPATIBLE_NOISE'));
     original.renderer.draw({ drawImage() {} }, earth, 0, 0, 5);
     assert.equal(original.draws.at(-1), original.renderer.explorationProgram.program);
     assert(original.draws.slice(0, -1).includes(original.draws.at(-1)));
   }
-  for (const reject of [[1,2],[2,3],[3,4]]) {
+  for (const reject of [
+    [1, 2],
+    [2, 3],
+    [3, 4],
+  ]) {
     const unsupported = environment({ surfaces, reject });
-    await assert.rejects(unsupported.renderer.prepareSystem(null),/Programa recusado/);
+    await assert.rejects(unsupported.renderer.prepareSystem(null), /Programa recusado/);
     assert(!unsupported.renderer.available, 'O sistema não deve entrar com programas incompletos');
     assert(unsupported.renderer.graphicsDeferred && !unsupported.renderer.graphicsPreparation);
     await unsupported.renderer.prepareSystem(null);
-    assert(unsupported.renderer.available,'Um novo clique pode tentar novamente');
+    assert(unsupported.renderer.available, 'Um novo clique pode tentar novamente');
   }
 
-  const stalled=environment({parallel:true,timeout:true});
+  const stalled = environment({ parallel: true, timeout: true });
   await assert.rejects(stalled.renderer.prepareSystem(null), /não concluiu/);
-  assert.equal(stalled.linked.length,1,'O tempo esgotado não deve acionar outro programa');
-  assert.equal(stalled.draws.length,0);
-  const failed=environment({waitFailed:true});
+  assert.equal(stalled.linked.length, 1, 'O tempo esgotado não deve acionar outro programa');
+  assert.equal(stalled.draws.length, 0);
+  const failed = environment({ waitFailed: true });
   await assert.rejects(failed.renderer.prepareSystem(null), /não confirmou/);
-  assert.equal(failed.fences.size,0);
+  assert.equal(failed.fences.size, 0);
 
   // O evento de restauração pode chegar antes da continuação da Promise.
   const interrupted = environment();
@@ -248,24 +268,27 @@ module.exports = (async () => {
   assert.equal(interrupted.linked.length, 4, 'Uma preparação obsoleta não altera o novo contexto');
   assert.equal(interrupted.renderer.program, interrupted.linked[1]);
 
-  const repeated = environment({parallel:true});
+  const repeated = environment({ parallel: true });
   const lose = () => repeated.events.webglcontextlost({ preventDefault() {} });
-  await assert.rejects(repeated.renderer.prepareSystem(null,stage=>{
-    if(stage!=='exploration')return;
-    lose();
-    queueMicrotask(()=>repeated.events.webglcontextrestored());
-  }), /interrompido/);
-  assert.equal(repeated.linked.length,2,'Uma segunda perda interrompe a recuperação automática');
+  await assert.rejects(
+    repeated.renderer.prepareSystem(null, (stage) => {
+      if (stage !== 'exploration') return;
+      lose();
+      queueMicrotask(() => repeated.events.webglcontextrestored());
+    }),
+    /interrompido/,
+  );
+  assert.equal(repeated.linked.length, 2, 'Uma segunda perda interrompe a recuperação automática');
   assert(!repeated.renderer.available && repeated.renderer.graphicsDeferred);
   await repeated.renderer.prepareSystem(null);
   assert(repeated.renderer.available);
 
-  const disconnected=environment();
-  const first=disconnected.renderer.prepareSystem(null);
+  const disconnected = environment();
+  const first = disconnected.renderer.prepareSystem(null);
   disconnected.events.webglcontextlost({ preventDefault() {} });
   await assert.rejects(first, /interrompido/);
   disconnected.events.webglcontextrestored();
-  assert.equal(disconnected.linked.length,1,'Uma restauração tardia aguarda a próxima entrada');
+  assert.equal(disconnected.linked.length, 1, 'Uma restauração tardia aguarda a próxima entrada');
   await disconnected.renderer.prepareSystem(null);
   assert(disconnected.renderer.available);
 

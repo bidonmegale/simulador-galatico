@@ -302,6 +302,7 @@ export interface GalaxyState {
 }
 export interface Scenario {
   stellar_experiment?: {
+    progress?: number;
     before: Scenario;
     /** Estado sem experimento aninhado, imediatamente antes do encontro dirigido. */
     beforeBinaryImpact?: Scenario;

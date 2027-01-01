@@ -1,3 +1,4 @@
+import { predictAging, agingTrackPoint } from '../../domain/stars/aging.js';
 import { setupLaunch, encounterText } from './stellar-launch.js';
 import { setupBlackHoleLab, blackHoleText } from './black-hole-lab.js';
 import { createStellarPlayer } from './stellar-player.js';
@@ -39,6 +40,36 @@ export function setupStellarLab({
         });
   let lastReading = 0;
   let editing = false;
+  const timeline = field('progress');
+  const appliedProgress = () => state().stellar_experiment?.progress ?? 0;
+  const aging = () => Number(timeline.value) > appliedProgress();
+  let playing = false;
+  function stopPlayback() {
+    playing = false;
+    field('play').textContent = 'Acelerar prévia';
+  }
+  function previewAge() {
+    if (!aging()) return refresh();
+    editing = true;
+    field('fields').hidden = true;
+    if (Number(timeline.value) >= 100) stopPlayback();
+    update();
+  }
+  timeline.oninput = () => {
+    stopPlayback();
+    previewAge();
+  };
+  field('play').onclick = () => {
+    if (playing) return stopPlayback();
+    playing = true;
+    field('play').textContent = 'Pausar prévia';
+    timeline.value = Math.min(100, Number(timeline.value) + 2);
+    previewAge();
+  };
+  field('reset').onclick = () => refresh();
+  field('aging').ontoggle = () => {
+    if (!field('aging').open) stopPlayback();
+  };
   function row(label, before, after) {
     const tr = document.createElement('tr');
     for (const value of [label, format(before), format(after)]) {
@@ -49,6 +80,13 @@ export function setupStellarLab({
     return tr;
   }
   function inputs() {
+    if (aging())
+      return {
+        kind: /** @type {const} */ ('star'),
+        mode: /** @type {const} */ ('free'),
+        progress: Number(timeline.value),
+        activity: null,
+      };
     const kind = field('kind').value;
     return {
       kind,
@@ -86,6 +124,14 @@ export function setupStellarLab({
     const star = center(state());
     if (!star) return;
     reportExperiment(star);
+    field('aging').hidden = star.kind !== 'star' || star.brown_dwarf || star.mass < 0.075;
+    const progress = Number(timeline.value);
+    const stage = agingTrackPoint(star.mass, progress);
+    field('phase').textContent =
+      stage.phase + ' · +' + format(stage.millionYears) + ' milhões de anos';
+    field('play').disabled = progress >= 100;
+    field('reset').disabled = !aging();
+    timeline.disabled = appliedProgress() >= 100;
     field('photosphere').hidden = field('kind').value !== 'star';
     field('mass').disabled = field('keep').checked;
     if (field('keep').checked) field('mass').value = star.mass;
@@ -97,12 +143,9 @@ export function setupStellarLab({
     let invalid = '';
     if (editing) {
       try {
-        ({ result: preview, captured } = predictExperiment(
-          star,
-          state().bodies,
-          data,
-          state().time,
-        ));
+        ({ result: preview, captured } = aging()
+          ? predictAging(star, state().bodies, appliedProgress(), progress)
+          : predictExperiment(star, state().bodies, data, state().time));
       } catch (error) {
         invalid = error.message;
       }
@@ -123,11 +166,13 @@ export function setupStellarLab({
         '.'
       : invalid;
     if (invalid) {
+      stopPlayback();
       field('steps').hidden = true;
       field('energy-note').textContent = 'Dados atuais. Corrija os ajustes para ver a previsão.';
     }
-    field('apply').disabled = !!invalid;
+    field('apply').disabled = !!invalid || (!editing && appliedProgress() > 0);
     holes.inventory(preview);
+    if (aging()) field('apply').textContent = 'Aplicar evolução';
     binary.update();
     kilonova.update();
   }
@@ -175,6 +220,10 @@ export function setupStellarLab({
     if (field('report').textContent !== text) field('report').textContent = text;
   }
   function refresh() {
+    stopPlayback();
+    timeline.min = appliedProgress();
+    timeline.value = appliedProgress();
+    field('fields').hidden = false;
     editing = false;
     const experiment = state().stellar_experiment;
     const star = center(state());
@@ -247,6 +296,7 @@ export function setupStellarLab({
     home();
   };
   async function run(undo) {
+    stopPlayback();
     try {
       const restorePair = undo && state().stellar_experiment?.beforeBinaryImpact;
       if (!restorePair) player.close();
@@ -293,10 +343,18 @@ export function setupStellarLab({
       const now = performance.now();
       if (now - lastReading > 400) {
         lastReading = now;
+        if (playing) {
+          if (!field('settings').open || field('workspace').hidden) stopPlayback();
+          else {
+            timeline.value = Math.min(100, Number(timeline.value) + 2);
+            return previewAge();
+          }
+        }
         update();
       }
     },
     close() {
+      stopPlayback();
       player.close();
       $('nova-armed').checked = false;
       sceneState.stellarPreview = null;

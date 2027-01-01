@@ -6,7 +6,7 @@ Revisão de 01/01/2027. As contagens refletem as tarefas marcadas em cada plano.
 
 | Plano | Estado | Tarefas concluídas | Próximo passo |
 | --- | --- | --- | --- |
-| [Laboratório Estelar](planos/laboratorio-estelar.md) | Etapa 6 em andamento | 37 de 47 | Acelerar o envelhecimento da estrela selecionada e acompanhar suas fases de evolução. |
+| [Laboratório Estelar](planos/laboratorio-estelar.md) | Etapa 6 em andamento | 38 de 47 | Adicionar combustível à estrela selecionada, apagá-la e reacendê-la artificialmente. |
 | [Arquitetura](planos/arquitetura.md) | Etapas 8 e 10 em aberto | 29 de 37 | Testar a compatibilidade de cenários salvos antes de alterar a persistência. |
 | [Entrada no Sistema Solar](planos/desempenho.md) | Programa estelar separado, validação em hardware pendente | 15 de 23 | Repetir a medição no computador em que a primeira entrada leva 10 segundos. |
 | [Nuvens da Terra](planos/nuvens-terra.md) | Validação pendente | Sem checklist | Medir o percentil 95 do tempo de quadro em GPU real e conferir a meta de aumento máximo de 10%. |

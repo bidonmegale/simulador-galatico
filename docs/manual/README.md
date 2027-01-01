@@ -396,6 +396,14 @@ Em **Corpo central**, troque a estrela por um [buraco negro](#buracos-negros-e-c
 
 Use **Aplicar experimento** e **Ver órbitas** para acompanhar o sistema. **Salvar** inclui o estado anterior à primeira intervenção. Ao reabrir esse JSON, volte à bancada e use **Desfazer experimento** para restaurar os corpos, a data, a velocidade e a pausa. Arquivos antigos continuam abrindo pausados. Sem WebGL, o aviso de vídeo oferece uma prévia 2D do laboratório no sistema ativo.
 
+### Evolução estelar
+
+Em **Experimentos → Dados e ajustes da estrela → Evolução estelar**, clique em **Acelerar prévia** ou arraste o controle de fase. Pause para comparar o raio, a temperatura e a luminosidade na tabela. Em **Energia e temperatura**, escolha um mundo e observe o fluxo previsto. **Voltar ao estado atual** cancela a prévia.
+
+Com o Sol, avance até **Gigante vermelha** e confira o aviso de absorção de Mercúrio. Com Proxima Centauri, compare o aquecimento até a fase hipotética de anã azul. O [tempo indicado](../astronomia/energia-estelar.md#evolução-estelar) é ilustrativo e conta a partir do início do percurso.
+
+**Aplicar evolução** altera a estrela e resolve as absorções na data orbital atual. Avance em dias para observar a resposta térmica dos mundos. Você pode salvar e continuar de uma fase intermediária. Uma edição manual aplicada inicia outro percurso. **Desfazer experimento** recupera o sistema anterior à primeira intervenção.
+
 ### Sistema binário
 
 1. Selecione o Sol ou a estrela central de um sistema extrasolar. Abra **Explorar de perto → Experimentos → Sistema binário e múltiplo**. Para comparar instantes exatos, pause o relógio antes de começar.

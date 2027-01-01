@@ -360,6 +360,19 @@
               <span class="eyebrow">LABORATÓRIO ESTELAR</span>
               <h3 id="stellar-host"></h3>
               <p id="stellar-report" role="status"></p>
+              <details id="stellar-aging">
+                <summary>Evolução estelar</summary>
+                <p class="field-hint">
+                  Percurso ilustrativo desde o estado atual. Só a estrela envelhece. A data orbital
+                  não muda.
+                </p>
+                <label for="stellar-progress"
+                  >Fase · <output id="stellar-phase" for="stellar-progress"></output
+                ></label>
+                <input type="range" id="stellar-progress" min="0" max="100" value="0" />
+                <button class="secondary wide" id="stellar-play">Acelerar prévia</button>
+                <button class="secondary wide" id="stellar-reset">Voltar ao estado atual</button>
+              </details>
               <div id="hole-inventory" hidden>
                 <strong id="hole-source"></strong>
                 <dl>

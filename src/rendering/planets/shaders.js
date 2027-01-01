@@ -18,7 +18,10 @@ void main() {
 // precisa compilar a geografia ou a atmosfera dos planetas.
 const bodies = stellarSurfaceShader + smallBodiesShader;
 const overviewFragment =
-  sharedShader + bodies + grazingShader + view +
+  sharedShader +
+  bodies +
+  grazingShader +
+  view +
   `  vec4 surface = uType == 9. ? stellarSurface(q) : smallBody(q);
   addGrazingEmission(q, surface);
   gl_FragColor = surface;
@@ -26,8 +29,15 @@ const overviewFragment =
 `;
 
 function surfaceShader(terrain) {
-  return sharedShader + aftermathShader + terrain + surfaceFinishShader +
-    exposedMaterialShader + grazingShader + compositeShader;
+  return (
+    sharedShader +
+    aftermathShader +
+    terrain +
+    surfaceFinishShader +
+    exposedMaterialShader +
+    grazingShader +
+    compositeShader
+  );
 }
 const drawPlanet = view + '  gl_FragColor = composeSurface(q, planet(q));\n}\n';
 const explorationFragment = surfaceShader(terrainShader) + drawPlanet;
@@ -37,21 +47,33 @@ const mappedExplorationFragment = surfaceShader(createTerrainShader(true)) + dra
 // A profundidade vem da mesma interseção analítica nos dois programas.
 const impacts = impactPlumeShader + mergingSurfacesShader + contactPlumeShader + volumeShader;
 const impactFragment =
-  sharedShader + impacts +
+  sharedShader +
+  impacts +
   `
 uniform highp sampler2D uScene;
 uniform float uSceneSize;
-` + view + `  vec4 surface = texture2D(uScene, gl_FragCoord.xy / uSceneSize);
+` +
+  view +
+  `  vec4 surface = texture2D(uScene, gl_FragCoord.xy / uSceneSize);
   gl_FragColor = composeImpact(q, surface);
 }
 `;
 
 // O renderizador EGL das ferramentas e dos testes usa um único programa.
 const fragment =
-  surfaceShader(terrainShader) + bodies + impacts + view +
+  surfaceShader(terrainShader) +
+  bodies +
+  impacts +
+  view +
   `  vec4 surface = uType == 9. ? stellarSurface(q) : uType >= 17. ? smallBody(q) : planet(q);
   gl_FragColor = composeImpact(q, composeSurface(q, surface));
 }
 `;
 
-export { explorationFragment, fragment, overviewFragment, impactFragment, mappedExplorationFragment };
+export {
+  explorationFragment,
+  fragment,
+  overviewFragment,
+  impactFragment,
+  mappedExplorationFragment,
+};

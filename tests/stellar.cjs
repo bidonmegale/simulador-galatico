@@ -217,3 +217,55 @@ for (const simulation of [nova, extra]) {
 console.log(
   'Supernova OK — disparo direto, impacto terrestre, passagem, massa, órbitas e restauração.',
 );
+
+const { agingTrackPoint } = require('../src/domain/stars/aging.js');
+const { stellarValues } = require('../src/domain/stars/model.js');
+assert.equal(agingTrackPoint(1, 70).phase, 'Expansão');
+assert.equal(agingTrackPoint(10, 100).phase, 'Supergigante vermelha');
+for (const extrasolar of [false, true]) {
+  const system = new Sim();
+  if (extrasolar) system.load(exo.create('simbad-proxima-centauri', '2026-11-03T00:00:00Z'));
+  const baseline = system.request('control', { paused: false, speed: 4 });
+  const initialStar = central(baseline);
+  const world = extrasolar
+    ? baseline.bodies.find((body) => body.kind === 'planet')
+    : earth(baseline);
+  const fluxAtWorld = (state) =>
+    Lab.analyse(
+      state.bodies.find((body) => body.id === world.id),
+      state,
+    ).flux;
+  const age = (engine, progress) =>
+    engine.request('stellar', { mode: 'free', kind: 'star', progress });
+  for (const invalid of [-1, 0, 101, NaN]) assert.throws(() => age(system, invalid));
+  const middle = age(system, 70);
+  assert.equal(middle.time, baseline.time);
+  assert.deepEqual(vectors(middle), vectors(baseline));
+  assert(fluxAtWorld(middle) > fluxAtWorld(baseline));
+  assert(stellarValues(central(middle)).temperature > stellarValues(initialStar).temperature);
+  const restored = new Sim();
+  assert.equal(restored.request('load', middle).stellar_experiment.progress, 70);
+  assert.throws(() => age(restored, 69));
+  const end = age(restored, 100);
+  assert.equal(
+    agingTrackPoint(initialStar.mass, 100).phase,
+    extrasolar ? 'Anã azul hipotética' : 'Gigante vermelha',
+  );
+  assert(central(end).radius > initialStar.radius);
+  assert(fluxAtWorld(end) > fluxAtWorld(middle));
+  assert.equal(
+    stellarValues(central(end)).temperature > stellarValues(initialStar).temperature,
+    extrasolar,
+  );
+  if (!extrasolar) assert(end.stellar_experiment.captured.includes('Mercúrio'));
+  restored.advance(1);
+  const undone = restored.request('stellar-undo');
+  assert.deepEqual(vectors(undone), vectors(baseline));
+  assert.deepEqual(stellarValues(central(undone)), stellarValues(initialStar));
+  assert.equal(fluxAtWorld(undone), fluxAtWorld(baseline));
+  for (const key of ['time', 'speed', 'paused', 'epoch']) assert.equal(undone[key], baseline[key]);
+  const direct = age(restored, 100);
+  for (const key of ['radius', 'luminosity_solar'])
+    assert(Math.abs(central(end)[key] / central(direct)[key] - 1) < 1e-12);
+}
+console.log('Evolução estelar OK — Sol e Proxima Centauri, fluxo, fases, retomada e desfazer.');

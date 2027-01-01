@@ -1,3 +1,4 @@
+import { stellarProgress } from '../../domain/stars/aging.js';
 import { massBalance } from '../../domain/stars/supernova.js';
 import { kilonovaBalance } from '../../domain/stars/kilonova.js';
 import { advanceAccretion } from '../../domain/stars/accretion.js';
@@ -223,6 +224,8 @@ export function parseScenario(data, { collisions, lab, expeditions }) {
     stellar_experiment = {
       before: { ...restored, version: 1, paused: before.paused },
       beforeBinaryImpact,
+      progress:
+        experiment.progress === undefined ? undefined : stellarProgress(experiment.progress),
       mode,
       activity,
       captured: [...captured],

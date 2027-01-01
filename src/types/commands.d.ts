@@ -90,6 +90,7 @@ type LabAction = Target &
   );
 export interface CommandData {
   stellar: {
+    progress?: number;
     mode: 'free' | 'physical';
     kind: 'star' | 'neutron_star' | 'black_hole' | 'pulsar' | 'magnetar';
     mass?: NumericInput;

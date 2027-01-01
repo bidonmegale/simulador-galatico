@@ -54,6 +54,12 @@ O [gerador de gás](../../src/ui/app/supernova-gas.js) usa ruído com semente fi
 
 Use [os testes de dinâmica e persistência](../../tests/black-hole.cjs) para conferir os limites, o saldo de massa, os encontros repetidos e a restauração. O [teste no Chrome](../../tests/black-hole-browser.cjs), chamado por `node tests/browser.cjs`, compara os resultados instantâneo e cinematográfico e amostra os pixels da lente, do plasma e do disco.
 
+## Evolução estelar
+
+[A sequência de fases](../../src/domain/stars/aging.js) calcula as razões de raio e temperatura entre a fase aplicada e a escolhida. A prévia e o comando `stellar` usam `predictAging` e passam pelos mesmos limites de `predictExperiment`. A expansão resolve contatos nas posições atuais. O motor registra a nova exposição dos mundos sem integrar órbitas por milhões de anos.
+
+O campo opcional `stellar_experiment.progress` guarda a porcentagem aplicada. Cenários sem esse campo começam em zero. O controle pode recuar na prévia até o valor salvo. A restauração completa usa o mesmo estado inicial dos outros experimentos. Os [testes estelares](../../tests/stellar.cjs) comparam o avanço direto e a retomada.
+
 ## Sistemas binários
 
 O [modelo do par](../../src/domain/stars/stellar-pair.js) serve à prévia e ao [comando de criação](../../src/application/commands/stellar-binary.js). O baricentro recebe os vetores originais da estrela central. Cada componente recebe uma fração da separação e da velocidade relativa proporcional à massa da outra. A nova estrela entra como corpo dinâmico com `binary_companion: true`. Essa marca preserva o comportamento de arquivos antigos que já tinham várias fontes de radiação. Os [perfis iniciais](../../data/perfis-binarios.json) são exemplos editáveis.

@@ -63,6 +63,7 @@ O [fluxo de integração contínua](../../.github/workflows/check.yml) usa Node.
 - O [Knip](../../knip.config.js) usa as entradas do Rollup, incluindo os workers, e reconhece os testes e as ferramentas de prévia. A análise passou sem remover exportações.
 - Os [testes de módulos](../../tests/modules.cjs) cobrem satélites sem elementos orbitais e a rejeição de órbitas incompletas antes de inserir o corpo.
 - `npm run check` passou com uma chamada a `npm run typecheck` e 45 suítes JavaScript. `npm run build -- --portable` e `node tests/standalone.cjs` passaram. O HTML portátil corresponde à montagem atual.
+- Em 01/01/2027, o Prettier corrigiu a formatação de quatro módulos de renderização planetária e dois testes. Após `node build_offline.cjs`, `npm run check` passou no ESLint, Prettier, Knip, TypeScript e nas 58 suítes JavaScript.
 
 ## Etapa 6 — Ampliar a cobertura de testes
 

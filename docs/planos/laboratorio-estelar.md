@@ -2,11 +2,11 @@
 
 **Em andamento** · [Roadmap](../roadmap.md) · [Documentação](../README.md)
 
-**Próxima tarefa** — Acelerar o envelhecimento da estrela selecionada e acompanhar suas fases de evolução.
+**Próxima tarefa** — Adicionar combustível à estrela selecionada, apagá-la e reacendê-la artificialmente.
 
 Plano de desenvolvimento para experimentar com o Sol e as estrelas dos sistemas extrasolares. A ideia é escolher uma estrela, provocar um evento, acompanhar as consequências e poder voltar ao cenário anterior para testar outra hipótese.
 
-**Estado atual** — Etapas 1 a 5 concluídas e etapa 6 em andamento, com 37 de 47 itens verificados. Restam dois experimentos na etapa 6 e oito verificações gerais de qualidade.
+**Estado atual** — Etapas 1 a 5 concluídas e etapa 6 em andamento, com 38 de 47 itens verificados. Restam um experimento na etapa 6 e oito verificações gerais de qualidade.
 
 As caixas abaixo indicam trabalho planejado. Marcar cada item depois de verificar o comportamento no simulador.
 
@@ -174,11 +174,11 @@ Passaram a reconstrução das duas edições com `node build_offline.cjs --porta
 - [x] Criar cenários de colisão entre dois sóis e de encontro com uma anã marrom.
 - [x] Representar a fusão de estrelas de nêutrons e a emissão de uma quilonova.
 
-### Próximos experimentos
+### Experimentos de evolução e atividade
 
 Cada intervenção parte do estado atual da estrela selecionada e mantém o sistema em estudo.
 
-- [ ] **Evolução estelar** — Acelerar o envelhecimento da estrela selecionada e acompanhar suas fases de evolução. Mostrar como variam o raio, a temperatura e a luminosidade ao longo do tempo.
+- [x] **Evolução estelar** — Acelerar o envelhecimento da estrela selecionada e acompanhar suas fases de evolução. Mostrar como variam o raio, a temperatura e a luminosidade ao longo do tempo.
 - [ ] **Combustível e atividade** — adicionar combustível à estrela selecionada, apagá-la e reacendê-la artificialmente. Acompanhar a mudança no fluxo recebido pelos planetas.
 
 **Aceitação dos dois experimentos** — testar no Sol e em uma estrela de outro sistema. Conferir as mudanças na própria estrela e nos mundos que a orbitam. Desfazer deve recuperar a estrela, os planetas e o relógio anteriores à intervenção.
@@ -232,6 +232,14 @@ Após `graphify update .`, a consulta `python3 -IB tools/consultar-grafo.py chai
 ### Revisão do menu em 01/01/2027
 
 Após retirar o ensaio de quilonova do menu, as duas edições foram reconstruídas com `node build_offline.cjs --portable`. As 58 suítes de `node tests/run.cjs` passaram. A execução de `node tests/browser.cjs` foi interrompida a pedido do usuário antes de concluir a validação das duas edições.
+
+### Evolução estelar implementada em 01/01/2027
+
+A [prévia acelerada](../manual/README.md#evolução-estelar) acompanha raio, temperatura, luminosidade e fluxo nos mundos. O [percurso ilustrativo](../astronomia/energia-estelar.md#evolução-estelar) parte da estrela central atual e preserva a data orbital. A [retomada](../tecnica/arquitetura.md#evolução-estelar) usa o progresso gravado no cenário.
+
+Em [tests/stellar.cjs](../../tests/stellar.cjs), o Sol absorveu Mercúrio na expansão e Proxima Centauri chegou à fase hipotética de anã azul. Nos dois sistemas, o fluxo aumentou, a retomada reproduziu o raio e a luminosidade do avanço direto e desfazer recuperou os vetores, as propriedades estelares, o fluxo e o relógio. O [teste de interface com DOM simulado](../../tests/ui-earth.cjs) conferiu a prévia, o alerta de absorção e o cancelamento.
+
+As duas edições foram reconstruídas com `node build_offline.cjs --portable`. Passaram as 58 suítes de `node tests/run.cjs` e os nove testes de consultas do Graphify. Sem testes no navegador nesta tarefa.
 
 ## Verificações em todas as etapas
 

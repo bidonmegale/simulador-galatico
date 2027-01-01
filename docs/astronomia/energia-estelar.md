@@ -22,6 +22,12 @@ Nos avanços em dias o motor usa as distâncias simuladas. Nos saltos em anos, p
 
 As curvas são estimativas educativas. Um salto longo pode omitir variações rápidas, inclusive de fontes secundárias. A curva usa as últimas amostras disponíveis e a energia acumulada cobre a medição inteira. A iluminação do desenho permanece uniforme em qualquer orientação, mesmo com fluxo zero.
 
+## Evolução estelar
+
+A [introdução da NASA à vida das estrelas](https://science.nasa.gov/universe/stars/) explica como a massa influencia a duração da sequência principal e as fases seguintes. O simulador usa um percurso didático próprio. Ele assume que a estrela atual está na sequência principal, sem estimar a idade observada, a composição ou a perda de massa.
+
+Para massa M em massas solares, a primeira parte dura max(3, 5000 × M⁻²·⁵) milhões de anos. O controle reserva os últimos 30% para mostrar mais lentamente uma fase com um décimo dessa duração. Abaixo de 0,35 M☉ o modelo explora a hipótese de uma anã azul. Para massas maiores mostra expansão até gigante ou, a partir de 8 M☉, supergigante vermelha. Os fatores de raio e temperatura são ilustrativos. A luminosidade segue a mesma relação de corpo negro da bancada. O percurso termina antes da formação de um remanescente.
+
 ## Sistemas binários
 
 As estrelas orbitam o baricentro comum. Para separação `r`, a velocidade circular relativa é `√(G (M₁ + M₂) / r)`. O período estimado é `2π√(a³ / (G (M₁ + M₂)))`, onde `a` é o semieixo maior da órbita relativa. A [NASA explica o baricentro e as leis de Kepler](https://science.nasa.gov/learn/basics-of-space-flight/chapter3-3/). A [dedução da ETH Zürich](https://ethz.ch/content/dam/ethz/special-interest/phys/particle-physics/quanz-group-dam/documents-old-s-and-p/Courses/ExtrasolarPlantesFS2019/exop2019_v2.pdf#page=20) relaciona as massas aos semieixos individuais.

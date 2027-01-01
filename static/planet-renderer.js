@@ -851,13 +851,29 @@
       // WebGL 1 aceita RGBA com a mesma precisão do canvas de saída.
       if (target.floatingPoint) {
         gl.texImage2D(
-          gl.TEXTURE_2D, 0, gl.RGBA16F, resolution, resolution, 0, gl.RGBA, gl.HALF_FLOAT, null,
+          gl.TEXTURE_2D,
+          0,
+          gl.RGBA16F,
+          resolution,
+          resolution,
+          0,
+          gl.RGBA,
+          gl.HALF_FLOAT,
+          null,
         );
         target.floatingPoint = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
       }
       if (!target.floatingPoint)
         gl.texImage2D(
-          gl.TEXTURE_2D, 0, gl.RGBA, resolution, resolution, 0, gl.RGBA, gl.UNSIGNED_BYTE, null,
+          gl.TEXTURE_2D,
+          0,
+          gl.RGBA,
+          resolution,
+          resolution,
+          0,
+          gl.RGBA,
+          gl.UNSIGNED_BYTE,
+          null,
         );
       target.size = resolution;
     }
@@ -1308,10 +1324,13 @@ vec3 extrasolarWeather(vec3 b) {
 }
 `;
 
-  const sharedShader = shaderHeader + `#ifdef ORBITA_COMPATIBLE_NOISE
+  const sharedShader =
+    shaderHeader +
+    `#ifdef ORBITA_COMPATIBLE_NOISE
 ${bakedNoise}#else
 ${runtimeNoise}#endif
-` + materialFunctions;
+` +
+    materialFunctions;
   const authoringShader = shaderHeader + bakedNoise + materialFunctions;
 
   // Runtime materials stay separate from the baked albedo and share its
@@ -3674,7 +3693,10 @@ void main() {
   // precisa compilar a geografia ou a atmosfera dos planetas.
   const bodies = stellarSurfaceShader + smallBodiesShader;
   const overviewFragment =
-    sharedShader + bodies + grazingShader + view +
+    sharedShader +
+    bodies +
+    grazingShader +
+    view +
     `  vec4 surface = uType == 9. ? stellarSurface(q) : smallBody(q);
   addGrazingEmission(q, surface);
   gl_FragColor = surface;
@@ -3682,8 +3704,15 @@ void main() {
 `;
 
   function surfaceShader(terrain) {
-    return sharedShader + aftermathShader + terrain + surfaceFinishShader +
-      exposedMaterialShader + grazingShader + compositeShader;
+    return (
+      sharedShader +
+      aftermathShader +
+      terrain +
+      surfaceFinishShader +
+      exposedMaterialShader +
+      grazingShader +
+      compositeShader
+    );
   }
   const drawPlanet = view + '  gl_FragColor = composeSurface(q, planet(q));\n}\n';
   const explorationFragment = surfaceShader(terrainShader) + drawPlanet;
@@ -3693,18 +3722,24 @@ void main() {
   // A profundidade vem da mesma interseção analítica nos dois programas.
   const impacts = impactPlumeShader + mergingSurfacesShader + contactPlumeShader + volumeShader;
   const impactFragment =
-    sharedShader + impacts +
+    sharedShader +
+    impacts +
     `
 uniform highp sampler2D uScene;
 uniform float uSceneSize;
-` + view + `  vec4 surface = texture2D(uScene, gl_FragCoord.xy / uSceneSize);
+` +
+    view +
+    `  vec4 surface = texture2D(uScene, gl_FragCoord.xy / uSceneSize);
   gl_FragColor = composeImpact(q, surface);
 }
 `;
 
   // O renderizador EGL das ferramentas e dos testes usa um único programa.
   const fragment =
-    surfaceShader(terrainShader) + bodies + impacts + view +
+    surfaceShader(terrainShader) +
+    bodies +
+    impacts +
+    view +
     `  vec4 surface = uType == 9. ? stellarSurface(q) : uType >= 17. ? smallBody(q) : planet(q);
   gl_FragColor = composeImpact(q, composeSurface(q, surface));
 }
@@ -3834,7 +3869,10 @@ uniform float uSceneSize;
 
   function finishGlobeProgram(gl, { program, shaders }) {
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-      const log = [gl.getProgramInfoLog(program), ...shaders.map((shader) => gl.getShaderInfoLog(shader))]
+      const log = [
+        gl.getProgramInfoLog(program),
+        ...shaders.map((shader) => gl.getShaderInfoLog(shader)),
+      ]
         .filter(Boolean)
         .join('\n');
       gl.deleteProgram(program);
@@ -3916,16 +3954,19 @@ uniform float uSceneSize;
     const { gl, surfaceTextures, contextLosses } = renderer;
     // O navegador pode reutilizar gl na restauração, mas os mapas são novos.
     const isCurrent = () =>
-      renderer.surfaceTextures === surfaceTextures && renderer.contextLosses === contextLosses &&
-      !renderer.contextLost && !gl.isContextLost?.();
+      renderer.surfaceTextures === surfaceTextures &&
+      renderer.contextLosses === contextLosses &&
+      !renderer.contextLost &&
+      !gl.isContextLost?.();
     const extension = gl.getExtension('KHR_parallel_shader_compile');
     async function compile(source) {
       if (!isCurrent()) return;
       const pending = linkGlobeProgram(gl, source);
       if (extension) {
         try {
-          await waitForGPU(isCurrent, () =>
-            !gl.getProgramParameter(pending.program, extension.COMPLETION_STATUS_KHR),
+          await waitForGPU(
+            isCurrent,
+            () => !gl.getProgramParameter(pending.program, extension.COMPLETION_STATUS_KHR),
           );
         } catch (error) {
           if (isCurrent()) gl.deleteProgram(pending.program);

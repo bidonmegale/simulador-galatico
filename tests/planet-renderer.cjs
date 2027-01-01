@@ -540,8 +540,10 @@ console.log(
   const disable = calls.findIndex((c) => c[0] === 'disable' && c[1] === gl.SCISSOR_TEST);
   assert(scissor >= 0 && disable > scissor);
   assert.deepEqual(
-    calls.slice(scissor, disable).filter(([name]) => name === 'drawArrays' || name === 'bindFramebuffer')
-      .map(([name, target, framebuffer]) => name === 'bindFramebuffer' ? framebuffer : name),
+    calls
+      .slice(scissor, disable)
+      .filter(([name]) => name === 'drawArrays' || name === 'bindFramebuffer')
+      .map(([name, target, framebuffer]) => (name === 'bindFramebuffer' ? framebuffer : name)),
     [renderer.impactTarget.framebuffer, 'drawArrays', null, 'drawArrays'],
     'A superfície e o vapor respeitam o mesmo recorte, primeiro na textura e depois no canvas',
   );
