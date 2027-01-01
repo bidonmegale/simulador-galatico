@@ -852,9 +852,9 @@
     "semantic_hash": "f0bf3456014341b2a4312aca9baf9208"
   },
   "src/ui/app/scene.js": {
-    "mtime": 1798720302.1407318,
-    "seen": 1798720379.724392,
-    "ast_hash": "8144165b8aabfbe3d85ce1c4c1bb3a74",
+    "mtime": 1798824073.1101997,
+    "seen": 1798824083.8503957,
+    "ast_hash": "862a8e8808640046b184ebbc966eb625",
     "semantic_hash": ""
   },
   "src/ui/app/selection.js": {
@@ -1224,10 +1224,10 @@
     "semantic_hash": "6bea3edf961689ee1135c326196c7050"
   },
   "tests/meteor-target.cjs": {
-    "mtime": 1797946739.9393032,
-    "seen": 1798420624.9987102,
-    "ast_hash": "5387af93c54846cb765012c045ae532b",
-    "semantic_hash": "5387af93c54846cb765012c045ae532b"
+    "mtime": 1798824073.1111999,
+    "seen": 1798824083.8506331,
+    "ast_hash": "0d17c4f501026148d0ec21c8693dfd17",
+    "semantic_hash": ""
   },
   "tests/million-years.cjs": {
     "mtime": 1797959753.7557125,

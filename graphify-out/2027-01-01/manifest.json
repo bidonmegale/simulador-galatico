@@ -12,8 +12,8 @@
     "semantic_hash": "8e92207cb389dc3af952d56ebaf8c47f"
   },
   "build_offline.cjs": {
-    "mtime": 1798822501.7328548,
-    "seen": 1798822551.0477557,
+    "mtime": 1798822918.300991,
+    "seen": 1798823115.7961485,
     "ast_hash": "8320e02c5e4b7a9cdd5e51baaab89b30",
     "semantic_hash": ""
   },
@@ -30,8 +30,8 @@
     "semantic_hash": "af42e1c1b02b9d1db067258a2db3e298"
   },
   "package.json": {
-    "mtime": 1798816877.7693002,
-    "seen": 1798816950.0653734,
+    "mtime": 1798822918.3459895,
+    "seen": 1798823115.7961533,
     "ast_hash": "d710df000404f4eece16d96c030a4d9f",
     "semantic_hash": ""
   },
@@ -366,8 +366,8 @@
     "semantic_hash": "32a94afa5787a24ad51426644a9e1964"
   },
   "src/infrastructure/browser/planet-textures.js": {
-    "mtime": 1798822501.7188544,
-    "seen": 1798822551.0480306,
+    "mtime": 1798822918.3469894,
+    "seen": 1798823115.7962492,
     "ast_hash": "b828858bf2338a1ba699fcf83823e4d8",
     "semantic_hash": ""
   },
@@ -540,9 +540,9 @@
     "semantic_hash": "fc2836c64e004541721e256be8584873"
   },
   "src/rendering/planets/globe.js": {
-    "mtime": 1798635373.380966,
-    "seen": 1798635453.1259735,
-    "ast_hash": "5c707193109b3b00f61853f44958c742",
+    "mtime": 1798823103.0496924,
+    "seen": 1798823115.7962887,
+    "ast_hash": "fb03a01d529f21a9cf933c42b0922864",
     "semantic_hash": ""
   },
   "src/rendering/planets/impact-overlay.js": {
@@ -708,8 +708,8 @@
     "semantic_hash": "0ba2970963665beee75e1d11ab04307f"
   },
   "src/rendering/planets/webgl.js": {
-    "mtime": 1798822501.7198546,
-    "seen": 1798822551.0482168,
+    "mtime": 1798822918.3469894,
+    "seen": 1798823115.7963245,
     "ast_hash": "503b7d81b8cb9a9a79841e24d425104d",
     "semantic_hash": ""
   },
@@ -1254,9 +1254,9 @@
     "semantic_hash": "51e078630f4ea19dbb4b0c52971a86af"
   },
   "tests/planet-renderer.cjs": {
-    "mtime": 1798815860.1581993,
-    "seen": 1798815877.9206884,
-    "ast_hash": "cddeaf892daa1147767ec2a4b86e1993",
+    "mtime": 1798823094.1428947,
+    "seen": 1798823115.7964728,
+    "ast_hash": "36be342aa203ae0a4acbec3ab0e668db",
     "semantic_hash": ""
   },
   "tests/polish.cjs": {
@@ -1320,8 +1320,8 @@
     "semantic_hash": "34b43b2a5d0f8da2ecbaba06129c9a20"
   },
   "tests/standalone.cjs": {
-    "mtime": 1798822531.3661654,
-    "seen": 1798822551.0485888,
+    "mtime": 1798822918.3529892,
+    "seen": 1798823115.7964838,
     "ast_hash": "8decc86ad8b33f871915aa3b877dedd6",
     "semantic_hash": ""
   },
@@ -1428,8 +1428,8 @@
     "semantic_hash": "182f6681857bd2f57636e32f5a4a359b"
   },
   "tools/offline-html.cjs": {
-    "mtime": 1798816924.0234115,
-    "seen": 1798816950.065904,
+    "mtime": 1798822918.3529892,
+    "seen": 1798823115.7965214,
     "ast_hash": "d0446231c58a5e80e1af51ebf396ab7c",
     "semantic_hash": ""
   },
@@ -1452,8 +1452,8 @@
     "semantic_hash": "e5d48e7071c1bed1e53d6b7cb2740fc2"
   },
   "tools/planet-textures.cjs": {
-    "mtime": 1798816905.5575838,
-    "seen": 1798816950.065911,
+    "mtime": 1798822918.3529892,
+    "seen": 1798823115.7965248,
     "ast_hash": "75410c885651c60a0d1d38b2c6218a53",
     "semantic_hash": ""
   },
@@ -1536,8 +1536,8 @@
     "semantic_hash": "81ab29cc9b7e73306906cf78311a3bc7"
   },
   "static/index.html": {
-    "mtime": 1798816905.560584,
-    "seen": 1798816950.0659418,
+    "mtime": 1798822918.3479893,
+    "seen": 1798823115.7965393,
     "ast_hash": "eaee4f53a1b491f1072b4b39552b1660",
     "semantic_hash": ""
   },
@@ -1878,20 +1878,20 @@
     "semantic_hash": ""
   },
   "tools/portable-maps.cjs": {
-    "mtime": 1798822502.222865,
-    "seen": 1798822551.0486994,
+    "mtime": 1798822918.3529892,
+    "seen": 1798823115.7965267,
     "ast_hash": "ae24ec394519437796ce823c7f32fa05",
     "semantic_hash": ""
   },
   "src/infrastructure/browser/portable-image.js": {
-    "mtime": 1798822502.2878664,
-    "seen": 1798822551.0480354,
+    "mtime": 1798822918.3469894,
+    "seen": 1798823115.7962503,
     "ast_hash": "385b7278033c94d95943d544a19f9ebb",
     "semantic_hash": ""
   },
   "tools/encode-image.cjs": {
-    "mtime": 1798822501.6388528,
-    "seen": 1798822551.0486674,
+    "mtime": 1798822918.3529892,
+    "seen": 1798823115.796518,
     "ast_hash": "7e7130c2e2a3fba6fece4ee3d4bb8a71",
     "semantic_hash": ""
   }

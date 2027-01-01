@@ -8958,6 +8958,12 @@
       $('lab-dialog').close();
   }
 
+  // O lançamento do laboratório aponta para o impacto. Uma órbita em torno
+  // do Sol ou do alvo não representa esse voo.
+  function showsOrbitalTrack(body) {
+    return !(body.kind === 'asteroid' && body.id.startsWith('meteor-'));
+  }
+
   function createSceneController({
     diagnostics,
     simulationSession,
@@ -9276,8 +9282,9 @@
         }
         still = null;
         if (sceneState.showOrbits) {
+          const orbitBodies = viewBodies().filter(showsOrbitalTrack);
           if (root) {
-            for (const b of viewBodies().filter((b) => b.parent === root.id)) {
+            for (const b of orbitBodies.filter((b) => b.parent === root.id)) {
               ctx.setLineDash([3, 5]);
               line(orbitPoints(b, root), rgba(b.color, 0.55), 1);
               ctx.setLineDash([]);
@@ -9290,7 +9297,7 @@
           } else {
             if (now - sceneState.orbitStamp > 900) {
               const sun = simulationSession.snapshot.bodies.find((x) => x.id === 'sun');
-              sceneState.orbitCache = viewBodies()
+              sceneState.orbitCache = orbitBodies
                 .filter((b) => b !== sun && !system?.stars.includes(b))
                 .map((b) => ({
                   id: b.id,
@@ -9310,7 +9317,7 @@
                 if (track.group) ctx.setLineDash([]);
               }
             }
-            for (const b of viewBodies().filter((b) => system || b.id !== 'sun')) {
+            for (const b of orbitBodies.filter((b) => system || b.id !== 'sun')) {
               const history = sceneState.trails.get(b.id);
               if (history?.length > 1)
                 drawTrail(

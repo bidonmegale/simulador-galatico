@@ -1,6 +1,8 @@
 const assert = require('node:assert/strict'),
   fs = require('fs'),
   vm = require('vm');
+const { showsOrbitalTrack } = require('../src/ui/app/scene.js');
+assert(showsOrbitalTrack({ id: 'ceres', kind: 'asteroid' }));
 const env = { window: {}, performance: { now: () => 0 } };
 vm.createContext(env);
 for (const name of [
@@ -60,6 +62,8 @@ for (const [name, latitude, longitude] of cases) {
     saved = engine.request('state');
   engine.request('load', saved);
   assert(engine.state.bodies.some((b) => b.id === projectile.id));
+  assert.equal(showsOrbitalTrack(engine.state.bodies.find((b) => b.id === projectile.id)), false);
+  assert(showsOrbitalTrack(body));
   engine.advance(0.5);
   body = engine.state.bodies.find((b) => b.name === name);
   const event = engine.state.events.find((e) => e.survivor === body.id),

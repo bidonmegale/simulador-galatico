@@ -5,6 +5,13 @@ import { ringExtent } from './apparent-size.js';
 import { pickBody, pickGalaxyObject } from './selection.js';
 import { getInterstellar, getPlanetRenderer } from '../../infrastructure/browser/services.js';
 import { zoomScene } from './zoom.js';
+
+// O lançamento do laboratório aponta para o impacto. Uma órbita em torno
+// do Sol ou do alvo não representa esse voo.
+export function showsOrbitalTrack(body) {
+  return !(body.kind === 'asteroid' && body.id.startsWith('meteor-'));
+}
+
 export function createSceneController({
   diagnostics,
   simulationSession,
@@ -323,8 +330,9 @@ export function createSceneController({
       }
       still = null;
       if (sceneState.showOrbits) {
+        const orbitBodies = viewBodies().filter(showsOrbitalTrack);
         if (root) {
-          for (const b of viewBodies().filter((b) => b.parent === root.id)) {
+          for (const b of orbitBodies.filter((b) => b.parent === root.id)) {
             ctx.setLineDash([3, 5]);
             line(orbitPoints(b, root), rgba(b.color, 0.55), 1);
             ctx.setLineDash([]);
@@ -337,7 +345,7 @@ export function createSceneController({
         } else {
           if (now - sceneState.orbitStamp > 900) {
             const sun = simulationSession.snapshot.bodies.find((x) => x.id === 'sun');
-            sceneState.orbitCache = viewBodies()
+            sceneState.orbitCache = orbitBodies
               .filter((b) => b !== sun && !system?.stars.includes(b))
               .map((b) => ({
                 id: b.id,
@@ -357,7 +365,7 @@ export function createSceneController({
               if (track.group) ctx.setLineDash([]);
             }
           }
-          for (const b of viewBodies().filter((b) => system || b.id !== 'sun')) {
+          for (const b of orbitBodies.filter((b) => system || b.id !== 'sun')) {
             const history = sceneState.trails.get(b.id);
             if (history?.length > 1)
               drawTrail(
