@@ -41,6 +41,7 @@ export function setupStellarScenarios({
   rgba,
 }) {
   const buttons = field('scenarios').querySelectorAll('button');
+  const projectileHint = field('hint').textContent;
   const trajectory = ['speed', 'angle', 'clearance'];
   let projectileSettings;
   let companion;
@@ -91,7 +92,7 @@ export function setupStellarScenarios({
     field('hint').hidden = !!companion && !passing;
     field('hint').textContent = companion
       ? 'Após a passagem, a companheira segue em movimento e contribui para o fluxo nos mundos.'
-      : 'Folga 0 para atingir a estrela ou 2 para passar ao lado.';
+      : projectileHint;
   }
 
   function play(encounter, data, view, cinema) {

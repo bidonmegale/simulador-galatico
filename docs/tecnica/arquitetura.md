@@ -4,6 +4,12 @@ O jogo é composto por módulos JavaScript. [O montador](../../tools/browser-sou
 
 O [guia de unidades](unidades.md) registra as conversões entre o estado orbital, os modelos em SI e a interface.
 
+## Barras de ajuste
+
+O [controlador numérico](../../src/ui/app/numeric-controls.js) cria barras sem nome de formulário. Os campos originais continuam alimentando os comandos, a validação e as prévias. A escala usa os limites do campo ou do comando, com transformação logarítmica para intervalos amplos e seno hiperbólico inverso para coordenadas com sinal. Os limites acompanham as unidades das luas e da reprodução. A espessura da camada global usa a massa por metro calculada pelo laboratório.
+
+Os [ajustes de corpos e materiais](../../src/domain/planets/adjustments.js) partem dos valores do início do arraste. A margem de densidade vai de 1/16 a 16 vezes a terrestre, respeitando os limites de cada campo. É uma escolha de jogabilidade. A criação de remanescentes compactos dispensa essa margem e mudar o raio de um corpo sem massa preserva a massa zero. Para companheiras estelares, a referência é o perfil escolhido. Os [testes](../../tests/numeric-controls.cjs) cobrem escalas, eventos e compensações em Node.
+
 ## Ajustes estelares
 
 As [barras da bancada](../../src/domain/stars/adjustments.js) usam escalas logarítmicas individuais. O modelo interpola o raio e a temperatura em escala logarítmica entre pontos da [sequência principal](../astronomia/energia-estelar.md#ajustes-da-sequência-principal). O [modelo estelar](../../src/domain/stars/model.js) calcula a luminosidade pela mesma relação usada ao aplicar o experimento. A estrela atual entra na curva como referência fixa. Para manter a correspondência entre as quatro barras, ficam de fora os pontos que inverteriam o sentido de alguma delas. Isso pode limitar o movimento para estrelas fora da sequência principal.

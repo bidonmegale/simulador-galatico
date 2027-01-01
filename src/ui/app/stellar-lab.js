@@ -15,7 +15,7 @@ import {
   predictExperiment,
   luminositySolar,
 } from '../../domain/stars/model.js';
-import { KM_PER_AU } from '../../core/physics/units.js';
+import { KM_PER_AU, SOLAR_RADIUS_KM } from '../../core/physics/units.js';
 
 // Um remanescente de poucos quilômetros usa uma escala visual ampliada na bancada.
 export function stellarDistance(body) {
@@ -166,10 +166,15 @@ export function setupStellarLab({
     field('luminosity').textContent = radius > 0 && temperature > 0 ? format(luminosity) : '—';
     for (const key of linkedProperties) {
       const slider = field(key + '-range');
-      slider.hidden = !enabled;
-      if (!enabled) continue;
-      slider.min = adjustments.min(key);
-      slider.max = adjustments.max(key);
+      slider.hidden = !enabled && key === 'luminosity';
+      if (slider.hidden) continue;
+      const fallback = {
+        mass: [0.001, 600],
+        radius: [1e-6, 1e9 / SOLAR_RADIUS_KM],
+        temperature: [1, 1e7],
+      };
+      slider.min = enabled ? adjustments.min(key) : Math.log10(fallback[key][0]);
+      slider.max = enabled ? adjustments.max(key) : Math.log10(fallback[key][1]);
       const value = key === 'luminosity' ? luminosity : Number(field(key).value);
       if (value > 0) slider.value = Math.log10(value);
       slider.setAttribute('aria-valuetext', format(value));
@@ -348,7 +353,10 @@ export function setupStellarLab({
   };
   field('fields').oninput = (event) => {
     const property = linkedProperties.find((key) => event?.target === field(key + '-range'));
-    if (adjustments && property) {
+    if (property && (!adjustments || field('kind').value !== 'star')) {
+      field(property).value = Number((10 ** Number(event.target.value)).toPrecision(10));
+      dragStart = null;
+    } else if (adjustments && property) {
       // Voltar com o mouse ao ponto inicial deve desfazer também as correções.
       if (dragStart?.property !== property) {
         dragStart = { property };

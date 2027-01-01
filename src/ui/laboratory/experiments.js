@@ -30,6 +30,7 @@ export function createExperimentsController({
     const kgPerMeter = 4 * Math.PI * (planet.radius * 1000) ** 2 * sphereDensity[material];
     const layer = $('lab-sphere-layer');
     const mass = $('lab-sphere-mass');
+    layer.dataset.kgPerMeter = String(kgPerMeter);
     const field = labSession.doseByLayer ? mass : layer;
     const value = labSession.doseByLayer
       ? Number(layer.value) * kgPerMeter

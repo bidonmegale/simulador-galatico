@@ -1,7 +1,9 @@
+import { setCompanionCurve } from './numeric-controls.js';
+import { stellarAdjustments } from '../../domain/stars/adjustments.js';
 import { stellarFeeding } from '../../domain/stars/stellar-feeding.js';
 import { accretionAt } from '../../domain/stars/accretion.js';
 import { SOLAR_MASS_KG, SECONDS_PER_DAY, auPerDayToKmPerSecond } from '../../core/physics/units.js';
-import { getBinaryProfiles } from '../../infrastructure/browser/services.js';
+import { getBinaryProfiles, getMainSequence } from '../../infrastructure/browser/services.js';
 import {
   availableCompanionName,
   stellarSystem,
@@ -10,7 +12,7 @@ import {
   predictBinary,
   headOnApproach,
 } from '../../domain/stars/stellar-pair.js';
-import { luminositySolar, stellarValues } from '../../domain/stars/model.js';
+import { photosphereLuminosity, luminositySolar, stellarValues } from '../../domain/stars/model.js';
 import { incidentRadiation } from '../../domain/stars/radiation.js';
 import {
   binaryTracks,
@@ -110,6 +112,15 @@ export function setupStellarBinary({
       field(key + '-field').hidden = !!profile?.compactKind;
     if (!profile) return;
     field('mass').value = profile.mass;
+    setCompanionCurve(
+      field,
+      profile.compactKind
+        ? null
+        : stellarAdjustments(
+            { ...profile, luminosity: photosphereLuminosity(profile.radius, profile.temperature) },
+            getMainSequence(),
+          ),
+    );
     if (!profile.compactKind) {
       field('radius').value = profile.radius;
       field('temperature').value = profile.temperature;

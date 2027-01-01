@@ -14,6 +14,14 @@
 
 Jogo de simulação orbital, terraformação e civilizações em português, feito em HTML, CSS e JavaScript. Todo o programa roda no navegador, sem servidor, instalação de pacotes ou conexão com a internet.
 
+## Barras de ajuste
+
+Arraste a barra abaixo de cada campo numérico para escolher um valor. Também dá para usar as setas do teclado com a barra selecionada ou digitar no campo. Em escalas grandes, como a massa de um corpo ou os anos de simulação, a barra avança devagar perto dos valores pequenos.
+
+- Ao criar um planeta, lua, asteroide ou cometa ou ao lançar um corpo contra uma estrela, experimente aumentar o raio. Ele varia sozinho até que a densidade fique muito baixa. A partir daí, a massa acompanha. A compensação também funciona ao mudar a massa. Corpos compactos criados no menu e partículas de massa zero têm tratamento separado.
+- Em [Sistema binário](#sistema-binário), as companheiras estelares usam as margens de massa, raio e temperatura da bancada. Voltar com a barra durante o mesmo arraste recupera os ajustes anteriores dentro dessas margens.
+- Nos meteoros, ao aumentar a porcentagem de um material, os outros dividem o restante na proporção anterior. Se ambos estavam em zero, recebem partes iguais. Ao digitar as porcentagens, confira se somam 100%.
+
 ## Preferência permanente para futuras IAs
 
 Mesmo em experimentos com autonomia para melhorar o jogo, **não adicionar sombras aos planetas ou luas, lado noturno escurecido, terminador solar ou sombras projetadas entre planetas e anéis**. Manter as superfícies inteiramente visíveis em qualquer orientação. A liberdade para melhorar gráficos não revoga essa preferência; somente um pedido explícito posterior do usuário pode alterá-la. A instrução também está em [AGENTS.md](../../AGENTS.md).

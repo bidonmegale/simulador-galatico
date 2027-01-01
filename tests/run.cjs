@@ -7,6 +7,7 @@ process.chdir(path.resolve(__dirname, '..'));
   const suites = [
     ['integration', 'standalone'],
     ['unit', 'modules'],
+    ['unit', 'numeric-controls'],
     ['unit', 'units'],
     ['unit', 'diagnostics'],
     ['unit', 'responsibilities'],

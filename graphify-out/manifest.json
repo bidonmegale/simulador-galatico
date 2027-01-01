@@ -738,10 +738,10 @@
     "semantic_hash": ""
   },
   "src/ui/app/app.js": {
-    "mtime": 1798417495.045647,
-    "seen": 1798420624.9985209,
-    "ast_hash": "8c74c438b58c48903df325fbc47e7a34",
-    "semantic_hash": "8c74c438b58c48903df325fbc47e7a34"
+    "mtime": 1798844857.0029206,
+    "seen": 1798845053.5203142,
+    "ast_hash": "880384903bb08f78dc68c2ad0baa7112",
+    "semantic_hash": ""
   },
   "src/ui/app/apparent-size.js": {
     "mtime": 1798830480.1581328,
@@ -882,9 +882,9 @@
     "semantic_hash": ""
   },
   "src/ui/app/stellar-lab.js": {
-    "mtime": 1798829710.4183843,
-    "seen": 1798829743.8591561,
-    "ast_hash": "9407b63e6f76acdd442183c81e88ceaf",
+    "mtime": 1798844902.7360785,
+    "seen": 1798845053.520358,
+    "ast_hash": "b097c03976143f066175e2a4bc4d1a98",
     "semantic_hash": ""
   },
   "src/ui/app/stellar-launch.js": {
@@ -954,10 +954,10 @@
     "semantic_hash": ""
   },
   "src/ui/laboratory/experiments.js": {
-    "mtime": 1797959753.2747111,
-    "seen": 1798420624.9986038,
-    "ast_hash": "04bf33606a62920315295c8bf4386685",
-    "semantic_hash": "04bf33606a62920315295c8bf4386685"
+    "mtime": 1798845018.724024,
+    "seen": 1798845053.520381,
+    "ast_hash": "b00ddf55ce3522a06ce4508312b9fc57",
+    "semantic_hash": ""
   },
   "src/ui/laboratory/globe.js": {
     "mtime": 1798412709.39676,
@@ -1290,9 +1290,9 @@
     "semantic_hash": "3f108c2fe3d170ba61312d16ef1e5181"
   },
   "tests/run.cjs": {
-    "mtime": 1798737906.3226671,
-    "seen": 1798808147.4662325,
-    "ast_hash": "11911df277619466eff48183bd0d4436",
+    "mtime": 1798844969.168764,
+    "seen": 1798845053.5204592,
+    "ast_hash": "8080489944230fe07a2457db3cf87d0f",
     "semantic_hash": ""
   },
   "tests/shared-time.cjs": {
@@ -1536,15 +1536,15 @@
     "semantic_hash": "81ab29cc9b7e73306906cf78311a3bc7"
   },
   "static/index.html": {
-    "mtime": 1798832631.5719564,
-    "seen": 1798844232.2860618,
-    "ast_hash": "eeb8572292cec18abd79a4adb6dba02a",
+    "mtime": 1798845040.7155836,
+    "seen": 1798845053.5205317,
+    "ast_hash": "af14e6efbbdb1d684fe34af2a70610c3",
     "semantic_hash": ""
   },
   "static/style.css": {
-    "mtime": 1798832631.5739565,
-    "seen": 1798844232.2858672,
-    "ast_hash": "c7412663be1aadcbaaeb31ef30560aff",
+    "mtime": 1798844903.036086,
+    "seen": 1798845053.5203898,
+    "ast_hash": "69498a5471a63a03e925690911dbb6df",
     "semantic_hash": ""
   },
   "src/domain/stars/supernova.js": {
@@ -1770,9 +1770,9 @@
     "semantic_hash": ""
   },
   "src/ui/app/stellar-binary.js": {
-    "mtime": 1798832703.3661344,
-    "seen": 1798844232.2858124,
-    "ast_hash": "b19c91fdc383f68cd6794e3f87be3f8d",
+    "mtime": 1798844902.6960776,
+    "seen": 1798845053.5203533,
+    "ast_hash": "e8d61228e8df62f49ebac7b604058421",
     "semantic_hash": ""
   },
   "tests/stellar-binary-browser.cjs": {
@@ -1806,9 +1806,9 @@
     "semantic_hash": ""
   },
   "src/ui/app/stellar-scenarios.js": {
-    "mtime": 1798719460.9806948,
-    "seen": 1798719947.5336058,
-    "ast_hash": "cf9b534460897b0673c23eabb1417067",
+    "mtime": 1798845134.1252542,
+    "seen": 1798845143.150068,
+    "ast_hash": "226d6e1636e6bd2bedfa0b11721f22a9",
     "semantic_hash": ""
   },
   "tests/stellar-encounters-browser.cjs": {
@@ -1911,6 +1911,24 @@
     "mtime": 1798832705.283166,
     "seen": 1798844232.285605,
     "ast_hash": "e242ecd835e267e376096b018eac54bc",
+    "semantic_hash": ""
+  },
+  "src/domain/planets/adjustments.js": {
+    "mtime": 1798844902.7430787,
+    "seen": 1798845053.5201645,
+    "ast_hash": "6bfeefa83a8ff6929579006fa06d7d4c",
+    "semantic_hash": ""
+  },
+  "src/ui/app/numeric-controls.js": {
+    "mtime": 1798845054.600126,
+    "seen": 1798845086.346049,
+    "ast_hash": "21674efaac6bb875b58e1eebadbdfc48",
+    "semantic_hash": ""
+  },
+  "tests/numeric-controls.cjs": {
+    "mtime": 1798845040.529579,
+    "seen": 1798845053.5204484,
+    "ast_hash": "37d47f4205622991557e5b28116989e8",
     "semantic_hash": ""
   }
 }

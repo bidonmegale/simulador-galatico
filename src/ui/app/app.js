@@ -1,3 +1,4 @@
+import { installNumericControls } from './numeric-controls.js';
 import { setupStellarLab } from './stellar-lab.js';
 import {
   createGalaxyRenderer,
@@ -414,6 +415,7 @@ export function startApplication() {
       returnToCivilization,
     });
 
+  installNumericControls($);
   poll();
 
   return {

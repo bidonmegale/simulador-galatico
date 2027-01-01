@@ -1,0 +1,18 @@
+# Barras de ajuste
+
+Objetivo — permitir configurar o jogo por arraste e preservar os campos para valores exatos.
+
+Concluído em 01/01/2027. Nenhuma etapa pendente.
+
+## Etapas e critérios de conclusão
+
+- [x] Conferir que os 57 campos numéricos do HTML têm barras, sem duplicar as do Laboratório Estelar.
+- [x] Testar a escala em ambos os sentidos, inclusive coordenadas negativas, zero e distâncias em quilômetros ao criar luas.
+- [x] Manter margem para ajustes independentes em corpos comuns, reutilizar a curva estelar para companheiras e repartir os 100% do meteoro. Conferir a volta ao ponto de partida no mesmo arraste.
+- [x] Reconstruir o jogo e passar na suíte completa em Node.
+
+## Verificação
+
+O [teste dos controles](../../tests/numeric-controls.cjs) simula eventos em Node e lê os campos de [static/index.html](../../static/index.html). A regra de compensação é uma escolha de jogabilidade descrita no [guia técnico](../tecnica/arquitetura.md#barras-de-ajuste). O [manual](../manual/README.md#barras-de-ajuste) apresenta os controles. Não houve teste em navegador.
+
+A montagem com `node build_offline.cjs` foi conferida por `node tests/run.cjs`. As 59 suítes passaram, incluindo a comparação da versão portátil com os arquivos locais. Também passaram `npm run typecheck`, `npm run lint` e a verificação do Prettier 3 nos arquivos editados.

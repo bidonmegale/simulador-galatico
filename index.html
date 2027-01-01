@@ -821,7 +821,8 @@
                 /></label>
               </details>
               <p class="field-hint" id="shot-hint">
-                Folga 0 para atingir a estrela ou 2 para passar ao lado.
+                Folga 0 para atingir a estrela ou 2 para passar ao lado. As barras de massa e raio
+                se compensam em mudanças grandes.
               </p>
             </div>
             <button type="button" class="primary wide" id="shot-fire">
@@ -1220,6 +1221,10 @@
               required
           /></label>
         </div>
+        <p class="field-hint">
+          Em planetas, luas, asteroides e cometas, mudanças grandes de massa ou raio movem a outra
+          barra. Digite um valor para ajustar só um campo.
+        </p>
         <label id="famous-field" hidden
           >Cometas famosos<select id="famous-comet" disabled>
             <option value="">Cometa personalizado</option></select
@@ -1863,9 +1868,9 @@
                   /></label>
                 </div>
                 <p class="field-hint">
-                  As frações devem somar 100%. O gelo pode virar vapor e voltar à superfície como
-                  água ou geada. Metal prolonga o calor local. Nos gigantes, a mancha se dispersa
-                  nas nuvens. Acompanhe as mudanças em Pós-impacto.
+                  As barras repartem os 100% entre os materiais. O gelo pode virar vapor e voltar à
+                  superfície como água ou geada. Metal prolonga o calor local. Nos gigantes, a
+                  mancha se dispersa nas nuvens. Acompanhe as mudanças em Pós-impacto.
                 </p>
                 <div class="impact-target-box">
                   <span class="eyebrow">LOCAL DO IMPACTO</span>

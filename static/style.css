@@ -4341,7 +4341,7 @@ body.galaxy-mode .galaxy-view .panel {
 }
 
 /* Accelerated evolution shares the existing scene and its fully lit materials. */
-body > .lab-time-controls > label:first-child {
+body > .lab-time-controls > :first-child {
   grid-column: 1;
   grid-row: 1;
 }
@@ -6356,4 +6356,43 @@ body.genesis-active #webgl-required {
 }
 #genesis[data-stellar='true'] #genesis-progress {
   display: none;
+}
+
+.numeric-control {
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 8px;
+}
+.numeric-control:has(> label[hidden]) {
+  display: none;
+}
+form .numeric-control > label {
+  margin-bottom: 0;
+}
+:is(
+    #lab-dialog,
+    #stellar-controls,
+    #add-dialog,
+    #game-evolve-form,
+    #binary-action,
+    #kilo-fields,
+    #shot-fields
+  )
+  .numeric-control
+  > input[type='range'] {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: 24px;
+  min-height: 24px;
+  padding: 0;
+  margin: 2px 0 0;
+  border: 0;
+  background: transparent;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.numeric-control > input:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
