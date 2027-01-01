@@ -17,6 +17,8 @@ Revisão de 01/01/2027. As contagens refletem as tarefas marcadas em cada plano.
 
 ## O que já existe
 
+- [Publicação automática no GitHub Pages](historico/publicacao-no-github-pages.md) da edição portátil após os testes unitários na `main`.
+
 - As [barras de ajuste](manual/README.md#barras-de-ajuste) cobrem os campos numéricos do jogo. Massa e raio de corpos comuns, propriedades das estrelas companheiras e composição dos meteoros têm ajustes vinculados. [Registro dos testes](historico/barras-de-ajuste.md).
 - O [início da colisão Lua–Terra](planos/desempenho.md#nitidez-no-início-da-colisão) preserva o detalhe da superfície em fusão mesmo após uma aproximação lenta.
 

@@ -216,3 +216,9 @@ A cena e o observatório usam [meteorFrame](../../src/rendering/planets/projecti
 O rastro segue o deslocamento projetado, incluindo a rotação aparente. Em [meteors.js](../../src/rendering/planets/meteors.js), o eixo local da cauda aponta contra esse deslocamento. O desenho reutiliza gradientes radiais em elipses para o gás e as fagulhas. A posição de cada partícula depende do tempo absoluto, sem acumular quadros.
 
 O brilho combina o [modelo isotérmico](../../src/domain/planets/atmospheric-entry.js) com uma antecipação visual gradual no trecho final. Não é uma medição da temperatura ou da altitude de ignição. A [apresentação do impacto](../../src/rendering/planets/impact-playback.js) descarta a escala ao remover o projétil e inicia o clarão sem repetir a aproximação.
+
+## Publicação no GitHub Pages
+
+O [workflow](../../.github/workflows/check.yml) usa a origem **GitHub Actions** em **Settings → Pages**. A etapa de verificação executa apenas os testes unitários com `node tests/run.cjs unit`. Os testes de navegador continuam disponíveis sob demanda, fora do workflow.
+
+Em pushes na `main`, a montagem portátil cria `dist/index.html` e verifica o limite de tamanho. O Actions envia apenas o conteúdo de `dist/` ao Pages. Só o job de publicação recebe permissão de escrita no Pages e de emissão de token OIDC. Ele aguarda a publicação anterior e confere o commit atual da branch para evitar que uma execução atrasada publique uma versão antiga.

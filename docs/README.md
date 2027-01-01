@@ -14,6 +14,8 @@
 
 ## Entender o simulador
 
+- [Publicação no GitHub Pages](tecnica/arquitetura.md#publicação-no-github-pages) · [Histórico da configuração](historico/publicacao-no-github-pages.md)
+
 - [Arquitetura](tecnica/arquitetura.md) acompanha uma colisão da interface ao motor e indica onde alterar e testar cada camada.
 - [Unidades](tecnica/unidades.md) explica as conversões na física, nos controles e nos cenários salvos.
 - [Energia estelar](astronomia/energia-estelar.md) explica a radiação incidente, o fluxo absorvido, a evolução das superfícies e as frentes de supernova.

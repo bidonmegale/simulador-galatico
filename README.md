@@ -8,6 +8,8 @@ Explore a Via Láctea, altere as órbitas de planetas e acompanhe o que acontece
 
 ## Como jogar
 
+[Jogue online no GitHub Pages](https://bidonmegale.github.io/simulador-galatico/) ou siga os passos abaixo para jogar offline.
+
 1. Abra **`index.html`** com dois cliques. Mantenha a pasta `static/` ao lado do arquivo. No Linux, você também pode executar `./run.sh`.
 2. Na **Galáxia**, procure o Sol ou um dos 4.783 sistemas extrasolares do catálogo e clique em **Explorar**.
 3. Abra o **Laboratório Planetário** para planetas e luas ou o **Laboratório Estelar** para estrelas. Em seguida, escolha **Experimentos**.
@@ -38,6 +40,8 @@ Depois de uma supernova, clique em **Acompanhar mundos** e avance **+15 min**. C
 [Ver a curva da Terra](docs/images/temperatura-estelar.png) · [Ver no celular](docs/images/temperatura-estelar-mobile.png) · [Captura de matéria](docs/images/acrecao-estelar.png) · [Acreção no celular](docs/images/acrecao-estelar-mobile.png) · [Explosão](docs/images/supernova.mp4) · [Controles](docs/manual/README.md#laboratório-estelar)
 
 ## Desenvolvimento
+
+O [workflow de qualidade](.github/workflows/check.yml) executa os testes unitários em pushes e pull requests. Após os testes, um push na `main` gera e publica a [edição portátil no GitHub Pages](docs/tecnica/arquitetura.md#publicação-no-github-pages). A pasta `dist/` fica fora do Git.
 
 Use Node.js 24 e npm. Para preparar um ambiente novo e verificar a instalação, execute na raiz do projeto
 
