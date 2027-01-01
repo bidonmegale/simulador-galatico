@@ -5847,7 +5847,6 @@ body.genesis-active > :not(#universe, #genesis, #webgl-required) {
   color: #95e2d9;
 }
 
-#lab-dialog.stellar-active .lab-planet-overview,
 #lab-dialog.stellar-active .lab-interactions > :not(#stellar-controls),
 body:has(#webgl-required:not([hidden])) #binary-frame,
 body:has(#lab-dialog.stellar-active) #webgl-required:not([hidden]) {
@@ -5895,12 +5894,24 @@ body:has(#lab-dialog.stellar-active) #webgl-required:not([hidden]) {
   body:has(#lab-dialog.stellar-active) .sidebar {
     visibility: hidden;
   }
+  #lab-dialog.stellar-active .lab-planet-overview {
+    left: 12px;
+  }
   #lab-dialog.stellar-active.lab-overlay .lab-interactions {
     top: 192px;
     max-height: calc(100dvh - 340px);
   }
 }
 @media (max-width: 760px) {
+  #lab-dialog.stellar-active .lab-planet-overview {
+    left: 10px;
+    top: auto;
+    bottom: 140px;
+    max-height: 25dvh;
+  }
+  #lab-dialog.stellar-active:has(#stellar-workspace:not([hidden])) .lab-planet-overview {
+    display: none;
+  }
   #lab-dialog.stellar-active.lab-overlay .lab-interactions {
     top: 140px;
     max-height: calc(100dvh - 285px);
@@ -5928,6 +5939,13 @@ body:has(#lab-dialog.stellar-active) #webgl-required:not([hidden]) {
     bottom: auto;
     left: auto;
     width: min(280px, 46vw);
+    max-height: calc(100dvh - 186px);
+  }
+  #lab-dialog.stellar-active .lab-planet-overview {
+    top: 90px;
+    bottom: auto;
+    left: 10px;
+    width: min(290px, 46vw);
     max-height: calc(100dvh - 186px);
   }
 }

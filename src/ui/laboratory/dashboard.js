@@ -6,9 +6,7 @@ export function createDashboardController({
   calendar,
   $,
   labModel,
-  overview,
-  overviewTitle,
-  overviewStats,
+  renderOverview,
   updateCollision,
   spherePreview,
   updateSpace,
@@ -163,27 +161,10 @@ export function createDashboardController({
         formatNumber(planet.environment.civilization.oxygen_percent, 1) + '%',
       ],
     );
-    const overviewKey = JSON.stringify([planet.name, evolutionRows, climate.status]);
-    if (overview.dataset.snapshot !== overviewKey) {
-      overview.dataset.snapshot = overviewKey;
-      overviewTitle.textContent = planet.name;
-      const list = document.createElement('dl');
-      for (const [label, value] of evolutionRows) {
-        const term = document.createElement('dt');
-        const detail = document.createElement('dd');
-        term.textContent = label;
-        detail.textContent = value;
-        list.append(term, detail);
-      }
-      const status = document.createElement('p');
-      status.className = 'field-hint';
-      status.textContent = climate.status;
-      const compositionNote = document.createElement('p');
-      compositionNote.className = 'field-hint';
-      compositionNote.textContent =
-        'Composição de referência: não muda com os experimentos. O modelo acompanha pressão, temperatura e oxigênio do jogo, sem simular a química dos gases.';
-      overviewStats.replaceChildren(list, status, compositionNote);
-    }
+    renderOverview(planet.name, evolutionRows, [
+      climate.status,
+      'Composição de referência: não muda com os experimentos. O modelo acompanha pressão, temperatura e oxigênio do jogo, sem simular a química dos gases.',
+    ]);
 
     $('lab-shade-action').hidden = giant;
     if (!giant && $('lab-shade-action').open) shadePreview();

@@ -12,6 +12,8 @@ As caixas abaixo indicam trabalho planejado. Marcar cada item depois de verifica
 
 ## Organização da bancada
 
+Em 01/01/2027, a bancada ganhou um [painel da estrela central](../manual/README.md#laboratório-estelar) para consultar tipo, massa, raio, temperatura, luminosidade e rotação sem abrir os ajustes. Os dois laboratórios usam o mesmo painel. Na bancada estelar, os dados ficam à esquerda e os experimentos à direita no computador. A verificação em `tests/ui-earth.cjs` confere as medidas solares, a permanência dos dados ao abrir os experimentos, a passagem para gigante vermelha na prévia e a restauração dos dados. O painel complementa a etapa 1. Passaram a reconstrução com `node build_offline.cjs`, `npm run typecheck`, o teste de interface com `node tests/ui-earth.cjs` e a conferência dos estilos de posicionamento. A execução de `node tests/run.cjs` foi interrompida a pedido do usuário. Não houve teste no navegador.
+
 Em 01/01/2027, os três atalhos que usavam ✦ ganharam desenhos distintos para facilitar a identificação dos experimentos. Uma órbita com duas estrelas indica o sistema binário e múltiplo, dois corpos em colisão indicam a Gênese e uma explosão indica a supernova. Após `node build_offline.cjs`, foram conferidos os três SVGs no HTML de origem e na versão offline. As 58 suítes de `node tests/run.cjs` passaram. Não houve inspeção no navegador nesta alteração.
 
 Em 27/12/2026, a seção **Dados e ajustes da estrela** passou a reunir relatório, comparação, fluxo por planeta e controles acima de **Gênese · colisão estelar**. **Desfazer experimento** permanece acessível com as duas seções recolhidas. A mudança mantém o escopo das etapas 1 e 2.

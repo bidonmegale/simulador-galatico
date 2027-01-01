@@ -1571,15 +1571,37 @@ module.exports = Promise.resolve(module.exports)
       assert.equal(evaluate('labUI.target'), id);
       assert.equal(element('stellar-controls').hidden, name !== 'Sol');
       assert.equal(element('stellar-info').hidden, name !== 'Sol');
+      const [label, title, report, stats] = element('lab-dialog').children.find(
+        (node) => node.className === 'lab-planet-overview',
+      ).children;
+      const readings = () => stats.children[0].children.map((node) => node.textContent);
+      assert.equal(title.textContent, name);
+      assert.equal(report.hidden, name === 'Sol');
+      if (name === 'Terra') {
+        assert.equal(label.textContent, 'EVOLUÇÃO DO PLANETA');
+        assert(readings().includes('Pressão'));
+      }
       if (name === 'Sol') {
+        assert.equal(label.textContent, 'EVOLUÇÃO DA ESTRELA');
+        assert.equal(stats.children[1].textContent, 'Estado atual');
+        const solar = readings();
+        assert.match(solar[1], /G2V/);
+        for (const value of ['1 M☉', '1 R☉', '695.700 km', '5.772 K', '1 L☉', '25,05 dias'])
+          assert(solar.includes(value), solar.join(' '));
+        element('stellar-tab').onclick();
+        assert.deepEqual(readings(), solar);
         element('stellar-play').onclick();
         assert.equal(element('stellar-play').textContent, 'Pausar prévia');
         element('stellar-progress').value = '100';
         element('stellar-progress').oninput();
         assert.match(element('stellar-phase').textContent, /Gigante vermelha/);
+        assert.equal(stats.children[1].textContent, 'Previsão dos ajustes');
+        assert.equal(readings()[1], 'Gigante vermelha');
+        assert(readings().includes('120 R☉'));
         assert.match(element('stellar-warning').textContent, /Mercúrio/);
         assert.equal(element('stellar-apply').textContent, 'Aplicar evolução');
         element('stellar-reset').onclick();
+        assert.deepEqual(readings(), solar);
         assert.equal(element('stellar-fields').hidden, false);
         assert.equal(element('stellar-warning').textContent, '');
       }

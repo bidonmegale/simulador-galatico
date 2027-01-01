@@ -43,6 +43,16 @@ export function createLabUI({
     returnFocus = document.activeElement;
     const stellar = labSession.target === 'sun';
     scene.classList.toggle('stellar-active', stellar);
+    overview.setAttribute(
+      'aria-label',
+      stellar ? 'Informações e evolução da estrela' : 'Informações e evolução do planeta',
+    );
+    overviewLabel.textContent = stellar ? 'EVOLUÇÃO DA ESTRELA' : 'EVOLUÇÃO DO PLANETA';
+    reportSlot.hidden = stellar;
+    overview.scrollTop = 0;
+    delete overview.dataset.snapshot;
+    overviewTitle.textContent = '';
+    overviewStats.replaceChildren();
     $('stellar-info').hidden = !stellar;
     $('stellar-controls').hidden = !stellar;
     scene.hidden = false;
@@ -50,7 +60,7 @@ export function createLabUI({
       // Limpar a telemetria e as ações do último planeta antes de trocar a bancada.
       updatePlanet();
       $('lab-name').textContent = 'Laboratório Estelar';
-      stellarLab.open();
+      stellarLab.open(renderOverview);
     }
     document.body.classList.toggle('lab-active', true);
   };
@@ -80,17 +90,36 @@ export function createLabUI({
   scene.append(stage);
   const overview = document.createElement('aside');
   overview.className = 'lab-planet-overview';
-  overview.setAttribute('aria-label', 'Informações e evolução do planeta');
   scene.append(overview);
   const overviewLabel = document.createElement('span');
   const overviewTitle = document.createElement('h3');
   const overviewStats = document.createElement('div');
   overviewLabel.className = 'eyebrow';
-  overviewLabel.textContent = 'EVOLUÇÃO DO PLANETA';
   const reportSlot = document.createElement('div');
   const report = $('impact-report');
   reportSlot.append(report);
   overview.append(overviewLabel, overviewTitle, reportSlot, overviewStats);
+  function renderOverview(name, rows, notes) {
+    const snapshot = JSON.stringify([name, rows, notes]);
+    if (overview.dataset.snapshot === snapshot) return;
+    overview.dataset.snapshot = snapshot;
+    overviewTitle.textContent = name;
+    const list = document.createElement('dl');
+    for (const [label, value] of rows) {
+      const term = document.createElement('dt');
+      const detail = document.createElement('dd');
+      term.textContent = label;
+      detail.textContent = value;
+      list.append(term, detail);
+    }
+    const hints = notes.map((text) => {
+      const note = document.createElement('p');
+      note.className = 'field-hint';
+      note.textContent = text;
+      return note;
+    });
+    overviewStats.replaceChildren(list, ...hints);
+  }
   const sidebar = document.createElement('aside');
   sidebar.className = 'lab-interactions';
   sidebar.innerHTML =
@@ -215,9 +244,7 @@ export function createLabUI({
     calendar,
     $,
     labModel,
-    overview,
-    overviewTitle,
-    overviewStats,
+    renderOverview,
     updateCollision,
     spherePreview,
     updateSpace,

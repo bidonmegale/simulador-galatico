@@ -2,6 +2,29 @@
 (function () {
   'use strict';
 
+  // These scripts are loaded in stages. Resolve them on demand so late assets
+  // and optional services work in the offline launcher and isolated render tests.
+  const getComets = () => window.ORBITA_COMETS;
+  const getExoplanets = () => window.OrbitaExoplanets;
+  const getGalaxyRenderer = () => window.OrbitaGalaxyRenderer;
+  const getInitial = () => window.ORBITA_INITIAL;
+  const getInterstellar = () => window.OrbitaInterstellar;
+  const getLab = () => window.OrbitaLab;
+  const getBinaryProfiles = () => window.ORBITA_BINARY_PROFILES;
+  const getPlanetRenderer = () => window.OrbitaPlanetRenderer;
+  const getStarCatalog = () => window.ORBITA_STAR_CATALOG;
+  const getTimeWorker = () => window.ORBITA_TIME_WORKER;
+  const createOrbitComparison = (before, onResult, tideSettings = undefined) =>
+    new window.OrbitaComparison(before, onResult, tideSettings);
+  const createTimePlayback = (...args) => new window.OrbitaTimePlayback(...args);
+  const createLocalSimulation = () => new window.OrbitaLocalSimulation();
+  const createPlanetRenderer = (options) => new window.OrbitaPlanetRenderer(options);
+  const createGalaxyRenderer = () => new window.OrbitaGalaxyRenderer();
+  const createGlobeControls = (canvas, options) =>
+    new window.OrbitaPlanetRenderer.GlobeControls(canvas, options);
+  const createLab = (options) => window.createOrbitaLabUI(options);
+  const createGenesis = (options) => window.createOrbitaGenesis(options);
+
   /** @template T
    * @param {T} value
    * @returns {T} */
@@ -2865,29 +2888,6 @@
       outgoing: velocity(path[path.length - 1].theta, 1),
     };
   }
-
-  // These scripts are loaded in stages. Resolve them on demand so late assets
-  // and optional services work in the offline launcher and isolated render tests.
-  const getComets = () => window.ORBITA_COMETS;
-  const getExoplanets = () => window.OrbitaExoplanets;
-  const getGalaxyRenderer = () => window.OrbitaGalaxyRenderer;
-  const getInitial = () => window.ORBITA_INITIAL;
-  const getInterstellar = () => window.OrbitaInterstellar;
-  const getLab = () => window.OrbitaLab;
-  const getBinaryProfiles = () => window.ORBITA_BINARY_PROFILES;
-  const getPlanetRenderer = () => window.OrbitaPlanetRenderer;
-  const getStarCatalog = () => window.ORBITA_STAR_CATALOG;
-  const getTimeWorker = () => window.ORBITA_TIME_WORKER;
-  const createOrbitComparison = (before, onResult, tideSettings = undefined) =>
-    new window.OrbitaComparison(before, onResult, tideSettings);
-  const createTimePlayback = (...args) => new window.OrbitaTimePlayback(...args);
-  const createLocalSimulation = () => new window.OrbitaLocalSimulation();
-  const createPlanetRenderer = (options) => new window.OrbitaPlanetRenderer(options);
-  const createGalaxyRenderer = () => new window.OrbitaGalaxyRenderer();
-  const createGlobeControls = (canvas, options) =>
-    new window.OrbitaPlanetRenderer.GlobeControls(canvas, options);
-  const createLab = (options) => window.createOrbitaLabUI(options);
-  const createGenesis = (options) => window.createOrbitaGenesis(options);
 
   function companionText(report, format) {
     const { kind, speedKms, beforeK, afterK } = report.stellar;
@@ -6172,10 +6172,37 @@
         activity: kind === 'star' ? field('activity').value || null : null,
       };
     }
-    function showValues(preview, captured, predicting) {
+    function stellarType(body, predicting, stage) {
+      if (body.kind !== 'star') return kinds[body.kind];
+      if (body.brown_dwarf) return 'Anã marrom';
+      if (predicting ? aging() : appliedProgress() > 0) return stage.phase;
+      if (predicting || state().stellar_experiment) return 'Estrela modificada';
+      const label = getExoplanets().stellarInfo(body).label;
+      return label === 'Não catalogada' ? kinds.star : label;
+    }
+    let renderOverview;
+    function showOverview(body, values, predicting, stage) {
+      const horizon = body.kind === 'black_hole';
+      const rows = [
+        ['Tipo', stellarType(body, predicting, stage)],
+        ['Massa', format(values.mass) + ' M☉'],
+        [horizon ? 'Horizonte' : 'Raio', format(values.radius) + ' R☉'],
+        ['Raio em km', format(body.radius) + ' km'],
+      ];
+      if (!horizon) {
+        rows.push(
+          ['Temperatura', format(values.temperature) + ' K'],
+          ['Luminosidade', format(values.luminosity) + ' L☉'],
+        );
+      }
+      if (body.kind === 'star') rows.push(['Rotação', format(values.period) + ' dias']);
+      renderOverview?.(body.name, rows, [predicting ? 'Previsão dos ajustes' : 'Estado atual']);
+    }
+    function showValues(preview, captured, predicting, stage) {
       const original = center(state().stellar_experiment?.before ?? state());
       const before = stellarValues(original);
       const after = stellarValues(preview);
+      showOverview(preview, after, predicting, stage);
       field('column').textContent = predicting ? 'Previsão' : 'Agora';
       field('values').replaceChildren(
         ...Object.entries({
@@ -6228,7 +6255,7 @@
         body: preview,
         activity: invalid ? state().stellar_experiment?.activity : data.activity,
       };
-      showValues(preview, captured, editing && !invalid);
+      showValues(preview, captured, editing && !invalid, stage);
       field('warning').textContent = captured.length
         ? 'A expansão absorverá ' +
           captured.length +
@@ -6400,7 +6427,8 @@
         const shot = sceneState.stellarShot;
         return !editing && (!shot || shot.afterglow || (shot.binary && !shot.draft));
       },
-      open() {
+      open(showPanel) {
+        renderOverview = showPanel;
         field('step-status').textContent = '';
         const paired = !!stellarMembers(state().bodies);
         field('workspace').hidden = !paired;
@@ -6428,6 +6456,7 @@
         }
       },
       close() {
+        renderOverview = null;
         stopPlayback();
         player.close();
         $('nova-armed').checked = false;

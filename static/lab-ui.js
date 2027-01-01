@@ -1263,9 +1263,7 @@
     calendar,
     $,
     labModel,
-    overview,
-    overviewTitle,
-    overviewStats,
+    renderOverview,
     updateCollision,
     spherePreview,
     updateSpace,
@@ -1420,27 +1418,10 @@
           formatNumber(planet.environment.civilization.oxygen_percent, 1) + '%',
         ],
       );
-      const overviewKey = JSON.stringify([planet.name, evolutionRows, climate.status]);
-      if (overview.dataset.snapshot !== overviewKey) {
-        overview.dataset.snapshot = overviewKey;
-        overviewTitle.textContent = planet.name;
-        const list = document.createElement('dl');
-        for (const [label, value] of evolutionRows) {
-          const term = document.createElement('dt');
-          const detail = document.createElement('dd');
-          term.textContent = label;
-          detail.textContent = value;
-          list.append(term, detail);
-        }
-        const status = document.createElement('p');
-        status.className = 'field-hint';
-        status.textContent = climate.status;
-        const compositionNote = document.createElement('p');
-        compositionNote.className = 'field-hint';
-        compositionNote.textContent =
-          'Composição de referência: não muda com os experimentos. O modelo acompanha pressão, temperatura e oxigênio do jogo, sem simular a química dos gases.';
-        overviewStats.replaceChildren(list, status, compositionNote);
-      }
+      renderOverview(planet.name, evolutionRows, [
+        climate.status,
+        'Composição de referência: não muda com os experimentos. O modelo acompanha pressão, temperatura e oxigênio do jogo, sem simular a química dos gases.',
+      ]);
 
       $('lab-shade-action').hidden = giant;
       if (!giant && $('lab-shade-action').open) shadePreview();
@@ -1942,6 +1923,16 @@
       returnFocus = document.activeElement;
       const stellar = labSession.target === 'sun';
       scene.classList.toggle('stellar-active', stellar);
+      overview.setAttribute(
+        'aria-label',
+        stellar ? 'Informações e evolução da estrela' : 'Informações e evolução do planeta',
+      );
+      overviewLabel.textContent = stellar ? 'EVOLUÇÃO DA ESTRELA' : 'EVOLUÇÃO DO PLANETA';
+      reportSlot.hidden = stellar;
+      overview.scrollTop = 0;
+      delete overview.dataset.snapshot;
+      overviewTitle.textContent = '';
+      overviewStats.replaceChildren();
       $('stellar-info').hidden = !stellar;
       $('stellar-controls').hidden = !stellar;
       scene.hidden = false;
@@ -1949,7 +1940,7 @@
         // Limpar a telemetria e as ações do último planeta antes de trocar a bancada.
         updatePlanet();
         $('lab-name').textContent = 'Laboratório Estelar';
-        stellarLab.open();
+        stellarLab.open(renderOverview);
       }
       document.body.classList.toggle('lab-active', true);
     };
@@ -1979,17 +1970,36 @@
     scene.append(stage);
     const overview = document.createElement('aside');
     overview.className = 'lab-planet-overview';
-    overview.setAttribute('aria-label', 'Informações e evolução do planeta');
     scene.append(overview);
     const overviewLabel = document.createElement('span');
     const overviewTitle = document.createElement('h3');
     const overviewStats = document.createElement('div');
     overviewLabel.className = 'eyebrow';
-    overviewLabel.textContent = 'EVOLUÇÃO DO PLANETA';
     const reportSlot = document.createElement('div');
     const report = $('impact-report');
     reportSlot.append(report);
     overview.append(overviewLabel, overviewTitle, reportSlot, overviewStats);
+    function renderOverview(name, rows, notes) {
+      const snapshot = JSON.stringify([name, rows, notes]);
+      if (overview.dataset.snapshot === snapshot) return;
+      overview.dataset.snapshot = snapshot;
+      overviewTitle.textContent = name;
+      const list = document.createElement('dl');
+      for (const [label, value] of rows) {
+        const term = document.createElement('dt');
+        const detail = document.createElement('dd');
+        term.textContent = label;
+        detail.textContent = value;
+        list.append(term, detail);
+      }
+      const hints = notes.map((text) => {
+        const note = document.createElement('p');
+        note.className = 'field-hint';
+        note.textContent = text;
+        return note;
+      });
+      overviewStats.replaceChildren(list, ...hints);
+    }
     const sidebar = document.createElement('aside');
     sidebar.className = 'lab-interactions';
     sidebar.innerHTML =
@@ -2114,9 +2124,7 @@
       calendar,
       $,
       labModel,
-      overview,
-      overviewTitle,
-      overviewStats,
+      renderOverview,
       updateCollision,
       spherePreview,
       updateSpace,

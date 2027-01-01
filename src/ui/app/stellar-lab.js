@@ -1,3 +1,4 @@
+import { getExoplanets } from '../../infrastructure/browser/services.js';
 import { predictAging, agingTrackPoint } from '../../domain/stars/aging.js';
 import { setupLaunch, encounterText } from './stellar-launch.js';
 import { setupBlackHoleLab, blackHoleText } from './black-hole-lab.js';
@@ -98,10 +99,37 @@ export function setupStellarLab({
       activity: kind === 'star' ? field('activity').value || null : null,
     };
   }
-  function showValues(preview, captured, predicting) {
+  function stellarType(body, predicting, stage) {
+    if (body.kind !== 'star') return kinds[body.kind];
+    if (body.brown_dwarf) return 'Anã marrom';
+    if (predicting ? aging() : appliedProgress() > 0) return stage.phase;
+    if (predicting || state().stellar_experiment) return 'Estrela modificada';
+    const label = getExoplanets().stellarInfo(body).label;
+    return label === 'Não catalogada' ? kinds.star : label;
+  }
+  let renderOverview;
+  function showOverview(body, values, predicting, stage) {
+    const horizon = body.kind === 'black_hole';
+    const rows = [
+      ['Tipo', stellarType(body, predicting, stage)],
+      ['Massa', format(values.mass) + ' M☉'],
+      [horizon ? 'Horizonte' : 'Raio', format(values.radius) + ' R☉'],
+      ['Raio em km', format(body.radius) + ' km'],
+    ];
+    if (!horizon) {
+      rows.push(
+        ['Temperatura', format(values.temperature) + ' K'],
+        ['Luminosidade', format(values.luminosity) + ' L☉'],
+      );
+    }
+    if (body.kind === 'star') rows.push(['Rotação', format(values.period) + ' dias']);
+    renderOverview?.(body.name, rows, [predicting ? 'Previsão dos ajustes' : 'Estado atual']);
+  }
+  function showValues(preview, captured, predicting, stage) {
     const original = center(state().stellar_experiment?.before ?? state());
     const before = stellarValues(original);
     const after = stellarValues(preview);
+    showOverview(preview, after, predicting, stage);
     field('column').textContent = predicting ? 'Previsão' : 'Agora';
     field('values').replaceChildren(
       ...Object.entries({
@@ -154,7 +182,7 @@ export function setupStellarLab({
       body: preview,
       activity: invalid ? state().stellar_experiment?.activity : data.activity,
     };
-    showValues(preview, captured, editing && !invalid);
+    showValues(preview, captured, editing && !invalid, stage);
     field('warning').textContent = captured.length
       ? 'A expansão absorverá ' +
         captured.length +
@@ -326,7 +354,8 @@ export function setupStellarLab({
       const shot = sceneState.stellarShot;
       return !editing && (!shot || shot.afterglow || (shot.binary && !shot.draft));
     },
-    open() {
+    open(showPanel) {
+      renderOverview = showPanel;
       field('step-status').textContent = '';
       const paired = !!stellarMembers(state().bodies);
       field('workspace').hidden = !paired;
@@ -354,6 +383,7 @@ export function setupStellarLab({
       }
     },
     close() {
+      renderOverview = null;
       stopPlayback();
       player.close();
       $('nova-armed').checked = false;

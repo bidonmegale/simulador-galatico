@@ -390,7 +390,11 @@ Todas as vistas preservam a iluminação integral, sem lado noturno ou sombras p
 
 ## Laboratório Estelar
 
-Entre no Sistema Solar ou em um sistema extrasolar, selecione a estrela central e clique em **Laboratório Estelar**. Na [bancada estelar](../images/laboratorio-estelar.png), abra **Experimentos → Dados e ajustes da estrela**, logo acima de **Gênese · colisão estelar**. A prévia aparece na própria cena orbital, com a câmera e a linha do tempo disponíveis. [No celular](../images/laboratorio-estelar-mobile.png), role o painel inferior para passar do relatório aos controles. Ajuste a temperatura, o raio e a rotação. Para alterar a gravidade, desmarque **Manter massa atual**. A tabela compara o início do experimento com a previsão ou o estado atual. Abra [Energia e temperatura](#energia-e-temperatura) para acompanhar um planeta ou uma lua.
+Entre no Sistema Solar ou em um sistema extrasolar, selecione a estrela central e clique em **Laboratório Estelar**.
+
+O painel à esquerda mostra o tipo da estrela central, a massa em massas solares (M☉), o raio em raios solares (R☉) e quilômetros, a temperatura em kelvin, a luminosidade em unidades solares (L☉) e o período de rotação. A indicação **Estado atual** muda para **Previsão dos ajustes** durante uma prévia. No computador, os experimentos ficam à direita. No celular, feche **Experimentos** para voltar a ver o painel na parte inferior.
+
+Na [bancada estelar](../images/laboratorio-estelar.png), abra **Experimentos → Dados e ajustes da estrela**, logo acima de **Gênese · colisão estelar**. A prévia aparece na própria cena orbital, com a câmera e a linha do tempo disponíveis. [No celular](../images/laboratorio-estelar-mobile.png), role o painel inferior para passar do relatório aos controles. Ajuste a temperatura, o raio e a rotação. Para alterar a gravidade, desmarque **Manter massa atual**. A tabela compara o início do experimento com a previsão ou o estado atual. Abra [Energia e temperatura](#energia-e-temperatura) para acompanhar um planeta ou uma lua.
 
 A bancada usa sempre o **modo livre**. Você pode ultrapassar a velocidade de rotação que causaria a ruptura da estrela. O modelo calcula a luminosidade pelo raio e pela temperatura efetiva. Ao expandir a estrela, confira quais corpos serão absorvidos antes de aplicar. Os corpos dinâmicos transferem massa e momento ao centro. As luas de catálogo saem com o planeta hospedeiro. Erupções, arcos, ejeções de plasma e achatamento são ilustrativos.
 
