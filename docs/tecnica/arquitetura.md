@@ -4,6 +4,12 @@ O jogo é composto por módulos JavaScript. [O montador](../../tools/browser-sou
 
 O [guia de unidades](unidades.md) registra as conversões entre o estado orbital, os modelos em SI e a interface.
 
+## Texturas da edição portátil
+
+O [montador dos mapas](../../tools/portable-maps.cjs) compara os formatos sem perdas e confere os pixels decodificados. O [codificador](../../tools/encode-image.cjs) guarda o arquivo escolhido em um bloco de texto inerte por mapa. Cada par de bytes UTF-8 representa 13 ou 14 bits do arquivo. O alfabeto exclui `<`, que poderia iniciar o fechamento da tag, e quebras de linha, que o HTML poderia normalizar. O atributo `data-size` indica quantos bytes recuperar, sem o preenchimento final.
+
+O [carregador](../../src/infrastructure/browser/planet-textures.js) chama o [decodificador](../../src/infrastructure/browser/portable-image.js) apenas quando a cena pede o mapa detalhado. O WebGL recebe uma URL local de `Blob`, liberada quando a imagem carrega ou falha. A edição da raiz continua lendo os scripts locais. Para conferir a equivalência das imagens, consulte o [teste da edição portátil](../../tests/standalone.cjs).
+
 ## Acompanhar uma colisão
 
 1. [O painel do laboratório](../../src/ui/laboratory/collision-controls.js) coleta o alvo, o projétil, a velocidade e o ângulo. Envia a ação `collision-launch` pela função `api` que recebeu ao ser criado.

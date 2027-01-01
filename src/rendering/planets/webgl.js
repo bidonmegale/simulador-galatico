@@ -398,12 +398,17 @@ function initializeGL(renderer, preparing = false) {
     if (!renderer.available && !preparing) renderer.loadEarthPixels();
   }
 }
-// Só troque o nível pequeno quando o PNG completo tiver sido decodificado.
+// Só troque o nível pequeno quando o mapa completo tiver sido decodificado.
 // A referência do mapa também identifica a geração do contexto WebGL.
 function loadMap(renderer, map, url, detail = false) {
   if (!url || typeof Image === 'undefined') return;
   const image = new Image();
+  const release = () => {
+    if (detail && url.startsWith('blob:')) URL.revokeObjectURL(url);
+  };
+  image.onerror = release;
   image.onload = () => {
+    release();
     const gl = renderer.gl;
     const clouds = map === renderer.cloudMap;
     if (

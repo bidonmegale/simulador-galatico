@@ -791,6 +791,38 @@
     return true;
   }
 
+  // Cada símbolo custa dois bytes em UTF-8. Há 94² pares ASCII imprimíveis
+  // (espaço até ~, exceto <) e 1792 caracteres de U+0100 a U+07FF.
+  // Sem <, o conteúdo nunca encerra a tag script que transporta a imagem.
+  const asciiPairs = 94 * 94;
+  const extraPairs = asciiPairs + 1792 - 8192;
+
+  function digit(code) {
+    return code - (code > 60 ? 33 : 32);
+  }
+
+  function decodePortableImage(text, size) {
+    const bytes = new Uint8Array(size);
+    let pending = 0;
+    let bits = 0;
+    let offset = 0;
+    for (let i = 0; i < text.length; i++) {
+      const code = text.charCodeAt(i);
+      const value =
+        code >= 256 ? asciiPairs + code - 256 : digit(code) * 94 + digit(text.charCodeAt(++i));
+      pending |= value << bits;
+      // Os primeiros códigos de 13 bits têm duas representações, uma para
+      // cada valor do 14º bit. O tamanho original descarta o último enchimento.
+      bits += (value & 8191) < extraPairs ? 14 : 13;
+      while (bits >= 8 && offset < size) {
+        bytes[offset++] = pending & 255;
+        pending >>>= 8;
+        bits -= 8;
+      }
+    }
+    return bytes;
+  }
+
   // Use apenas as chaves do manifesto local. Um nome vindo de um cenário salvo
   // nunca vira o endereço de um script.
   async function loadTextureDetail(name) {
@@ -804,7 +836,11 @@
         await new Promise((resolve) =>
           document.addEventListener('DOMContentLoaded', resolve, { once: true }),
         );
-      return document.getElementById(file)?.textContent || null;
+      const block = document.getElementById(file);
+      if (!block?.textContent) return null;
+      if (!block.dataset?.size) return block.textContent;
+      const bytes = decodePortableImage(block.textContent, Number(block.dataset.size));
+      return URL.createObjectURL(new Blob([bytes], { type: 'image/' + block.dataset.format }));
     }
     return new Promise((resolve) => {
       const script = document.createElement('script');
@@ -4133,12 +4169,17 @@ uniform float uSceneSize;
       if (!renderer.available && !preparing) renderer.loadEarthPixels();
     }
   }
-  // Só troque o nível pequeno quando o PNG completo tiver sido decodificado.
+  // Só troque o nível pequeno quando o mapa completo tiver sido decodificado.
   // A referência do mapa também identifica a geração do contexto WebGL.
   function loadMap(renderer, map, url, detail = false) {
     if (!url || typeof Image === 'undefined') return;
     const image = new Image();
+    const release = () => {
+      if (detail && url.startsWith('blob:')) URL.revokeObjectURL(url);
+    };
+    image.onerror = release;
     image.onload = () => {
+      release();
       const gl = renderer.gl;
       const clouds = map === renderer.cloudMap;
       if (

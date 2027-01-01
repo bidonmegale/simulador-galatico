@@ -1,3 +1,4 @@
+import { decodePortableImage } from './portable-image.js';
 import { getPlanetAssets } from './services.js';
 
 // Use apenas as chaves do manifesto local. Um nome vindo de um cenário salvo
@@ -13,7 +14,11 @@ export async function loadTextureDetail(name) {
       await new Promise((resolve) =>
         document.addEventListener('DOMContentLoaded', resolve, { once: true }),
       );
-    return document.getElementById(file)?.textContent || null;
+    const block = document.getElementById(file);
+    if (!block?.textContent) return null;
+    if (!block.dataset?.size) return block.textContent;
+    const bytes = decodePortableImage(block.textContent, Number(block.dataset.size));
+    return URL.createObjectURL(new Blob([bytes], { type: 'image/' + block.dataset.format }));
   }
   return new Promise((resolve) => {
     const script = document.createElement('script');

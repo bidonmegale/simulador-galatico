@@ -1,5 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
+const encodePortableImage = require('./encode-image.cjs');
+const { decodePortableImage } = require('../src/infrastructure/browser/portable-image.js');
 const sharp = require('sharp');
 const { textureFiles } = require('./planet-textures.cjs');
 
@@ -14,7 +16,7 @@ async function verifiedImage(original, buffer, format) {
     !original.data.equals(decoded.data)
   )
     return null;
-  return 'data:image/' + format + ';base64,' + buffer.toString('base64');
+  return { buffer, format };
 }
 
 async function portableTextures(report) {
@@ -26,21 +28,36 @@ async function portableTextures(report) {
     const png = await sharp(input).png({ compressionLevel: 9, adaptiveFiltering: true }).toBuffer();
     const webp = await sharp(input).webp({ lossless: true, effort: 6 }).toBuffer();
     const options = {
-      original: 'data:image/png;base64,' + input.toString('base64'),
+      original: { buffer: input, format: 'png' },
       png: await verifiedImage(original, png, 'png'),
       webp: await verifiedImage(original, webp, 'webp'),
     };
-    const block = (data) =>
-      '<script type="application/octet-stream" id="' + script + '">' + data + '</script>';
+    const block = (data, attributes = '') =>
+      '<script type="application/octet-stream" id="' +
+      script +
+      '"' +
+      attributes +
+      '>' +
+      data +
+      '</script>';
     const sizes = Object.fromEntries(
-      Object.entries(options).map(([key, data]) => [
+      Object.entries(options).map(([key, image]) => [
         key,
-        data ? Buffer.byteLength(block(data)) : Infinity,
+        image
+          ? block('data:image/' + image.format + ';base64,').length +
+            4 * Math.ceil(image.buffer.length / 3)
+          : Infinity,
       ]),
     );
     const best = Object.keys(options).reduce((a, b) => (sizes[a] <= sizes[b] ? a : b));
-    report?.({ name, ...sizes, best, saved: sizes.original - sizes[best] });
-    blocks.push(block(options[best]));
+    const { buffer, format } = options[best];
+    const encoded = encodePortableImage(buffer);
+    if (!buffer.equals(decodePortableImage(encoded, buffer.length)))
+      throw new Error('Falha ao recuperar o mapa ' + name);
+    const packed = block(encoded, ` data-size="${buffer.length}" data-format="${format}"`);
+    const bytes = Buffer.byteLength(packed);
+    report?.({ name, ...sizes, best, bytes, saved: sizes[best] - bytes });
+    blocks.push(packed);
   }
   return blocks.join('\n');
 }

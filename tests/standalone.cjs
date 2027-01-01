@@ -10,11 +10,65 @@ assert(Buffer.byteLength(launcher) < 256 * 1024, 'Keep large assets out of the l
 assert(launcher.includes('<link rel="stylesheet" href="static/style.css">'));
 assert(fs.existsSync(path.join(root, 'static/style.css')));
 const files = [...launcher.matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]);
+const { resolveObjectURL } = require('node:buffer');
+const sharp = require('sharp');
+const { textureFiles } = require('../tools/planet-textures.cjs');
+const encodePortableImage = require('../tools/encode-image.cjs');
+const { decodePortableImage } = require('../src/infrastructure/browser/portable-image.js');
+const { loadTextureDetail } = require('../src/infrastructure/browser/planet-textures.js');
+
+// Exercite todas as combinações iniciais de 14 bits e os finais incompletos.
+const patterns = Buffer.alloc(32768);
+for (let value = 0; value < 16384; value++) patterns.writeUInt16LE(value, value * 2);
+for (const length of [patterns.length, ...Array.from({ length: 40 }, (_, i) => i)]) {
+  const bytes = patterns.subarray(0, length);
+  const encoded = encodePortableImage(bytes);
+  assert(!/[<\r\n\0]/.test(encoded));
+  assert(bytes.equals(decodePortableImage(encoded, length)));
+}
+
+async function checkTextureBlocks(html) {
+  const blocks = new Map();
+  const pattern =
+    /<script type="application\/octet-stream" id="([^"]+)" data-size="(\d+)" data-format="(webp|png)">([^<]+)<\/script>/g;
+  for (const [, id, size, format, textContent] of html.matchAll(pattern))
+    blocks.set(id, { dataset: { size, format }, textContent });
+  const files = textureFiles();
+  assert.equal(blocks.size, files.length);
+  const detailFiles = Object.fromEntries(files.map(({ name, script }) => [name, script]));
+  const previousWindow = globalThis.window;
+  const previousDocument = globalThis.document;
+  globalThis.window = { ORBITA_PLANET_ASSETS: { detailFiles } };
+  globalThis.document = { getElementById: (id) => blocks.get(id) };
+  try {
+    for (const { name, file } of files) {
+      const url = await loadTextureDetail(name);
+      try {
+        const blob = resolveObjectURL(url);
+        const image = sharp(Buffer.from(await blob.arrayBuffer()));
+        assert.equal(blob.type, 'image/' + (await image.metadata()).format);
+        const expected = await sharp(path.join(root, 'static', file))
+          .raw()
+          .toBuffer();
+        assert(expected.equals(await image.raw().toBuffer()), name);
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    }
+  } finally {
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+    if (previousDocument === undefined) delete globalThis.document;
+    else globalThis.document = previousDocument;
+  }
+}
+
 module.exports = checkPortable();
 async function checkPortable() {
   const maps = [];
   const html = await offlineHtml({ portable: true, report: (row) => maps.push(row) });
   assert.equal(maps.length, 20);
+  await checkTextureBlocks(html);
   assert.equal((html.match(/type="application\/octet-stream"/g) || []).length, maps.length);
   for (const map of maps) {
     assert(Number.isFinite(map.png) && Number.isFinite(map.webp), map.name);
