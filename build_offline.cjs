@@ -42,6 +42,8 @@ async function buildOffline() {
       JSON.stringify(profiles) +
       ';\nwindow.ORBITA_BINARY_PROFILES = ' +
       JSON.stringify(JSON.parse(read('data/perfis-binarios.json'))) +
+      ';\nwindow.ORBITA_MAIN_SEQUENCE = ' +
+      JSON.stringify(JSON.parse(read('data/sequencia-principal.json')).stars) +
       ';\nwindow.ORBITA_EARTH_WATER = ' +
       JSON.stringify(geography) +
       ';\n',

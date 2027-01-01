@@ -5815,10 +5815,6 @@ body.genesis-active > :not(#universe, #genesis, #webgl-required) {
   justify-content: space-between;
   margin-bottom: 7px;
 }
-#stellar-fields label:has(input[type='checkbox']) {
-  justify-content: flex-end;
-  color: #bfd0e6;
-}
 :is(#stellar-fields, #shot-fields, #nova-fields, #hole-fields) :is(select, input[type='number']) {
   width: 53%;
   min-width: 0;
@@ -5828,6 +5824,14 @@ body.genesis-active > :not(#universe, #genesis, #webgl-required) {
   padding: 8px;
   border-radius: 7px;
   font: inherit;
+}
+#stellar-fields input[type='range'] {
+  height: 20px;
+  margin: 0 0 10px;
+}
+#stellar-fields output {
+  color: #e8c892;
+  font-variant-numeric: tabular-nums;
 }
 #stellar-fields :disabled {
   opacity: 0.6;

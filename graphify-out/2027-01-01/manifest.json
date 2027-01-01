@@ -12,9 +12,9 @@
     "semantic_hash": "8e92207cb389dc3af952d56ebaf8c47f"
   },
   "build_offline.cjs": {
-    "mtime": 1798822918.300991,
-    "seen": 1798823115.7961485,
-    "ast_hash": "8320e02c5e4b7a9cdd5e51baaab89b30",
+    "mtime": 1798829171.0491405,
+    "seen": 1798829224.6595147,
+    "ast_hash": "3fc93ad74ab0abf5e81be2e6ccf83fb7",
     "semantic_hash": ""
   },
   "eslint.config.js": {
@@ -300,9 +300,9 @@
     "semantic_hash": ""
   },
   "src/domain/stars/model.js": {
-    "mtime": 1798737670.2374828,
-    "seen": 1798808147.4654822,
-    "ast_hash": "086ade87c1aebb1cde3fde848e5fadd5",
+    "mtime": 1798828974.5477247,
+    "seen": 1798828990.8075528,
+    "ast_hash": "b730d76a57c4d19447a5682f5cc73aae",
     "semantic_hash": ""
   },
   "src/infrastructure/browser/app.js": {
@@ -372,9 +372,9 @@
     "semantic_hash": ""
   },
   "src/infrastructure/browser/services.js": {
-    "mtime": 1798657003.6201353,
-    "seen": 1798657253.9695554,
-    "ast_hash": "07842a5fac6e05586dfa968d67ea7aa5",
+    "mtime": 1798829171.0501404,
+    "seen": 1798829224.6596718,
+    "ast_hash": "151adab1f9305f42c8f3324fa1faac01",
     "semantic_hash": ""
   },
   "src/infrastructure/browser/time-playback.js": {
@@ -714,9 +714,9 @@
     "semantic_hash": ""
   },
   "src/types/browser.d.ts": {
-    "mtime": 1798657003.9151418,
-    "seen": 1798657253.9696007,
-    "ast_hash": "465a34b6a894871ae0e9abdcc871282b",
+    "mtime": 1798829171.0491405,
+    "seen": 1798829224.6597986,
+    "ast_hash": "3373d4a5c7992012f06ec60551eb4db7",
     "semantic_hash": ""
   },
   "src/types/commands.d.ts": {
@@ -882,9 +882,9 @@
     "semantic_hash": ""
   },
   "src/ui/app/stellar-lab.js": {
-    "mtime": 1798828174.8698401,
-    "seen": 1798828247.267214,
-    "ast_hash": "470931363f4593ea51dcfcedac9926c8",
+    "mtime": 1798829171.0501404,
+    "seen": 1798829224.6598732,
+    "ast_hash": "696e391ac9dbe7d9ee4ec1632536acda",
     "semantic_hash": ""
   },
   "src/ui/app/stellar-launch.js": {
@@ -948,10 +948,10 @@
     "semantic_hash": "969c34c8825590f41ce6b496372f7fe1"
   },
   "src/ui/laboratory/dashboard.js": {
-    "mtime": 1798034609.949044,
-    "seen": 1798420624.9986012,
-    "ast_hash": "bf5d78e4066833049c37668301629a01",
-    "semantic_hash": "bf5d78e4066833049c37668301629a01"
+    "mtime": 1798828411.258026,
+    "seen": 1798828489.05176,
+    "ast_hash": "ec83e51cb34809f36435810b0e6aa7ee",
+    "semantic_hash": ""
   },
   "src/ui/laboratory/experiments.js": {
     "mtime": 1797959753.2747111,
@@ -978,9 +978,9 @@
     "semantic_hash": "77166e7aeca19e1a2a15b03b4090bc6c"
   },
   "src/ui/laboratory/lab-ui.js": {
-    "mtime": 1798584830.8317223,
-    "seen": 1798585611.6823714,
-    "ast_hash": "7b2706e05ca8d0ef2e467135f6cf1890",
+    "mtime": 1798828427.0823727,
+    "seen": 1798828489.0517948,
+    "ast_hash": "f8f5126b764032c2b9c171bb0bcf85bb",
     "semantic_hash": ""
   },
   "src/ui/laboratory/session.js": {
@@ -1356,9 +1356,9 @@
     "semantic_hash": "f865fbc9185be224e685dc897fa80dc7"
   },
   "tests/ui-earth.cjs": {
-    "mtime": 1798828204.0874815,
-    "seen": 1798828247.2674763,
-    "ast_hash": "8f9cbeab5b1227dec92f5bb59bf67a9c",
+    "mtime": 1798829171.0531404,
+    "seen": 1798829224.6600623,
+    "ast_hash": "ac5d1bdecde2fabc0d4f0d5c9fa5fea9",
     "semantic_hash": ""
   },
   "tests/units.cjs": {
@@ -1536,15 +1536,15 @@
     "semantic_hash": "81ab29cc9b7e73306906cf78311a3bc7"
   },
   "static/index.html": {
-    "mtime": 1798828174.356829,
-    "seen": 1798828247.2675674,
-    "ast_hash": "3c4185acf2a79769e90d03961e3efbf1",
+    "mtime": 1798828942.9457762,
+    "seen": 1798828990.8082368,
+    "ast_hash": "7534626b844e3edc66800ae54e010513",
     "semantic_hash": ""
   },
   "static/style.css": {
-    "mtime": 1798828174.358829,
-    "seen": 1798828247.2672837,
-    "ast_hash": "5f55856bdf71bbb62f39019a9f1160e5",
+    "mtime": 1798828924.0138252,
+    "seen": 1798828990.8079407,
+    "ast_hash": "b0671e49d392cbef80f2ee9c06ab4f7a",
     "semantic_hash": ""
   },
   "src/domain/stars/supernova.js": {
@@ -1899,6 +1899,12 @@
     "mtime": 1798826196.304992,
     "seen": 1798826252.050499,
     "ast_hash": "22b91bdb0cdaeed59d25d79203670f29",
+    "semantic_hash": ""
+  },
+  "src/domain/stars/adjustments.js": {
+    "mtime": 1798829171.4231422,
+    "seen": 1798829224.6596231,
+    "ast_hash": "5a0513d84c894310501dc2914fd6657d",
     "semantic_hash": ""
   }
 }

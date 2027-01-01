@@ -4,6 +4,12 @@ O jogo é composto por módulos JavaScript. [O montador](../../tools/browser-sou
 
 O [guia de unidades](unidades.md) registra as conversões entre o estado orbital, os modelos em SI e a interface.
 
+## Ajustes estelares
+
+As [barras da bancada](../../src/domain/stars/adjustments.js) usam escalas logarítmicas individuais. O modelo interpola o raio e a temperatura em escala logarítmica entre pontos da [sequência principal](../astronomia/energia-estelar.md#ajustes-da-sequência-principal). O [modelo estelar](../../src/domain/stars/model.js) calcula a luminosidade pela mesma relação usada ao aplicar o experimento. A estrela atual entra na curva como referência fixa. Para manter a correspondência entre as quatro barras, ficam de fora os pontos que inverteriam o sentido de alguma delas. Isso pode limitar o movimento para estrelas fora da sequência principal.
+
+As margens são escolhas de jogabilidade. Para uma dada massa, o raio pode variar entre o valor típico dividido por 1,6 e o valor típico multiplicado por 1,6. A temperatura usa o fator 1,25. Ao arrastar raio ou temperatura, a massa só muda quando o valor pedido sai da faixa. A luminosidade segue R²T⁴. Sua barra prioriza alterar a temperatura e só ajusta o raio quando necessário. Cada movimento parte dos valores do início do arraste. A digitação permite explorar combinações fora das margens.
+
 ## Texturas da edição portátil
 
 O [montador dos mapas](../../tools/portable-maps.cjs) compara os formatos sem perdas e confere os pixels decodificados. O [codificador](../../tools/encode-image.cjs) guarda o arquivo escolhido em um bloco de texto inerte por mapa. Cada par de bytes UTF-8 representa 13 ou 14 bits do arquivo. O alfabeto exclui `<`, que poderia iniciar o fechamento da tag, e quebras de linha, que o HTML poderia normalizar. O atributo `data-size` indica quantos bytes recuperar, sem o preenchimento final.

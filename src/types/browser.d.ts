@@ -32,6 +32,7 @@ interface Window {
   ORBITA_STAR_CATALOG: StarCatalog;
   ORBITA_COMETS: typeof import('../../data/comet_catalog.json').comets;
   ORBITA_LAB_PROFILES: typeof import('../../data/lab_profiles.json').profiles;
+  ORBITA_MAIN_SEQUENCE: number[][];
   ORBITA_BINARY_PROFILES: typeof import('../../data/perfis-binarios.json');
   ORBITA_EARTH_WATER: { width: number; height: number; hex: string };
   ORBITA_PLANET_ASSETS: {

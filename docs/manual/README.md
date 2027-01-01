@@ -394,7 +394,11 @@ Entre no Sistema Solar ou em um sistema extrasolar, selecione a estrela central 
 
 O painel à esquerda mostra o tipo da estrela central, a massa em massas solares (M☉), o raio em raios solares (R☉) e quilômetros, a temperatura em kelvin, a luminosidade em unidades solares (L☉) e o período de rotação. A indicação **Estado atual** muda para **Previsão dos ajustes** durante uma prévia. No computador, os experimentos ficam à direita. No celular, feche **Experimentos** para voltar a ver o painel na parte inferior.
 
-Na [bancada estelar](../images/laboratorio-estelar.png), abra **Experimentos → Dados e ajustes da estrela**, logo acima de **Gênese · colisão estelar**. A prévia aparece na própria cena orbital, com a câmera e a linha do tempo disponíveis. [No celular](../images/laboratorio-estelar-mobile.png), role o painel inferior para passar do relatório aos controles. Ajuste a temperatura, o raio e a rotação. Para alterar a gravidade, desmarque **Manter massa atual**. A tabela compara o início do experimento com a previsão ou o estado atual. Abra [Energia e temperatura](#energia-e-temperatura) para acompanhar um planeta ou uma lua.
+Na [bancada estelar](../images/laboratorio-estelar.png), abra **Experimentos → Dados e ajustes da estrela**, logo acima de **Gênese · colisão estelar**. A prévia aparece na própria cena orbital, com a câmera e a linha do tempo disponíveis. [No celular](../images/laboratorio-estelar-mobile.png), role o painel inferior para passar do relatório aos controles. Arraste as barras de **massa, raio, temperatura e luminosidade**. Para aplicar as mudanças ao sistema, clique em **Aplicar experimento**.
+
+Pequenos ajustes de raio preservam a massa e a temperatura. Por exemplo, aumentar o raio solar em 20% eleva a luminosidade em 44%. Ao arrastar a luminosidade, a temperatura muda primeiro. Se os valores se afastarem muito da sequência principal, a bancada corrige as outras medidas só até a margem permitida. Para voltar à configuração anterior durante o arraste, retorne ao ponto de partida antes de soltar o mouse.
+
+Digite a massa, o raio, a temperatura ou a rotação para fazer ajustes livres. Para simular uma gigante que cresce e esfria, use **Evolução estelar**. A tabela compara o início do experimento com a previsão ou o estado atual. Abra [Energia e temperatura](#energia-e-temperatura) para acompanhar um planeta ou uma lua.
 
 A bancada usa sempre o **modo livre**. Você pode ultrapassar a velocidade de rotação que causaria a ruptura da estrela. O modelo calcula a luminosidade pelo raio e pela temperatura efetiva. Ao expandir a estrela, confira quais corpos serão absorvidos antes de aplicar. Os corpos dinâmicos transferem massa e momento ao centro. As luas de catálogo saem com o planeta hospedeiro. Erupções, arcos, ejeções de plasma e achatamento são ilustrativos.
 
@@ -504,7 +508,7 @@ No modo livre, a intensidade expulsa 20%, 50% ou 80% da massa central. Se houver
 
 ### Buracos negros e captura de matéria
 
-Para comparar as órbitas, abra **Dados e ajustes da estrela → Corpo central → Buraco negro**. Com **Manter massa atual** marcado, experimente **Aplicar instantaneamente** ou [**Assistir ao colapso**](../images/colapso-estelar.png). A sequência de oito segundos mostra a contração, a rotação do plasma e a distorção da luz. As duas opções dão o mesmo resultado físico. Selecione **Ver órbitas** e avance alguns dias. Depois desfaça, desmarque a opção de manter a massa e repita com 2 M☉.
+Para comparar as órbitas, abra **Dados e ajustes da estrela → Corpo central → Buraco negro**. Sem alterar a massa, experimente **Aplicar instantaneamente** ou [**Assistir ao colapso**](../images/colapso-estelar.png). A sequência de oito segundos mostra a contração, a rotação do plasma e a distorção da luz. As duas opções dão o mesmo resultado físico. Selecione **Ver órbitas** e avance alguns dias. Depois desfaça, digite 2 M☉ no campo de massa e repita.
 
 Para [ver uma estrela ser consumida](../images/acrecao-estelar.png), comece com o Sol ainda como estrela. Abra **Experimentos → Encontro com buraco negro**, mantenha **Novo buraco negro** com 5 M☉ e escolha **Captura**. Inicie na vista normal ou no modo cinema. Para fazer o inverso, transforme o Sol em buraco negro e escolha **Estrela solar** como participante. Também é possível trazer um corpo existente, como Júpiter.
 

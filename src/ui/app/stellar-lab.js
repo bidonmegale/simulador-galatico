@@ -1,4 +1,5 @@
-import { getExoplanets } from '../../infrastructure/browser/services.js';
+import { stellarAdjustments } from '../../domain/stars/adjustments.js';
+import { getExoplanets, getMainSequence } from '../../infrastructure/browser/services.js';
 import { predictAging, agingTrackPoint } from '../../domain/stars/aging.js';
 import { setupLaunch, encounterText } from './stellar-launch.js';
 import { setupBlackHoleLab, blackHoleText } from './black-hole-lab.js';
@@ -8,7 +9,12 @@ import { setupStellarBinary } from './stellar-binary.js';
 import { setupKilonova, kilonovaText } from './kilonova.js';
 import { stellarMembers } from '../../domain/stars/stellar-pair.js';
 import { systemSpan } from './binary-view.js';
-import { stellarValues, predictExperiment, luminositySolar } from '../../domain/stars/model.js';
+import {
+  photosphereLuminosity,
+  stellarValues,
+  predictExperiment,
+  luminositySolar,
+} from '../../domain/stars/model.js';
 import { KM_PER_AU } from '../../core/physics/units.js';
 
 // Um remanescente de poucos quilômetros usa uma escala visual ampliada na bancada.
@@ -92,7 +98,7 @@ export function setupStellarLab({
     return {
       kind,
       mode: /** @type {const} */ ('free'),
-      mass: field('keep').checked ? undefined : field('mass').value,
+      mass: field('mass').value,
       temperature: field('temperature').value,
       radius: field('radius').value,
       period: field('period').value,
@@ -148,6 +154,27 @@ export function setupStellarLab({
     );
     sceneState.stellarPreview.world = showEnergy(preview, captured, predicting);
   }
+  const linkedProperties = ['mass', 'radius', 'temperature', 'luminosity'];
+  let adjustments;
+  let dragStart;
+  function showAdjustments() {
+    const enabled = adjustments && field('kind').value === 'star';
+    field('link-hint').hidden = !enabled;
+    const radius = Number(field('radius').value);
+    const temperature = Number(field('temperature').value);
+    const luminosity = photosphereLuminosity(radius, temperature);
+    field('luminosity').textContent = radius > 0 && temperature > 0 ? format(luminosity) : '—';
+    for (const key of linkedProperties) {
+      const slider = field(key + '-range');
+      slider.hidden = !enabled;
+      if (!enabled) continue;
+      slider.min = adjustments.min(key);
+      slider.max = adjustments.max(key);
+      const value = key === 'luminosity' ? luminosity : Number(field(key).value);
+      if (value > 0) slider.value = Math.log10(value);
+      slider.setAttribute('aria-valuetext', format(value));
+    }
+  }
   function update() {
     const star = center(state());
     if (!star) return;
@@ -161,8 +188,7 @@ export function setupStellarLab({
     field('reset').disabled = !aging();
     timeline.disabled = appliedProgress() >= 100;
     field('photosphere').hidden = field('kind').value !== 'star';
-    field('mass').disabled = field('keep').checked;
-    if (field('keep').checked) field('mass').value = star.mass;
+    showAdjustments();
     field('guide').textContent =
       'Gravidade newtoniana. Plasma, deformação e discos ilustrativos. Nos remanescentes, a emissão é estimada e a rotação não é modelada.';
     const data = inputs();
@@ -257,8 +283,10 @@ export function setupStellarLab({
     const star = center(state());
     const original = experiment ? center(experiment.before) : star;
     const values = stellarValues(star.kind === 'star' ? star : original);
+    adjustments = stellarAdjustments(values, getMainSequence());
     field('kind').value = star.kind;
-    field('keep').checked = true;
+    field('mass').value = star.mass;
+    dragStart = null;
     for (const key of ['temperature', 'radius', 'period']) field(key).value = values[key];
     field('activity').value = experiment?.activity ?? '';
     player.showActions();
@@ -315,7 +343,22 @@ export function setupStellarLab({
     scene.dataset.area = workspace.hidden ? '' : 'stellar';
     field('tab').setAttribute('aria-expanded', String(!workspace.hidden));
   };
-  field('fields').oninput = () => {
+  field('fields').onchange = () => {
+    dragStart = null;
+  };
+  field('fields').oninput = (event) => {
+    const property = linkedProperties.find((key) => event?.target === field(key + '-range'));
+    if (adjustments && property) {
+      // Voltar com o mouse ao ponto inicial deve desfazer também as correções.
+      if (dragStart?.property !== property) {
+        dragStart = { property };
+        for (const key of ['mass', 'radius', 'temperature'])
+          dragStart[key] = Number(field(key).value) || stellarValues(center(state()))[key];
+      }
+      const values = adjustments.adjust(property, 10 ** Number(event.target.value), dragStart);
+      for (const [key, value] of Object.entries(values))
+        field(key).value = Number(value.toPrecision(10));
+    } else dragStart = null;
     editing = true;
     update();
   };

@@ -578,13 +578,38 @@
                   <option value="magnetar">Magnetar</option>
                 </select></label
               >
+              <p id="stellar-link-hint" class="field-hint">
+                Ajuste uma barra por vez. A massa, o raio e a temperatura só se compensam em
+                mudanças grandes. Digite nos campos para ajustes livres.
+              </p>
               <label>Massa · M☉<input id="stellar-mass" type="number" step="any" /></label>
-              <label><input type="checkbox" id="stellar-keep" checked /> Manter massa atual</label>
+              <input
+                id="stellar-mass-range"
+                type="range"
+                step="any"
+                aria-label="Massa em massas solares"
+              />
               <div id="stellar-photosphere">
                 <label>Raio · R☉<input id="stellar-radius" type="number" step="any" /></label>
+                <input
+                  id="stellar-radius-range"
+                  type="range"
+                  step="any"
+                  aria-label="Raio em raios solares"
+                />
                 <label
                   >Temperatura · K<input id="stellar-temperature" type="number" step="any"
                 /></label>
+                <input
+                  id="stellar-temperature-range"
+                  type="range"
+                  step="any"
+                  aria-label="Temperatura em kelvin"
+                />
+                <label for="stellar-luminosity-range"
+                  >Luminosidade · L☉<output id="stellar-luminosity"></output
+                ></label>
+                <input id="stellar-luminosity-range" type="range" step="any" />
                 <label>Rotação · dias<input id="stellar-period" type="number" step="any" /></label>
                 <label
                   >Atividade<select id="stellar-activity">

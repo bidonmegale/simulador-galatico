@@ -48,7 +48,6 @@ async function checkCollapse(page, snapshot, checkStellarCamera) {
   const original = await snapshot();
   const configure = async () => {
     await page.selectOption('#stellar-kind', 'black_hole');
-    await page.uncheck('#stellar-keep');
     await page.fill('#stellar-mass', '2');
     assert(await page.locator('#hole-collapse').isEnabled());
   };

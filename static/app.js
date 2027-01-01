@@ -2,51 +2,6 @@
 (function () {
   'use strict';
 
-  // These scripts are loaded in stages. Resolve them on demand so late assets
-  // and optional services work in the offline launcher and isolated render tests.
-  const getComets = () => window.ORBITA_COMETS;
-  const getExoplanets = () => window.OrbitaExoplanets;
-  const getGalaxyRenderer = () => window.OrbitaGalaxyRenderer;
-  const getInitial = () => window.ORBITA_INITIAL;
-  const getInterstellar = () => window.OrbitaInterstellar;
-  const getLab = () => window.OrbitaLab;
-  const getBinaryProfiles = () => window.ORBITA_BINARY_PROFILES;
-  const getPlanetRenderer = () => window.OrbitaPlanetRenderer;
-  const getStarCatalog = () => window.ORBITA_STAR_CATALOG;
-  const getTimeWorker = () => window.ORBITA_TIME_WORKER;
-  const createOrbitComparison = (before, onResult, tideSettings = undefined) =>
-    new window.OrbitaComparison(before, onResult, tideSettings);
-  const createTimePlayback = (...args) => new window.OrbitaTimePlayback(...args);
-  const createLocalSimulation = () => new window.OrbitaLocalSimulation();
-  const createPlanetRenderer = (options) => new window.OrbitaPlanetRenderer(options);
-  const createGalaxyRenderer = () => new window.OrbitaGalaxyRenderer();
-  const createGlobeControls = (canvas, options) =>
-    new window.OrbitaPlanetRenderer.GlobeControls(canvas, options);
-  const createLab = (options) => window.createOrbitaLabUI(options);
-  const createGenesis = (options) => window.createOrbitaGenesis(options);
-
-  /** @template T
-   * @param {T} value
-   * @returns {T} */
-
-  /** @param {unknown} value
-   * @param {string} label
-   * @param {number} min
-   * @param {number} max */
-  const validateNumber = (value, label, min, max) => {
-    const n = Number(value);
-    if (
-      value === null ||
-      value === '' ||
-      typeof value === 'boolean' ||
-      !Number.isFinite(n) ||
-      n < min ||
-      n > max
-    )
-      throw new Error(`${label}: valor fora do intervalo ${min} a ${max}.`);
-    return n;
-  };
-
   // Orbital state uses AU, days and solar masses. Body radii stay in km.
   // See docs/tecnica/unidades.md for reference values and compatibility rounding.
   const G = 0.0002959122082855911; // AU³ / (solar mass × day²)
@@ -90,6 +45,28 @@
   function auPerDayToMetersPerSecond(auPerDay) {
     return (auPerDay * METERS_PER_AU) / SECONDS_PER_DAY;
   }
+
+  /** @template T
+   * @param {T} value
+   * @returns {T} */
+
+  /** @param {unknown} value
+   * @param {string} label
+   * @param {number} min
+   * @param {number} max */
+  const validateNumber = (value, label, min, max) => {
+    const n = Number(value);
+    if (
+      value === null ||
+      value === '' ||
+      typeof value === 'boolean' ||
+      !Number.isFinite(n) ||
+      n < min ||
+      n > max
+    )
+      throw new Error(`${label}: valor fora do intervalo ${min} a ${max}.`);
+    return n;
+  };
 
   /** @type {Record<string,string>} */
   const colors$1 = {
@@ -241,6 +218,12 @@
   const compactKinds = ['black_hole', 'neutron_star', 'pulsar', 'magnetar'];
   const activities = ['flare', 'arc', 'cme'];
   const solarTemperatureK = 5772;
+  /** @param {number} radiusSolar
+   * @param {number} temperatureK */
+  function photosphereLuminosity(radiusSolar, temperatureK) {
+    return radiusSolar ** 2 * (temperatureK / solarTemperatureK) ** 4;
+  }
+
   // O mesmo emissor térmico ilustrativo vale para um remanescente criado
   // na bancada ou adicionado à órbita sem luminosidade no cenário antigo.
   const neutronRadiusKm = 12;
@@ -352,7 +335,7 @@
           ' dias ou escolha o modo livre.',
       );
     const luminosity_solar = validateNumber(
-      radius ** 2 * (temperature / solarTemperatureK) ** 4,
+      photosphereLuminosity(radius, temperature),
       'Luminosidade solar',
       0,
       1e8,
@@ -421,6 +404,107 @@
     if (result.mass > 600) throw new Error('A absorção ultrapassaria 600 massas solares.');
     return { result, captured };
   }
+
+  // Interpolação logarítmica entre dois tipos vizinhos, reversível em cada grandeza.
+  function interpolate(points, input, value, output) {
+    const upper = points.findIndex((point) => point[input] >= value);
+    if (upper < 0) return points.at(-1)[output];
+    if (upper === 0) return points[0][output];
+    const before = points[upper - 1];
+    const after = points[upper];
+    const fraction = Math.log(value / before[input]) / Math.log(after[input] / before[input]);
+    return before[output] * (after[output] / before[output]) ** fraction;
+  }
+
+  function stellarAdjustments(reference, sequence) {
+    // Inclua a estrela atual sem saltos e descarte vizinhas que inverteriam uma barra.
+    // Uma gigante pode ter raio maior que o de toda a sequência principal.
+    const points = [reference];
+    for (const [mass, radius, temperature] of sequence) {
+      const smaller =
+        mass < reference.mass && radius < reference.radius && temperature < reference.temperature;
+      const larger =
+        mass > reference.mass && radius > reference.radius && temperature > reference.temperature;
+      if (smaller || larger)
+        points.push({
+          mass,
+          radius,
+          temperature,
+          luminosity: photosphereLuminosity(radius, temperature),
+        });
+    }
+    if (points.length < 2 || !(reference.luminosity > 0)) return null;
+    points.sort((a, b) => a.mass - b.mass);
+    // Margens de jogabilidade em torno da curva, sem pretensão de limites físicos.
+    const radiusFactor = 1.6;
+    const temperatureFactor = 1.25;
+    const factors = {
+      radius: radiusFactor,
+      temperature: temperatureFactor,
+      luminosity: radiusFactor ** 2 * temperatureFactor ** 4,
+    };
+    function clamp(value, min, max) {
+      return Math.min(max, Math.max(min, value));
+    }
+    function adjust(key, value, current) {
+      // Desloque a massa só até a borda da faixa compatível com o pedido.
+      const mass =
+        key === 'mass'
+          ? value
+          : clamp(
+              current.mass,
+              interpolate(points, key, value / factors[key], 'mass'),
+              interpolate(points, key, value * factors[key], 'mass'),
+            );
+      const typicalRadius = interpolate(points, 'mass', mass, 'radius');
+      const typicalTemperature = interpolate(points, 'mass', mass, 'temperature');
+      const minTemperature = typicalTemperature / temperatureFactor;
+      const maxTemperature = typicalTemperature * temperatureFactor;
+      let minRadius = typicalRadius / radiusFactor;
+      let maxRadius = typicalRadius * radiusFactor;
+      if (key === 'luminosity') {
+        // Mantenha o raio se a temperatura sozinha puder fornecer a luz pedida.
+        minRadius = Math.max(minRadius, Math.sqrt(value / photosphereLuminosity(1, maxTemperature)));
+        maxRadius = Math.min(maxRadius, Math.sqrt(value / photosphereLuminosity(1, minTemperature)));
+      }
+      const radius = key === 'radius' ? value : clamp(current.radius, minRadius, maxRadius);
+      let temperature = clamp(current.temperature, minTemperature, maxTemperature);
+      if (key === 'temperature') temperature = value;
+      if (key === 'luminosity')
+        temperature =
+          typicalTemperature * (value / photosphereLuminosity(radius, typicalTemperature)) ** 0.25;
+      return { mass, radius, temperature };
+    }
+    return {
+      min: (key) => Math.log10(points[0][key]),
+      max: (key) => Math.log10(points.at(-1)[key]),
+      adjust,
+    };
+  }
+
+  // These scripts are loaded in stages. Resolve them on demand so late assets
+  // and optional services work in the offline launcher and isolated render tests.
+  const getComets = () => window.ORBITA_COMETS;
+  const getExoplanets = () => window.OrbitaExoplanets;
+  const getGalaxyRenderer = () => window.OrbitaGalaxyRenderer;
+  const getInitial = () => window.ORBITA_INITIAL;
+  const getInterstellar = () => window.OrbitaInterstellar;
+  const getLab = () => window.OrbitaLab;
+  const getMainSequence = () => window.ORBITA_MAIN_SEQUENCE;
+  const getBinaryProfiles = () => window.ORBITA_BINARY_PROFILES;
+  const getPlanetRenderer = () => window.OrbitaPlanetRenderer;
+  const getStarCatalog = () => window.ORBITA_STAR_CATALOG;
+  const getTimeWorker = () => window.ORBITA_TIME_WORKER;
+  const createOrbitComparison = (before, onResult, tideSettings = undefined) =>
+    new window.OrbitaComparison(before, onResult, tideSettings);
+  const createTimePlayback = (...args) => new window.OrbitaTimePlayback(...args);
+  const createLocalSimulation = () => new window.OrbitaLocalSimulation();
+  const createPlanetRenderer = (options) => new window.OrbitaPlanetRenderer(options);
+  const createGalaxyRenderer = () => new window.OrbitaGalaxyRenderer();
+  const createGlobeControls = (canvas, options) =>
+    new window.OrbitaPlanetRenderer.GlobeControls(canvas, options);
+  const createLab = (options) => window.createOrbitaLabUI(options);
+  const createGenesis = (options) => window.createOrbitaGenesis(options);
 
   /** @import {CelestialBody} from '../../types/simulation' */
 
@@ -6165,7 +6249,7 @@
       return {
         kind,
         mode: /** @type {const} */ ('free'),
-        mass: field('keep').checked ? undefined : field('mass').value,
+        mass: field('mass').value,
         temperature: field('temperature').value,
         radius: field('radius').value,
         period: field('period').value,
@@ -6221,6 +6305,27 @@
       );
       sceneState.stellarPreview.world = showEnergy(preview, captured, predicting);
     }
+    const linkedProperties = ['mass', 'radius', 'temperature', 'luminosity'];
+    let adjustments;
+    let dragStart;
+    function showAdjustments() {
+      const enabled = adjustments && field('kind').value === 'star';
+      field('link-hint').hidden = !enabled;
+      const radius = Number(field('radius').value);
+      const temperature = Number(field('temperature').value);
+      const luminosity = photosphereLuminosity(radius, temperature);
+      field('luminosity').textContent = radius > 0 && temperature > 0 ? format(luminosity) : '—';
+      for (const key of linkedProperties) {
+        const slider = field(key + '-range');
+        slider.hidden = !enabled;
+        if (!enabled) continue;
+        slider.min = adjustments.min(key);
+        slider.max = adjustments.max(key);
+        const value = key === 'luminosity' ? luminosity : Number(field(key).value);
+        if (value > 0) slider.value = Math.log10(value);
+        slider.setAttribute('aria-valuetext', format(value));
+      }
+    }
     function update() {
       const star = center(state());
       if (!star) return;
@@ -6234,8 +6339,7 @@
       field('reset').disabled = !aging();
       timeline.disabled = appliedProgress() >= 100;
       field('photosphere').hidden = field('kind').value !== 'star';
-      field('mass').disabled = field('keep').checked;
-      if (field('keep').checked) field('mass').value = star.mass;
+      showAdjustments();
       field('guide').textContent =
         'Gravidade newtoniana. Plasma, deformação e discos ilustrativos. Nos remanescentes, a emissão é estimada e a rotação não é modelada.';
       const data = inputs();
@@ -6330,8 +6434,10 @@
       const star = center(state());
       const original = experiment ? center(experiment.before) : star;
       const values = stellarValues(star.kind === 'star' ? star : original);
+      adjustments = stellarAdjustments(values, getMainSequence());
       field('kind').value = star.kind;
-      field('keep').checked = true;
+      field('mass').value = star.mass;
+      dragStart = null;
       for (const key of ['temperature', 'radius', 'period']) field(key).value = values[key];
       field('activity').value = experiment?.activity ?? '';
       player.showActions();
@@ -6388,7 +6494,22 @@
       scene.dataset.area = workspace.hidden ? '' : 'stellar';
       field('tab').setAttribute('aria-expanded', String(!workspace.hidden));
     };
-    field('fields').oninput = () => {
+    field('fields').onchange = () => {
+      dragStart = null;
+    };
+    field('fields').oninput = (event) => {
+      const property = linkedProperties.find((key) => event?.target === field(key + '-range'));
+      if (adjustments && property) {
+        // Voltar com o mouse ao ponto inicial deve desfazer também as correções.
+        if (dragStart?.property !== property) {
+          dragStart = { property };
+          for (const key of ['mass', 'radius', 'temperature'])
+            dragStart[key] = Number(field(key).value) || stellarValues(center(state()))[key];
+        }
+        const values = adjustments.adjust(property, 10 ** Number(event.target.value), dragStart);
+        for (const [key, value] of Object.entries(values))
+          field(key).value = Number(value.toPrecision(10));
+      } else dragStart = null;
       editing = true;
       update();
     };

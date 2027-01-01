@@ -72,6 +72,7 @@
 
   const compactKinds = ['black_hole', 'neutron_star', 'pulsar', 'magnetar'];
   const solarTemperatureK = 5772;
+
   // O mesmo emissor térmico ilustrativo vale para um remanescente criado
   // na bancada ou adicionado à órbita sem luminosidade no cenário antigo.
   const neutronRadiusKm = 12;

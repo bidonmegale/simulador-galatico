@@ -240,6 +240,12 @@
   const compactKinds = ['black_hole', 'neutron_star', 'pulsar', 'magnetar'];
   const activities = ['flare', 'arc', 'cme'];
   const solarTemperatureK = 5772;
+  /** @param {number} radiusSolar
+   * @param {number} temperatureK */
+  function photosphereLuminosity(radiusSolar, temperatureK) {
+    return radiusSolar ** 2 * (temperatureK / solarTemperatureK) ** 4;
+  }
+
   // O mesmo emissor térmico ilustrativo vale para um remanescente criado
   // na bancada ou adicionado à órbita sem luminosidade no cenário antigo.
   const neutronRadiusKm = 12;
@@ -336,7 +342,7 @@
           ' dias ou escolha o modo livre.',
       );
     const luminosity_solar = validateNumber(
-      radius ** 2 * (temperature / solarTemperatureK) ** 4,
+      photosphereLuminosity(radius, temperature),
       'Luminosidade solar',
       0,
       1e8,
