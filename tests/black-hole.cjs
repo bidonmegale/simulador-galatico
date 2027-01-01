@@ -6,7 +6,7 @@ const {
   accretionAt,
   encounterLimits,
 } = require('../src/domain/stars/accretion.js');
-const { predictBlackHoleEncounter } = require('../src/domain/stars/black-hole.js');
+const { canApproach, predictBlackHoleEncounter } = require('../src/domain/stars/black-hole.js');
 const { G, KM_PER_AU } = require('../src/core/physics/units.js');
 
 const env = { window: {}, performance: { now: () => 0 }, console };
@@ -99,6 +99,9 @@ const initial = sim.request('state');
 const jupiter = initial.bodies.find((b) => b.name === 'Júpiter');
 const shot = { projectile: 'existing', source: jupiter.id };
 const bare = sim.request('stellar', hole);
+assert(!canApproach(center(initial), jupiter));
+assert(canApproach(center(bare), jupiter));
+assert(!canApproach(center(bare), center(bare)));
 assert(!center(bare).accretion);
 const split = run(sim, { ...shot, periapsis: 0.7, speedRatio: 1 });
 const report = split.stellar_experiment.blackHole;

@@ -303,7 +303,7 @@ export function createGalaxyController({
     let body = simulationSession.snapshot?.bodies.find((b) => b.id === navigationState.selected);
     // Todas as companheiras abrem a mesma bancada e o mesmo histórico.
     if (body?.binary_companion) {
-      body = simulationSession.snapshot.bodies.find((b) => b.id === 'sun' && b.kind === 'star');
+      body = simulationSession.snapshot.bodies.find((b) => b.id === 'sun');
       if (!body) return;
       navigationState.selected = body.id;
       buildList();

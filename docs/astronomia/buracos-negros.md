@@ -17,6 +17,10 @@ Chamamos de periastro a menor distância entre os centros na trajetória que o p
 - No jogo, a massa se distribui uniformemente em energia específica entre `ε − Δε` e `ε + Δε`, onde `ε = v²/2 − G(M + m)/r` é a energia orbital relativa por unidade de massa reduzida. A parcela com energia negativa permanece ligada. Se a velocidade de entrada coincide com a de escape, a regra dá metade da massa para cada destino. A matéria livre sai do balanço do sistema com a velocidade do baricentro. Os fragmentos visíveis representam esse saldo em conjunto.
 - Acima dos dois limites, o par continua a trajetória. Velocidade inferior à de escape produz uma órbita ligada. Uma trajetória parabólica ou hiperbólica permite a saída do par. Outros corpos ainda podem perturbar a órbita.
 
+## Alimentação contínua
+
+O jogo adota como referência um [vento solar](https://sites.astro.caltech.edu/~lah/review/winds-and-magnetospheres_owocki.pdf#page=10) de 400 km/s e 10⁻¹⁴ massas solares por ano, escalado pela massa da doadora. Só a parcela capturada entra no balanço. Quando a estrela preenche o [lóbulo de Roche pela aproximação de Eggleton](https://academic.oup.com/mnras/article/507/2/2659/6346551), o fluxo cresce com o quadrado do excesso relativo de raio. O limite de 0,1% da massa por dia e a contração da doadora são escolhas ilustrativas do jogo.
+
 ## Acreção e luz
 
 A [descrição da NASA sobre o disco e a lente gravitacional](https://science.nasa.gov/universe/black-holes/anatomy/) orienta a representação. Um buraco negro isolado aparece com imagens distorcidas das estrelas de fundo. A matéria ligada forma uma faixa luminosa que passa diante da silhueta e arcos que representam a luz do lado distante. O desenho usa uma projeção ilustrativa, sem traçar geodésicas. No [cálculo da energia recebida pelos mundos](energia-estelar.md), o buraco negro e o disco contribuem com zero. Outras fontes presentes continuam emitindo.
@@ -25,4 +29,4 @@ Para tornar o consumo observável, o jogo envia 90% da parte capturada de uma es
 
 ## Dois buracos negros
 
-O jogo aproxima a fusão pelo toque dos horizontes. Soma as massas, conserva o momento linear e reúne o gás que já existia. A espiral do filme é ilustrativa. O modelo dispensa rotação, emissão de ondas gravitacionais e recuo por radiação. Na natureza essas perdas importam, como mostra a [detecção GW150914 pelo LIGO](https://ligo.org/science-summaries/GW150914/). Uma passagem sem contato no simulador pode continuar ligada por várias voltas.
+O jogo aproxima a fusão pelo toque dos horizontes. Soma as massas, conserva o momento linear e reúne o gás que já existia. O modelo dispensa rotação, emissão de ondas gravitacionais e recuo por radiação. Na natureza essas perdas importam, como mostra a [detecção GW150914 pelo LIGO](https://ligo.org/science-summaries/GW150914/). Uma passagem sem contato no simulador pode continuar ligada por várias voltas.

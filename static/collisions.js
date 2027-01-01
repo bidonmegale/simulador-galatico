@@ -599,7 +599,8 @@
       : captured
         ? other.name
         : hole.accretion?.source;
-    return { since: time, stream, disk, source: source ?? other.name };
+    const fed = (hole.accretion?.fed ?? 0) + (binary ? (other.accretion?.fed ?? 0) : 0);
+    return { since: time, stream, disk, source: source ?? other.name, ...(fed ? { fed } : {}) };
   }
 
   /** @param {ReturnType<typeof encounterLimits>} limits

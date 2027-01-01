@@ -112,10 +112,15 @@ function drawDisk(ctx, radius, front, phase, heat, pitch) {
 
 // Escala em raios visuais da silhueta. A massa em M☉ regula unicamente a
 // extensão e o brilho da imagem. O horizonte físico é calculado no domínio.
-export function drawBlackHoleLight(ctx, radius, seconds, diskMass, yaw, pitch) {
+export function drawBlackHoleLight(ctx, radius, seconds, diskMass, yaw, pitch, feeding = false) {
   // O primeiro termo deixa visível até um disco de massa planetária. O
   // segundo mantém legível o crescimento quando uma estrela alimenta o disco.
-  const heat = clamp(0.067 * Math.log10(1 + diskMass * 1e10) + 0.33 * diskMass ** 0.27, 0, 1);
+  // A escala do vento destaca um disco muito tênue sem alterar sua massa.
+  const windGlow = feeding ? Math.min(0.44, 0.12 * Math.log10(1 + diskMass * 1e20)) : 0;
+  const heat = Math.max(
+    windGlow,
+    clamp(0.067 * Math.log10(1 + diskMass * 1e10) + 0.33 * diskMass ** 0.27, 0, 1),
+  );
   ctx.save();
   ctx.rotate(-0.22 + 0.14 * Math.sin(yaw));
   lensedSky(ctx, radius, yaw);

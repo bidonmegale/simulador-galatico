@@ -1,8 +1,12 @@
-import { auPerDayToKmPerSecond } from '../../core/physics/units.js';
+import { stellarFeeding } from '../../domain/stars/stellar-feeding.js';
+import { accretionAt } from '../../domain/stars/accretion.js';
+import { SOLAR_MASS_KG, SECONDS_PER_DAY, auPerDayToKmPerSecond } from '../../core/physics/units.js';
 import { getBinaryProfiles } from '../../infrastructure/browser/services.js';
 import {
   availableCompanionName,
   stellarSystem,
+  stellarEncounters,
+  innerPerturbation,
   predictBinary,
   headOnApproach,
 } from '../../domain/stars/stellar-pair.js';
@@ -68,6 +72,7 @@ export function setupStellarBinary({
   let focusId = null;
   let adding = false;
   let busy = false;
+  let suggestedName, customName, reviewedEvent;
 
   function setSystem(next) {
     system = next;
@@ -86,8 +91,10 @@ export function setupStellarBinary({
   }
   /** @returns {import('../../types/commands').CommandData['stellar-binary']} */
   function inputs() {
+    const kind = getBinaryProfiles().profiles[model.value]?.compactKind;
     return {
       name: field('name').value,
+      compactKind: kind === 'black_hole' || kind === 'neutron_star' ? kind : undefined,
       ...(getBinaryProfiles().profiles[model.value]?.brownDwarf ? { brownDwarf: true } : {}),
       mass: field('mass').value,
       radius: field('radius').value,
@@ -99,8 +106,14 @@ export function setupStellarBinary({
   }
   function chooseProfile() {
     const profile = getBinaryProfiles().profiles[model.value];
+    for (const key of ['radius', 'temperature'])
+      field(key + '-field').hidden = !!profile?.compactKind;
     if (!profile) return;
-    for (const key of ['mass', 'radius', 'temperature']) field(key).value = profile[key];
+    field('mass').value = profile.mass;
+    if (!profile.compactKind) {
+      field('radius').value = profile.radius;
+      field('temperature').value = profile.temperature;
+    }
   }
   function initialize(active) {
     const presets = getBinaryProfiles();
@@ -112,21 +125,26 @@ export function setupStellarBinary({
     );
     model.value = String(suggestion?.profile ?? 0);
     chooseProfile();
-    field('name').value = availableCompanionName(state().bodies, suggestion?.name ?? 'Companheira');
+    customName = false;
+    suggestedName = availableCompanionName(state().bodies, suggestion?.name ?? 'Companheira');
+    field('name').value = suggestedName;
     field('separation').value = active
       ? Number(Math.min(1000, systemSpan(active) * presets.separationFactor).toPrecision(6))
       : presets.separationAu;
     field('speed').value = presets.speedRatio;
     field('phase').value = suggestion?.phaseDegrees ?? presets.phaseDegrees;
-    field('reference').textContent = active
-      ? 'Separação e velocidade em relação ao baricentro das ' +
-        count +
-        ' estrelas atuais. A gravidade mútua pode alterar as órbitas.'
-      : 'Use 1× para uma órbita circular. A separação é medida entre os centros das estrelas.';
     field('create').textContent = active
-      ? 'Adicionar ' + (count + 1) + 'ª estrela'
+      ? 'Adicionar ' + (count + 1) + 'º corpo'
       : 'Criar sistema binário';
     configuredFor = [state().system_id, count].join('/');
+  }
+  function showReference(active) {
+    const count = active?.stars.length ?? 1;
+    field('reference').textContent = active
+      ? 'Separação e velocidade em relação ao baricentro dos ' +
+        count +
+        ' corpos atuais. A gravidade mútua pode alterar as órbitas.'
+      : 'Separação entre os centros de A e B. Use 1× para uma órbita circular.';
   }
   function showFlux() {
     const planets = state().bodies.filter((body) => body.kind === 'planet');
@@ -180,9 +198,9 @@ export function setupStellarBinary({
     if (shot.draft) field('mode').textContent = 'Prévia da órbita';
     else if (focused.stars.length < system.stars.length)
       field('mode').textContent =
-        focused.stars.length + ' de ' + system.stars.length + ' estrelas em foco';
+        focused.stars.length + ' de ' + system.stars.length + ' corpos em foco';
     else if (multiple)
-      field('mode').textContent = system.stars.length + ' estrelas · gravidade mútua';
+      field('mode').textContent = system.stars.length + ' corpos · gravidade mútua';
     else
       field('mode').textContent = system.inner.periodDays
         ? 'Sistema em órbita'
@@ -191,7 +209,147 @@ export function setupStellarBinary({
       ? 'O alvo marca o baricentro em foco. A linha tracejada acompanha o grupo interno. As curvas e os saltos em anos são aproximados. Avance em dias para observar as perturbações.'
       : 'O alvo marca o centro de massa. Os discos são ampliados. Arraste para girar e use a roda ou a pinça para aproximar.';
   }
+  function riskText({ i, j, outcome, transfer }) {
+    const labels = {
+      tides: 'Ruptura por marés',
+      capture: 'Colisão e captura',
+      merger: 'Fusão de buracos negros',
+      collision: 'Colisão',
+    };
+    const pair = componentLabel(i) + ' e ' + componentLabel(j);
+    let text = labels[outcome] + ' entre ' + pair + '.';
+    if (transfer) {
+      const { receiver, donor, captured, mass } = transfer;
+      text +=
+        ' O buraco negro ' +
+        componentLabel(receiver) +
+        ' pode capturar ' +
+        format(captured) +
+        ' M☉ de ' +
+        componentLabel(donor) +
+        '.';
+      if (mass > captured) text += ' Cerca de ' + format(mass - captured) + ' M☉ escapariam.';
+    }
+    return text;
+  }
+  function showFeeding() {
+    const panel = field('feeding');
+    const flows = stellarFeeding(system.stars);
+    panel.hidden = !flows.length;
+    if (!flows.length) return;
+    const massText = (mass) =>
+      mass < 1e-6 ? format(mass * SOLAR_MASS_KG) + ' kg' : format(mass) + ' M☉';
+    const lines = [];
+    for (const { donor, hole, rate, filling, onsetAu, overflow } of flows) {
+      lines.push(
+        donor.name +
+          ' → ' +
+          hole.name +
+          ' · ' +
+          (overflow ? 'Transbordamento de Roche' : 'Captura de vento estelar'),
+      );
+      lines.push('Taxa estimada · ' + massText(rate / SECONDS_PER_DAY) + '/s');
+      lines.push(
+        'Lóbulo de Roche · ' +
+          format(100 * filling) +
+          '% preenchido. Fluxo intenso abaixo de ' +
+          format(onsetAu) +
+          ' UA.',
+      );
+    }
+    if (!shot.draft) {
+      for (const hole of new Set(flows.map((flow) => flow.hole))) {
+        const gas = accretionAt(hole, state().time);
+        lines.push(
+          hole.name +
+            ' · Recebido ' +
+            massText(hole.accretion?.fed ?? 0) +
+            ' · Disco ' +
+            massText(gas.disk),
+        );
+      }
+    }
+    if (shot.draft)
+      lines.push('Prévia · avance o relógio após criar o sistema para acompanhar a captura.');
+    panel.textContent = lines.join('\n');
+  }
+  function showForecast() {
+    showFeeding();
+    const risks = stellarEncounters(system.stars);
+    const forecast = field('forecast');
+    forecast.dataset.risk = String(!!risks.length);
+    const orbit = focused.orbits.at(-1);
+    const index = focused.orbits.length - 1;
+    const messages = [];
+    const multiple = system.stars.length > 2;
+    const involvesFocus = risks.some(({ i, j }) => i <= index && j === index + 1);
+    if (!involvesFocus) {
+      const path = orbit.periodDays
+        ? orbit.eccentricity < 1e-6
+          ? 'órbita circular'
+          : 'órbita elíptica'
+        : 'trajetória de escape';
+      messages.push(orbitLabel(index) + ' · ' + path + '.');
+    }
+    if (risks.length) {
+      messages.push('Risco de encontro.', ...risks.map(riskText));
+      messages.push(
+        state().collisions ? 'Avance em dias para acompanhar.' : 'Colisões desativadas no cenário.',
+      );
+    } else {
+      messages.push('Sem colisão prevista.');
+    }
+    if (shot.draft) {
+      const change = auPerDayToKmPerSecond(orbit.speed * orbit.fraction);
+      messages.push(
+        'A inclusão desvia a trajetória de ' +
+          (multiple ? 'cada corpo anterior' : 'A') +
+          ' e muda sua velocidade em ' +
+          format(change) +
+          ' km/s.',
+      );
+      const body = orbit.companion;
+      if (body.kind !== 'star')
+        messages.push(
+          (body.kind === 'black_hole' ? 'Horizonte' : 'Raio') +
+            ' · ' +
+            format(body.radius) +
+            ' km.',
+        );
+    }
+    if (multiple)
+      messages.push(
+        'Desvio da órbita de A e B · a perturbação externa equivale a ' +
+          format(100 * innerPerturbation(system.stars)) +
+          '% da atração mútua agora. As previsões por par podem mudar.',
+      );
+    forecast.textContent = messages.join(' ');
+  }
+  function showLastEvent(snapshot) {
+    const before = snapshot.stellar_experiment?.before;
+    const event =
+      before &&
+      snapshot.events.findLast(
+        (e) =>
+          e.number > before.collision_count &&
+          e.removed?.startsWith('stellar-companion-') &&
+          (e.survivor === 'sun' || e.survivor.startsWith('stellar-companion-')),
+      );
+    const notice = field('last-event');
+    notice.hidden = !event;
+    if (!event) return null;
+    const survivor = snapshot.bodies.find((b) => b.id === event.survivor);
+    notice.textContent =
+      'Último encontro · ' +
+      event.names.join(' + ') +
+      (survivor
+        ? ' · Massa atual de ' + survivor.name + ' · ' + format(survivor.mass) + ' M☉'
+        : '') +
+      (event.ejected_mass_solar ? ' · Ejeção de ' + format(event.ejected_mass_solar) + ' M☉' : '');
+    return event.id;
+  }
   function describe() {
+    showForecast();
     const { distanceAu, periodDays, speed, eccentricity } = focused.orbits.at(-1);
     showFocus();
     field('title').textContent = system.stars
@@ -218,6 +376,12 @@ export function setupStellarBinary({
       ? 'Enquadrar sistema na vista orbital'
       : 'Enquadrar par na vista orbital';
     field('impact').textContent = multiple ? 'Provocar colisão de A e B' : 'Provocar colisão';
+    const compact = system.stars.slice(0, 2).some((body) => body.kind !== 'star');
+    if (compact) {
+      field('impact').hidden = field('impact-hint').hidden = true;
+      field('add').hidden = false;
+      return;
+    }
     field('impact').hidden = !!state().stellar_experiment?.beforeBinaryImpact;
     field('add').hidden = field('impact').hidden && !impact;
     field('impact-hint').hidden = !!impact;
@@ -254,6 +418,7 @@ export function setupStellarBinary({
     if (!action.open || action.hidden) return;
     const snapshot = state();
     const active = stellarSystem(snapshot.bodies);
+    const lastEvent = showLastEvent(snapshot);
     const prior = snapshot.stellar_experiment?.beforeBinaryImpact;
     const impact =
       prior &&
@@ -269,10 +434,25 @@ export function setupStellarBinary({
     field('cancel').hidden = !adding;
     field('live').hidden = shot.draft;
     field('outcome').hidden = !impact || adding;
+    field('feeding').hidden = true;
+    field('forecast').textContent = '';
     field('warning').textContent = '';
     field('readings').hidden = field('guide').hidden = true;
     if (sceneState.stellarShot === shot) sceneState.stellarShot = null;
+    field('restart').hidden = true;
+    if (!active && !impact && lastEvent && lastEvent !== reviewedEvent) {
+      // Após o encontro, mostrar o remanescente até o jogador pedir uma nova prévia.
+      field('fields').hidden = field('create').hidden = true;
+      field('restart').hidden = false;
+      field('restart').onclick = () => {
+        reviewedEvent = lastEvent;
+        configuredFor = null;
+        update();
+      };
+      return;
+    }
     if (impact && !adding) {
+      field('last-event').hidden = true;
       showMerger(impact);
       field('restore').textContent = active
         ? '↶ Restaurar o sistema anterior'
@@ -282,6 +462,7 @@ export function setupStellarBinary({
     try {
       if (shot.draft && configuredFor !== [snapshot.system_id, active?.stars.length ?? 1].join('/'))
         initialize(active);
+      if (shot.draft) showReference(active);
       setSystem(shot.draft ? predictBinary(snapshot.bodies, inputs()) : active);
       describe();
       sceneState.stellarShot = shot;
@@ -327,8 +508,17 @@ export function setupStellarBinary({
     update();
   };
   field('fields').oninput = ({ target }) => {
-    if (target === model) chooseProfile();
-    else if (['mass', 'radius', 'temperature'].some((name) => field(name) === target))
+    if (target === model) {
+      chooseProfile();
+      const profile = getBinaryProfiles().profiles[model.value];
+      if (profile?.compactKind && !customName)
+        field('name').value = availableCompanionName(state().bodies, profile.label);
+      else if (!customName) field('name').value = suggestedName;
+    } else if (target === field('name')) customName = true;
+    else if (
+      !getBinaryProfiles().profiles[model.value]?.compactKind &&
+      ['mass', 'radius', 'temperature'].some((name) => field(name) === target)
+    )
       model.value = 'custom';
     update();
   };
@@ -340,6 +530,7 @@ export function setupStellarBinary({
     $('stellar-climate-tab').click();
     $('stellar-energy').scrollIntoView({ block: 'start' });
   };
+  field('hour').onclick = () => advance(1 / 24, field('steps'));
   field('day').onclick = () => advance(1, field('steps'));
   field('frame').onclick = () => frameSystem(system);
   field('restore').onclick = () => $('stellar-undo').click();

@@ -191,6 +191,14 @@ Cada intervenção parte do estado atual da estrela selecionada e mantém o sist
 
 **Teste de regressão dos sistemas múltiplos** — criar um sistema binário, acompanhar as órbitas, provocar uma colisão e desfazer. Conferir a recuperação das duas estrelas, dos planetas e do relógio.
 
+### Companheiras compactas em 01/01/2027
+
+A revisão da etapa 6 integrou o [buraco negro e a estrela de nêutrons](../manual/README.md#sistema-binário) ao par e ao grupo. O objetivo foi deixar a trajetória determinar o encontro. A bancada retirou a mira separada e preservou o colapso central. A [previsão](../tecnica/arquitetura.md#encontros-e-acreção) identifica os pares em risco e estima a captura por marés. A revisão seguinte incluiu [vento e transbordamento](../astronomia/buracos-negros.md#alimentação-contínua). O teste confirmou vento a 0,06 UA e transferência intensa a 0,019 UA com 11 M☉ e a 0,04 UA com 100 M☉, incluindo conservação de massa e reabertura.
+
+O [teste orbital](../../tests/stellar-binary.cjs) conferiu a composição do trio, o desvio, as trajetórias de escape, as massas após a captura e a reabertura. O [teste da interface em Node](../../tests/ui-earth.cjs) confirmou a mudança dos avisos e a restauração do Sol após dois avanços de um dia. Em pares isolados a 0,0001 UA e 0,02× da velocidade circular, o teste local confirmou a captura da estrela de nêutrons pelo buraco negro, a colisão entre duas estrelas de nêutrons e a fusão de dois buracos negros. As massas reabertas foram 6,4, 2,75 e 10 M☉, respectivamente.
+
+Passaram a montagem offline, as 58 suítes de `node tests/run.cjs`, a verificação de tipos, o ESLint, o Prettier dos arquivos alterados e o Knip. Os roteiros de navegador foram ajustados sem execução.
+
 ### Sistema binário em 30/12/2026
 
 O [manual](../manual/README.md#sistema-binário) mostra a configuração, as órbitas, o fluxo do par e o retorno ao estado anterior à colisão. Com o Sol e uma companheira de 0,6 M☉ a 0,12 UA, a volta inicial leva 12,004 dias. O [modelo](../tecnica/arquitetura.md#sistemas-binários) mantém as duas fontes independentes e preserva os cenários antigos. A [aproximação de longo prazo](../astronomia/energia-estelar.md#sistemas-binários) não garante estabilidade. A queda frontal já permitia testar a fusão do par. Naquela revisão, o cenário com anã marrom ainda estava pendente.

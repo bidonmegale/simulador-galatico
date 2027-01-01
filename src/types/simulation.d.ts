@@ -56,6 +56,9 @@ interface Stream {
 }
 /** A massa gravitacional do corpo já inclui estes dois reservatórios, em M☉. */
 export interface Accretion {
+  /** Alimentação contínua acumulada em massas solares e resíduo de arredondamento. */
+  fed?: number;
+  pending?: number;
   since: number;
   stream: number;
   disk: number;

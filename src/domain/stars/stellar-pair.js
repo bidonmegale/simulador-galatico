@@ -3,6 +3,8 @@ import { cross, dot, mapVector } from '../../core/math/vectors.js';
 import { G, KM_PER_AU, SOLAR_RADIUS_KM, degreesToRadians } from '../../core/physics/units.js';
 import { validateNumber } from '../../core/validation.js';
 import { predictStar, luminositySolar } from './model.js';
+import { stellarSource } from './radiation.js';
+import { encounterLimits, massTransfer } from './accretion.js';
 import { brownDwarfMass } from './merger.js';
 
 /** @typedef {Pick<CelestialBody, 'mass'|'position'|'velocity'>} Barycenter */
@@ -60,7 +62,7 @@ function describePair(primary, companion) {
 export function stellarMembers(bodies) {
   if (!bodies.some((body) => body.binary_companion)) return null;
   const members = bodies.filter(
-    (b) => (b.id === 'sun' || b.binary_companion) && b.kind === 'star' && !b.catalog && b.mass > 0,
+    (b) => (b.id === 'sun' || b.binary_companion) && stellarSource(b) && !b.catalog && b.mass > 0,
   );
   return members.length >= 2 && members.some((b) => b.id === 'sun') ? members : null;
 }
@@ -171,8 +173,9 @@ export function availableCompanionName(bodies, base) {
 }
 
 /** @param {CelestialBody[]} bodies
- * @param {import('../../types/commands').StellarCompanionInput} input */
-export function newCompanion(bodies, input) {
+ * @param {import('../../types/commands').StellarCompanionInput} input
+ * @param {'black_hole'|'neutron_star'} [compactKind] */
+export function newCompanion(bodies, input, compactKind) {
   const name = typeof input.name === 'string' ? input.name.trim() : '';
   if (!name || name.length > 40) throw new Error('Use um nome de 1 a 40 caracteres.');
   const duplicate = bodies.find((b) => b.name.toLowerCase() === name.toLowerCase());
@@ -200,7 +203,7 @@ export function newCompanion(bodies, input) {
       velocity: [0, 0, 0],
     },
     {
-      kind: 'star',
+      kind: compactKind ?? 'star',
       mode: 'free',
       mass,
       radius: input.radius,
@@ -215,7 +218,7 @@ export function newCompanion(bodies, input) {
  * @param {import('../../types/commands').CommandData['stellar-binary']} input */
 export function predictBinary(bodies, input) {
   const host = bodies.find((body) => body.id === 'sun');
-  if (!host || host.kind !== 'star' || !(host.mass > 0))
+  if (!host || !stellarSource(host) || !(host.mass > 0))
     throw new Error('Escolha um sistema com uma estrela central.');
   const system = stellarSystem(bodies);
   const members = system?.stars ?? [host];
@@ -223,13 +226,19 @@ export function predictBinary(bodies, input) {
     throw new Error('Já existe outra estrela fora do grupo criado na bancada.');
   if (bodies.length >= 1000 || bodies.filter((b) => !b.catalog).length >= 60)
     throw new Error('Sem espaço para mais um corpo dinâmico.');
-  const companion = newCompanion(bodies, input);
+  const { compactKind } = input;
+  if (
+    compactKind != null &&
+    (!['black_hole', 'neutron_star'].includes(compactKind) || input.brownDwarf)
+  )
+    throw new Error('Tipo de companheira inválido.');
+  const companion = newCompanion(bodies, input, compactKind);
   checkMergerLimits([...members, companion]);
   const distance = validateNumber(input.separationAu, 'Separação em UA', 0.0001, 1000);
   if (!system && distance <= (host.radius + companion.radius) / KM_PER_AU)
     throw new Error('As superfícies se tocam. Aumente a separação ou reduza os raios.');
   const phase = degreesToRadians(validateNumber(input.phaseDegrees, 'Fase em graus', -360, 360));
-  const ratio = validateNumber(input.speedRatio, 'Velocidade relativa à circular', 0.01, 1.4);
+  const ratio = validateNumber(input.speedRatio, 'Velocidade relativa à circular', 0.01, 2);
   const center = system?.center ?? host;
   const mass = center.mass + companion.mass;
   const speed = ratio * Math.sqrt((G * mass) / distance);
@@ -258,10 +267,87 @@ export function predictBinary(bodies, input) {
   }
   const preview = describeSystem(stars);
   const outer = preview.orbits[preview.orbits.length - 1];
-  if (!system && outer.periapsisAu <= outer.contactAu)
-    throw new Error('Haveria contato no periastro. Aumente a velocidade em direção a 1×.');
   // Manter os campos da prévia binária na órbita que acaba de ser configurada.
   return { ...outer, ...preview };
+}
+
+// Comparar a aceleração diferencial das companheiras externas em A e B
+// com a atração mútua do par. O fator G cancela na razão instantânea.
+/** @param {CelestialBody[]} stars */
+export function innerPerturbation(stars) {
+  const [first, second] = stars;
+  const pair = describePair(first, second);
+  const external = stars.slice(2);
+  /** @param {CelestialBody} body */
+  function attraction(body) {
+    const total = mapVector(body.position, () => 0);
+    for (const source of external) {
+      const delta = mapVector(source.position, (x, k) => x - body.position[k]);
+      const distance = Math.hypot(...delta);
+      if (!distance) continue;
+      for (let k = 0; k < 3; k++) total[k] += (source.mass * delta[k]) / distance ** 3;
+    }
+    return total;
+  }
+  const a = attraction(first),
+    b = attraction(second);
+  return (
+    (Math.hypot(...a.map((value, k) => value - b[k])) * pair.distanceAu ** 2) / pair.center.mass
+  );
+}
+
+/** Cada par usa os vetores relativos reais. O baricentro de uma órbita externa
+ * não representa uma superfície. Perturbações podem mudar o próximo periastro.
+ * @param {CelestialBody[]} stars */
+export function stellarEncounters(stars) {
+  const risks = [];
+  for (let i = 0; i < stars.length; i++) {
+    for (let j = i + 1; j < stars.length; j++) {
+      const first = stars[i],
+        second = stars[j];
+      const pair = describePair(first, second);
+      const limits =
+        first.kind === 'black_hole' || second.kind === 'black_hole'
+          ? encounterLimits(first, second)
+          : null;
+      const limitAu = limits ? limits.thresholdKm / KM_PER_AU : pair.contactAu;
+      if (pair.distanceAu > limitAu) {
+        if (pair.periapsisAu > limitAu) continue;
+        // Em uma trajetória aberta de saída o periastro já passou.
+        if (
+          pair.speed ** 2 >= (2 * G * pair.center.mass) / pair.distanceAu &&
+          dot(pair.separation, pair.relative) > 0
+        )
+          continue;
+      }
+      const energy = pair.speed ** 2 / 2 - (G * pair.center.mass) / pair.distanceAu;
+      const transfer =
+        limits && !limits.binary
+          ? {
+              receiver: limits.hole === first ? i : j,
+              donor: limits.other === first ? i : j,
+              captured: massTransfer(limits, pair.periapsisAu * KM_PER_AU, energy),
+              mass: limits.other.mass,
+            }
+          : null;
+      risks.push({
+        i,
+        j,
+        periapsisAu: pair.periapsisAu,
+        limitAu,
+        transfer,
+        outcome:
+          pair.periapsisAu > pair.contactAu
+            ? 'tides'
+            : transfer
+              ? 'capture'
+              : limits
+                ? 'merger'
+                : 'collision',
+      });
+    }
+  }
+  return risks;
 }
 
 /** Queda radial com a velocidade de escape, mantendo o momento do par.

@@ -5808,14 +5808,14 @@ body.genesis-active > :not(#universe, #genesis, #webgl-required) {
 #stellar-controls #stellar-energy-note {
   color: #ffcf94;
 }
-:is(#stellar-fields, #shot-fields, #nova-fields, #hole-fields) label {
+:is(#stellar-fields, #shot-fields, #nova-fields) label {
   display: flex;
   align-items: center;
   gap: 6px;
   justify-content: space-between;
   margin-bottom: 7px;
 }
-:is(#stellar-fields, #shot-fields, #nova-fields, #hole-fields) :is(select, input[type='number']) {
+:is(#stellar-fields, #shot-fields, #nova-fields) :is(select, input[type='number']) {
   width: 53%;
   min-width: 0;
   background: #090f1d;
@@ -5958,7 +5958,6 @@ body:has(#lab-dialog.stellar-active) #webgl-required:not([hidden]) {
 #nova-player .wide,
 #shot-action .wide,
 #kilo-action .wide,
-#hole-action .wide,
 #hole-collapse {
   margin: 5px 0;
 }
@@ -5966,8 +5965,7 @@ body:has(#lab-dialog.stellar-active) #webgl-required:not([hidden]) {
   color: #90e9df;
   font-variant-numeric: tabular-nums;
 }
-#shot-fields label,
-#hole-fields label {
+#shot-fields label {
   font-size: 12px;
 }
 #shot-fields :disabled {
@@ -6028,7 +6026,7 @@ body.genesis-active #webgl-required {
   color: #a9dbca;
   padding: 5px 0;
 }
-#lab-dialog :is(#shot-action, #hole-action, #kilo-action) .field-hint {
+#lab-dialog :is(#shot-action, #kilo-action) .field-hint {
   line-height: 1.35;
   margin: 6px 0;
 }
@@ -6162,6 +6160,17 @@ body.genesis-active #webgl-required {
   width: 100%;
 }
 #binary-fields,
+#binary-feeding {
+  color: #ffdbb0;
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-line;
+  padding: 9px 11px;
+  border-left: 2px solid #ffb267;
+  background: #f8993910;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
 #binary-radiation {
   scroll-margin-top: 54px;
 }
@@ -6218,6 +6227,17 @@ body.genesis-active #webgl-required {
   margin: 0;
   color: #eff8ff;
 }
+#binary-feeding {
+  color: #ffdbb0;
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-line;
+  padding: 9px 11px;
+  border-left: 2px solid #ffb267;
+  background: #f8993910;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
 #binary-radiation {
   margin: 10px 0;
   font-size: 11px;
@@ -6264,6 +6284,10 @@ body.genesis-active #webgl-required {
 #binary-impact:hover {
   background: #844d3885;
 }
+#binary-action .binary-grid label[hidden] {
+  display: none;
+}
+#stellar-controls #binary-forecast[data-risk='true'],
 #stellar-controls #binary-warning {
   color: #ffca86;
 }
@@ -6285,12 +6309,10 @@ body.genesis-active #webgl-required {
   }
 }
 
-#hole-action,
 #stellar-report {
   scroll-margin-top: 48px;
 }
-#hole-inventory,
-#hole-preview {
+#hole-inventory {
   margin-block: 10px;
   padding: 11px;
   border: 1px solid #ffce8e36;
@@ -6300,7 +6322,7 @@ body.genesis-active #webgl-required {
   font-variant-numeric: tabular-nums;
   line-height: 1.45;
 }
-:is(#hole-inventory, #hole-preview) strong {
+#hole-inventory strong {
   color: #ffcf94;
   overflow-wrap: anywhere;
 }
@@ -6320,27 +6342,17 @@ body.genesis-active #webgl-required {
   margin: 0;
   color: #e4f4ff;
 }
-#hole-presets,
 #hole-steps,
 #stellar-steps {
   display: flex;
   gap: 4px;
   margin-top: 8px;
 }
-:is(#hole-presets, #hole-steps, #stellar-steps) button {
+:is(#hole-steps, #stellar-steps) button {
   flex: 1;
   min-width: 0;
   padding: 8px 3px;
   font-size: 12px;
-}
-#stellar-controls #hole-preview p {
-  margin: 5px 0 0;
-}
-#stellar-controls #hole-balance {
-  color: #a6ebdd;
-}
-#stellar-controls #hole-scale {
-  font-size: 11px;
 }
 #genesis[data-stellar='true'] #genesis-progress {
   display: none;

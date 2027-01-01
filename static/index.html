@@ -649,8 +649,10 @@
               <label>Nome<input id="binary-name" type="text" maxlength="40" /></label>
               <div class="binary-grid">
                 <label>Massa · M☉<input id="binary-mass" type="number" step="any" /></label>
-                <label>Raio · R☉<input id="binary-radius" type="number" step="any" /></label>
-                <label
+                <label id="binary-radius-field"
+                  >Raio · R☉<input id="binary-radius" type="number" step="any"
+                /></label>
+                <label id="binary-temperature-field"
                   >Temperatura · K<input id="binary-temperature" type="number" step="any"
                 /></label>
                 <label
@@ -662,7 +664,7 @@
                     type="number"
                     step="0.01"
                     min="0.01"
-                    max="1.4"
+                    max="2"
                 /></label>
                 <label>Fase inicial · °<input id="binary-phase" type="number" step="any" /></label>
               </div>
@@ -670,6 +672,12 @@
                 Use 1× para uma órbita circular. A separação é medida entre os centros das estrelas.
               </p>
             </div>
+            <p id="binary-last-event" role="status" hidden></p>
+            <button class="secondary wide" id="binary-restart" hidden>
+              Adicionar nova companheira
+            </button>
+            <div id="binary-feeding" hidden></div>
+            <p id="binary-forecast" class="field-hint" role="status"></p>
             <p id="binary-warning" role="alert"></p>
             <div id="binary-readings">
               <div id="binary-summary">
@@ -680,7 +688,7 @@
                 ></label>
                 <dl>
                   <div>
-                    <dt>Separação</dt>
+                    <dt>Separação estelar</dt>
                     <dd id="binary-distance"></dd>
                   </div>
                   <div>
@@ -716,11 +724,12 @@
             <button class="secondary wide" id="binary-cancel" hidden>Cancelar prévia</button>
             <div id="binary-live" hidden>
               <div id="binary-steps">
+                <button class="secondary" id="binary-hour">+1 h</button>
                 <button class="secondary" id="binary-day">+1 dia</button>
                 <button class="secondary" id="binary-quarter">+¼ volta</button>
                 <button class="secondary" id="binary-turn">+1 volta</button>
               </div>
-              <button class="primary wide" id="binary-add">＋ Adicionar estrela</button>
+              <button class="primary wide" id="binary-add">＋ Adicionar companheira</button>
               <button class="secondary wide" id="binary-energy">Energia e temperatura</button>
               <button class="secondary wide" id="binary-frame">
                 Enquadrar par na vista orbital
@@ -946,63 +955,6 @@
               <button class="primary wide" id="kilo-worlds">Acompanhar mundos</button>
               <button class="secondary wide" id="kilo-replay">↺ Rever quilonova</button>
             </div>
-          </details>
-          <details class="lab-action" id="hole-action" name="stellar-experiment">
-            <summary>◉ Encontro com buraco negro</summary>
-            <div id="hole-fields">
-              <label>Participante<select id="hole-source-body"></select></label>
-              <label id="hole-mass-field"
-                >Massa · M☉<input
-                  id="hole-mass"
-                  type="number"
-                  value="5"
-                  min="0.001"
-                  max="600"
-                  step="any"
-              /></label>
-              <label
-                >Periastro · × limite<input
-                  id="hole-periapsis"
-                  type="number"
-                  value="0.35"
-                  min="0"
-                  max="4"
-                  step="any"
-              /></label>
-              <label
-                >Velocidade · × escape<input
-                  id="hole-speed"
-                  type="number"
-                  value="0.85"
-                  min="0.65"
-                  max="2"
-                  step="any"
-              /></label>
-              <label
-                >Direção · °<input
-                  id="hole-direction"
-                  type="number"
-                  value="160"
-                  min="-360"
-                  max="360"
-                  step="any"
-              /></label>
-              <div id="hole-presets" role="group" aria-label="Exemplos de trajetória">
-                <button class="secondary" id="hole-deep">Captura</button>
-                <button class="secondary" id="hole-tidal">Marés</button>
-                <button class="secondary" id="hole-pass">Passagem</button>
-                <button class="secondary" id="hole-escape">Ejeção</button>
-              </div>
-            </div>
-            <div id="hole-preview" role="status">
-              <strong id="hole-outcome"></strong>
-              <p id="hole-balance"></p>
-              <p id="hole-scale"></p>
-            </div>
-            <button class="primary wide" id="hole-fire">▶ Iniciar em modo cinema</button>
-            <button class="secondary wide" id="hole-normal">Iniciar na vista normal</button>
-            <button class="secondary wide" id="hole-cancel">Cancelar mira</button>
-            <p id="hole-guide" class="field-hint"></p>
           </details>
           <div id="nova-player" hidden>
             <p id="nova-status" role="status"></p>

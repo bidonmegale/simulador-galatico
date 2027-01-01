@@ -2,7 +2,14 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const { G, KM_PER_AU, SOLAR_RADIUS_KM } = require('../src/core/physics/units.js');
-const { predictBinary, stellarPair } = require('../src/domain/stars/stellar-pair.js');
+const {
+  predictBinary,
+  stellarPair,
+  stellarSystem,
+  stellarEncounters,
+  innerPerturbation,
+} = require('../src/domain/stars/stellar-pair.js');
+const { stellarFeeding } = require('../src/domain/stars/stellar-feeding.js');
 const { irradiance } = require('../src/domain/stars/model.js');
 const { binaryTracks } = require('../src/ui/app/binary-view.js');
 
@@ -66,14 +73,114 @@ for (const invalid of [
   { name: 'Sol' },
   { phaseDegrees: Infinity },
   { separationAu: 0.001 },
-  { speedRatio: 1.5 },
-  { speedRatio: 0.1 },
+  { speedRatio: 2.1 },
+  { speedRatio: 0 },
+  { compactKind: 'planet' },
   { speedRatio: '' },
   { phaseDegrees: NaN },
 ])
   assert.throws(() => solar.request('stellar-binary', { ...input, ...invalid }));
 assert.throws(() => solar.request('stellar-binary-impact'));
 assert.deepEqual(solar.request('state'), original);
+// A previsão usa os mesmos raios e limites de ruptura da integração livre.
+const compactInput = (kind, speedRatio = 1) => ({
+  ...input,
+  ...presets.profiles.find((profile) => profile.compactKind === kind),
+  name: kind,
+  speedRatio,
+});
+// No par destacado o vento é mensurável em kg, mas a massa recebida em
+// um dia ainda é menor que a resolução numérica da massa solar.
+for (const [mass, closeAu] of [
+  [11, 0.019],
+  [100, 0.04],
+]) {
+  for (const separationAu of [0.06, closeAu]) {
+    const run = new Simulation();
+    const setup = run.request('stellar-binary', {
+      ...compactInput('black_hole'),
+      mass,
+      separationAu,
+    });
+    const [flow] = stellarFeeding(stellarSystem(setup.bodies).stars);
+    assert(flow.onsetAu > closeAu && flow.onsetAu < 0.06);
+    assert.equal(flow.overflow > 0, separationAu === closeAu);
+    assert(flow.rate > 0 && !flow.hole.accretion);
+    const result = run.request('lab-step', { days: 1 });
+    const { primary, companion } = pairOf(result);
+    const gas = companion.accretion;
+    assert(gas.disk > 0 && gas.fed >= gas.disk);
+    near(primary.mass + companion.mass, 1 + mass, 1e-11);
+    if (flow.overflow) {
+      assert(primary.mass < 1 && primary.radius < host.radius);
+      near(1 - primary.mass, gas.fed, 1e-11);
+      near(companion.mass - mass, gas.fed, 1e-11);
+    } else {
+      assert(gas.fed < 1e-15);
+      assert.equal(primary.radius, host.radius);
+    }
+    assert.deepEqual(copy(pairOf(stored(result)).companion.accretion), copy(gas));
+    assert.deepEqual(vectors(run.request('stellar-undo')), vectors(original));
+  }
+}
+const compactSystem = new Simulation();
+const blackHole = compactSystem.request('stellar-binary', compactInput('black_hole'));
+const darkPair = pairOf(stored(blackHole));
+assert.equal(darkPair.companion.kind, 'black_hole');
+assert.equal(darkPair.companion.luminosity_solar, 0);
+assert(darkPair.companion.radius > 14 && darkPair.companion.radius < 15);
+assert.equal(stellarEncounters(stellarSystem(blackHole.bodies).stars).length, 0);
+const triple = compactSystem.request('stellar-binary', {
+  ...compactInput('neutron_star'),
+  separationAu: 0.8,
+  phaseDegrees: 120,
+});
+const components = stellarSystem(stored(triple).bodies).stars;
+assert.deepEqual(
+  Array.from(components, (b) => b.kind),
+  ['star', 'black_hole', 'neutron_star'],
+);
+assert.equal(components[2].radius, 12);
+assert(innerPerturbation(components) > 0);
+assert.equal(innerPerturbation(components.slice(0, 2)), 0);
+// Um encontro entre B e C independe da distância até o baricentro de AB.
+const aimed = copy(components);
+aimed[2].position = aimed[1].position.map((x, k) => x + (k === 0 ? 0.001 : 0));
+aimed[2].velocity = aimed[1].velocity.map((x, k) => x - (k === 0 ? 2 : 0));
+assert(
+  stellarEncounters(aimed).some(
+    (risk) => risk.i === 1 && risk.j === 2 && risk.outcome === 'capture',
+  ),
+);
+aimed[2].velocity[0] += 4;
+assert(!stellarEncounters(aimed).some((risk) => risk.i === 1 && risk.j === 2));
+nearVector(stellarSystem(triple.bodies).inner.relative, darkPair.relative);
+assert.deepEqual(vectors(compactSystem.request('stellar-undo')), vectors(original));
+const escaping = predictBinary(original.bodies, compactInput('black_hole', 1.6));
+assert.equal(escaping.periodDays, null);
+assert(escaping.eccentricity > 1);
+assert.equal(stellarEncounters(escaping.stars).length, 0);
+for (const [kind, ratio, outcome] of [
+  ['black_hole', 0.32, 'tides'],
+  ['black_hole', 0.2, 'capture'],
+  ['neutron_star', 0.2, 'collision'],
+]) {
+  const run = new Simulation();
+  const setup = run.request('stellar-binary', compactInput(kind, ratio));
+  const [risk] = stellarEncounters(stellarSystem(setup.bodies).stars);
+  assert.equal(risk.outcome, outcome);
+  const result = run.request('lab-step', { days: 2 });
+  assert.equal(result.events.at(-1).removed, 'stellar-companion-1');
+  const survivor = star(stored(result));
+  if (kind === 'black_hole') {
+    assert.equal(survivor.kind, kind);
+    near(survivor.mass, 5 + risk.transfer.captured, 0.002);
+    assert.equal(survivor.accretion.source, 'Sol');
+    if (outcome === 'tides') assert(survivor.mass > 5 && survivor.mass < 6);
+    else near(survivor.mass, 6);
+  } else near(survivor.mass, 2.4);
+  assert.deepEqual(vectors(run.request('stellar-undo')), vectors(original));
+}
 const created = solar.request('stellar-binary', input);
 const pair = pairOf(created);
 assert.equal(created.bodies.length, original.bodies.length + 1);

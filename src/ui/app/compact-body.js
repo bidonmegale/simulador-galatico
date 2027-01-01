@@ -15,7 +15,7 @@ export function createCompactBodyPainter(rgba) {
     g.scale(r, r);
     const color = b.color;
     if (b.kind === 'black_hole') {
-      drawBlackHoleLight(g, r, seconds, accretionAt(b, time).disk, yaw, pitch);
+      drawBlackHoleLight(g, r, seconds, accretionAt(b, time).disk, yaw, pitch, !!b.accretion?.fed);
       g.restore();
       return;
     }

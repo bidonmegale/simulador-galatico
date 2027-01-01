@@ -26,6 +26,8 @@
       "temperature": 1600,
       "brownDwarf": true,
       "encounter": { "id": "brown-dwarf", "speed": 350, "angle": 25, "clearance": 0 }
-    }
+    },
+    { "label": "Buraco negro", "compactKind": "black_hole", "mass": 5 },
+    { "label": "Estrela de nêutrons", "compactKind": "neutron_star", "mass": 1.4 }
   ]
 }

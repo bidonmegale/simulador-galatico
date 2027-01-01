@@ -35,9 +35,7 @@ export function projectedBodyRadius(body, projection, navigationState, sceneStat
 // podem esconder um ao outro. Respeitar o tamanho físico e o centro de cada
 // estrela, reduzindo somente a ampliação e a área extra de seleção.
 export function separateStellarMarkers(items) {
-  const stars = items.filter(
-    ({ body }) => body.kind === 'star' && (body.id === 'sun' || body.binary_companion),
-  );
+  const stars = items.filter(({ body }) => body.id === 'sun' || body.binary_companion);
   if (stars.length < 2) return;
   for (const item of stars) {
     const { x, y, scale } = item.projection;

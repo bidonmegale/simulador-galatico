@@ -14,7 +14,7 @@ const waitForResult = (page, replay) =>
 // Amostrar o filme de verdade, sem incluir textos e estrelas de fundo.
 // Uma lente isolada continua visível. Só o remanescente alimentado emite
 // a faixa quente de um disco no quadro final.
-function sampleLight(collapse) {
+function sampleLight() {
   const shot = window.testApp.stateGroups.sceneState.stellarShot;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 480;
@@ -39,7 +39,7 @@ function sampleLight(collapse) {
   }
   shot.replay();
   shot.advance(0);
-  const middle = sample(collapse ? 3500 : 5000);
+  const middle = sample(3500);
   const end = sample(9000);
   return { middle, end };
 }
@@ -76,7 +76,7 @@ async function checkCollapse(page, snapshot, checkStellarCamera) {
     watched.stellar_experiment.before.bodies,
     instant.stellar_experiment.before.bodies,
   );
-  const { middle, end } = await page.evaluate(sampleLight, true);
+  const { middle, end } = await page.evaluate(sampleLight);
   assert(
     middle.warm.every((n) => n > 120),
     'Plasma em todos os quadrantes ' + middle.warm,
@@ -92,76 +92,16 @@ async function checkCollapse(page, snapshot, checkStellarCamera) {
 
 async function checkEncounter(page, snapshot) {
   const original = await snapshot();
-  await page.click('#hole-action > summary');
-  await page.waitForFunction(() => window.testApp.stateGroups.sceneState.stellarShot?.view);
-  assert.match(await page.locator('#hole-source-body option:checked').textContent(), /Júpiter/);
-  await page.fill('#hole-periapsis', '-1');
-  assert(await page.locator('#hole-fire').isDisabled());
-  await page.click('#hole-pass');
-  assert.match(await page.textContent('#hole-outcome'), /órbita ligada/);
-  await page.click('#hole-escape');
-  assert.match(await page.textContent('#hole-outcome'), /Ejeção/);
-  await page.click('#hole-deep');
-  assert.match(await page.textContent('#hole-outcome'), /Captura direta/);
-  await page.click('#hole-tidal');
-  assert.match(await page.textContent('#hole-outcome'), /Fragmentação/);
-  const preview = await page.textContent('#hole-preview');
-  await page.mouse.move(720, 310);
-  await page.mouse.wheel(0, -100);
-  await page.waitForFunction(
-    () => window.testApp.stateGroups.sceneState.stellarShot.view.zoom > 1.1,
-  );
-  await page.mouse.down();
-  await page.mouse.move(785, 346);
-  await page.mouse.up();
-  await page.waitForFunction(
-    () => Math.abs(window.testApp.stateGroups.sceneState.stellarShot.view.yaw) > 0.2,
-  );
-  assert.equal(await page.textContent('#hole-preview'), preview);
+  assert.equal(await page.locator('#hole-action').count(), 0);
+  await page.click('#binary-action > summary');
+  await page.selectOption('#binary-profile', { label: 'Estrela de nêutrons' });
+  assert(await page.locator('#binary-radius').isHidden());
+  assert.match(await page.textContent('#binary-forecast'), /órbita circular/);
+  await page.selectOption('#binary-profile', { label: 'Buraco negro' });
+  await page.fill('#binary-speed', '1.6');
+  assert.match(await page.textContent('#binary-forecast'), /escape/);
   assert.deepEqual(await snapshot(), original);
-  await page.click('#hole-normal');
-  await page.click('#nova-pause');
-  await page.click('#nova-slow');
-  assert.deepEqual(await snapshot(), original);
-  await page.click('#nova-skip');
-  await page.waitForFunction(() =>
-    document.querySelector('#nova-skip').textContent.includes('Rever encontro'),
-  );
-  const fed = await snapshot();
-  const report = fed.stellar_experiment.blackHole;
-  assert.equal(report.outcome, 'disruption');
-  assert.equal(report.captured, report.ejected);
-  assert.equal(primary(fed).accretion.disk, report.captured);
-  await page.click('#nova-skip');
-  await page.waitForFunction(() =>
-    document.querySelector('#nova-skip').textContent.includes('Pular'),
-  );
-  await page.click('#nova-skip');
-  await page.click('#nova-back');
-  assert.deepEqual(await snapshot(), fed);
-  assert(await page.locator('#hole-inventory').isVisible());
-  assert.match(await page.textContent('#hole-source'), /Júpiter/);
-  const disk = await page.textContent('#hole-disk');
-  await page.click('#hole-step');
-  await page.waitForFunction(
-    (text) => document.querySelector('#hole-disk').textContent !== text,
-    disk,
-  );
-  assert(primary(await snapshot()).radius > primary(fed).radius);
-
-  await page.click('#hole-action > summary');
-  await page.selectOption('#hole-source-body', 'black_hole');
-  await page.click('#hole-deep');
-  assert.match(await page.textContent('#hole-guide'), /sem perdas por ondas gravitacionais/);
-  assert(await page.locator('#hole-tidal').isHidden());
-  await page.click('#hole-fire');
-  await waitForResult(page, 'Pular');
-  await page.click('#genesis-replay');
-  await waitForResult(page, 'Rever encontro');
-  const merged = await snapshot();
-  assert.equal(merged.stellar_experiment.blackHole.outcome, 'merger');
-  assert.equal(primary(merged).mass, primary(fed).mass + 5);
-  await page.click('#genesis-exit');
+  await page.click('#binary-action > summary');
 }
 
 async function checkMobileBlackHole(browser) {
@@ -204,22 +144,26 @@ async function checkMobileBlackHole(browser) {
   await page.click('#genesis-exit');
   await checkCooling(page, snapshot);
   await page.click('#stellar-undo');
-  await page.click('#hole-action > summary');
-  await page.click('#hole-deep');
-  await page.click('#hole-fire');
-  await waitForResult(page, 'Rever encontro');
-  const fed = await snapshot();
-  assert.equal(primary(fed).accretion.source, 'Sol');
-  assert.equal(await page.textContent('#genesis-clock'), '9,0 s');
-  const { end } = await page.evaluate(sampleLight, false);
-  assert(end.warm.reduce((sum, n) => sum + n, 0) > 400, 'Disco visível na versão 2D');
-  await page.click('#genesis-exit');
-  assert.deepEqual(await snapshot(), fed);
-  assert.equal(await page.textContent('#hole-stream'), '0,9 M☉');
-  assert.equal(await page.textContent('#hole-disk'), '0,1 M☉');
+  await page.click('#binary-action > summary');
+  await page.selectOption('#binary-profile', { label: 'Buraco negro' });
+  await page.fill('#binary-speed', '0.32');
+  assert.match(await page.textContent('#binary-forecast'), /Ruptura por marés/);
+  await page.fill('#binary-speed', '0.2');
+  assert.match(await page.textContent('#binary-forecast'), /Colisão e captura/);
+  await page.click('#binary-create');
+  await page.waitForSelector('#binary-live');
+  await page.click('#binary-day');
+  await page.click('#binary-day');
+  await page.waitForFunction(
+    () =>
+      window.testApp.stateGroups.simulationSession.snapshot.bodies.find((b) => b.id === 'sun')
+        .kind === 'black_hole',
+  );
+  await page.click('#stellar-settings > summary');
+  const stream = await page.textContent('#hole-stream');
   assert(await page.locator('#hole-inventory').evaluate((el) => el.scrollWidth <= el.clientWidth));
   await page.click('#hole-step');
-  assert.notEqual(await page.textContent('#hole-stream'), '0,9 M☉');
+  assert.notEqual(await page.textContent('#hole-stream'), stream);
   await page.click('#stellar-undo');
   assert.equal(primary(await snapshot()).kind, 'star');
   await page.click('#nova-action > summary');

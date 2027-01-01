@@ -6,14 +6,13 @@ export function createStellarPlayer({ $, state, sceneState, genesis, renderer, r
     const kind = state()?.bodies.find((body) => body.id === 'sun')?.kind;
     const playing = sceneState.stellarShot?.sequence;
     $('stellar-settings').hidden = !!playing;
-    $('binary-action').hidden = !!playing || kind !== 'star';
+    $('binary-action').hidden = !!playing || !kind;
     $('nova-action').hidden = $('shot-action').hidden = playing || kind !== 'star';
-    $('hole-action').hidden = playing || !['star', 'black_hole'].includes(kind);
   }
   function close() {
     field('player').hidden = true;
     for (const name of ['pause', 'slow', 'skip', 'back']) field(name).onclick = null;
-    field('action').open = $('shot-action').open = $('hole-action').open = false;
+    field('action').open = $('shot-action').open = false;
     $('binary-action').open = $('kilo-action').open = false;
     sceneState.stellarShot = null;
     showActions();

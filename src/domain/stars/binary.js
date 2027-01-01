@@ -3,6 +3,7 @@ import { mapVector, dot, cross } from '../../core/math/vectors.js';
 import { G, KM_PER_AU } from '../../core/physics/units.js';
 import { driftConic } from '../../core/physics/conics.js';
 import { stellarMembers } from './stellar-pair.js';
+import { encounterLimits } from './accretion.js';
 import { neutronKind } from './kilonova.js';
 
 /** @param {CelestialBody[]} bodies */
@@ -51,7 +52,11 @@ export function binaryDrift(binary, bodies, external, days) {
   const position = mapVector(b.position, (x, k) => x - a.position[k]);
   const velocity = mapVector(vb, (v, k) => v - va[k]);
   const distance = Math.hypot(...position);
-  const contact = (a.radius + b.radius) / KM_PER_AU;
+  // Não saltar a travessia do limite de ruptura mesmo sem contato direto.
+  const contact =
+    (a.kind === 'black_hole' || b.kind === 'black_hole'
+      ? encounterLimits(a, b).thresholdKm
+      : a.radius + b.radius) / KM_PER_AU;
   if (distance <= contact) return null;
   const momentum = cross(position, velocity);
   const parameter = dot(momentum, momentum) / mu;

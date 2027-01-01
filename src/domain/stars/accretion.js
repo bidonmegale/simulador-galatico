@@ -14,7 +14,7 @@ export function schwarzschildKm(massSolar) {
 // Tempos ilustrativos em dias de simulação. A massa em trânsito já gravita
 // no centro. Só o material que chegou ao núcleo altera o raio do horizonte.
 const returnDays = 10;
-const drainDays = 60;
+export const drainDays = 60;
 
 /** @param {CelestialBody} body
  * @param {number} time */
@@ -73,7 +73,8 @@ function combinedSupply({ hole, other, binary }, captured, time) {
     : captured
       ? other.name
       : hole.accretion?.source;
-  return { since: time, stream, disk, source: source ?? other.name };
+  const fed = (hole.accretion?.fed ?? 0) + (binary ? (other.accretion?.fed ?? 0) : 0);
+  return { since: time, stream, disk, source: source ?? other.name, ...(fed ? { fed } : {}) };
 }
 
 /** @param {ReturnType<typeof encounterLimits>} limits

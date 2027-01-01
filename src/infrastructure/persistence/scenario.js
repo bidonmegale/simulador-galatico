@@ -76,7 +76,7 @@ export function parseScenario(data, { collisions, lab, expeditions }) {
     if (b.binary_companion != null) {
       if (
         b.binary_companion !== true ||
-        b.kind !== 'star' ||
+        (b.kind !== 'star' && !compactKinds.includes(b.kind)) ||
         mass <= 0 ||
         id === 'sun' ||
         b.catalog ||
@@ -86,7 +86,7 @@ export function parseScenario(data, { collisions, lab, expeditions }) {
     }
     if (
       b.brown_dwarf != null &&
-      (b.brown_dwarf !== true || !b.binary_companion || !brownDwarfMass(mass))
+      (b.kind !== 'star' || b.brown_dwarf !== true || !b.binary_companion || !brownDwarfMass(mass))
     )
       throw new Error('Anã marrom inválida.');
     let catalogFields = {};
@@ -287,6 +287,12 @@ function parseAccretion(body, mass, time) {
   const supply = {
     source,
     since: validateNumber(since, 'Início da acreção', 0, time),
+    ...(body.accretion.fed == null
+      ? {}
+      : {
+          fed: validateNumber(body.accretion.fed, 'Matéria recebida', 0, 600),
+          pending: validateNumber(body.accretion.pending ?? 0, 'Resíduo de massa', 0, 1e-12),
+        }),
     stream: validateNumber(stream, 'Massa em trânsito', 0, mass),
     disk: validateNumber(disk, 'Massa no disco', 0, mass),
   };

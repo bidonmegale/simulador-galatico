@@ -1,5 +1,7 @@
+import { stellarFeeding } from '../../domain/stars/stellar-feeding.js';
 import { G, KM_PER_AU } from '../../core/physics/units.js';
 import { instantaneousOrbit } from '../../core/physics/conics.js';
+import { createCompactBodyPainter } from './compact-body.js';
 import { drawStellarFrame } from './stellar-optics.js';
 import { placeBodyLabels } from './body-labels.js';
 
@@ -86,6 +88,11 @@ export function drawStellarComponent(
   activity,
 ) {
   const { x, y } = position;
+  if (star.kind !== 'star') {
+    const paint = createCompactBodyPainter(rgba);
+    paint(ctx, star, x, y, radius, time, time, view.yaw, view.pitch);
+    return;
+  }
   function surface() {
     if (renderer.available) {
       ctx.save();
@@ -177,6 +184,39 @@ function drawSystemLabels(ctx, discs, view, portrait, available, width, height, 
   }
 }
 
+// Ilustração do gás ligado. O vento é difuso e o transbordamento forma
+// um filamento curvo. A posição das partículas segue o relógio simulado.
+function drawFeeding(ctx, discs, flows, time) {
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (const { donor, hole, overflow, filling } of flows) {
+    const source = discs.find((item) => item.star === donor);
+    const target = discs.find((item) => item.star === hole);
+    const dx = target.point.x - source.point.x,
+      dy = target.point.y - source.point.y;
+    const separation = Math.hypot(dx, dy);
+    if (separation < source.radius + target.radius + 3) continue;
+    ctx.save();
+    ctx.translate(source.point.x, source.point.y);
+    ctx.rotate(Math.atan2(dy, dx));
+    const width = Math.min(separation * 0.13, source.radius);
+    const count = overflow ? 280 : 85;
+    for (let i = 0; i < count; i++) {
+      const phase = (i * 0.61803398875 + time * 3) % 1;
+      const x = source.radius + (separation - source.radius) * phase;
+      const spread = width * (overflow ? 0.085 : 0.75) * (1 - phase) * Math.sin(i * 41);
+      const y = spread + width * Math.sin(phase * Math.PI) * (overflow ? 1.15 : 0.5);
+      ctx.globalAlpha = (overflow ? 0.56 : Math.min(0.32, filling * 0.48)) * (0.5 + phase / 2);
+      ctx.fillStyle = phase > 0.72 ? '#fff4d5' : '#ffad61';
+      ctx.beginPath();
+      ctx.arc(x, y, overflow ? 1.6 : 1, 0, 2 * Math.PI);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
 // A bancada mostra a órbita no plano da câmera em projeção ortográfica. Só o
 // diâmetro aparente é ampliado, sem alterar separações ou limites de contato.
 export function drawBinaryView(
@@ -233,7 +273,7 @@ export function drawBinaryView(
     );
     const enlarged =
       Math.min(span * 0.29 * zoom, nearest * scale * (stars.length > 2 ? 0.32 : 0.19)) *
-      Math.sqrt(star.radius / largest);
+      (star.kind === 'star' ? Math.sqrt(star.radius / largest) : 0.32);
     return {
       star,
       point: project(star.position),
@@ -269,6 +309,7 @@ export function drawBinaryView(
     }
     ctx.setLineDash([]);
   }
+  drawFeeding(ctx, discs, stellarFeeding(system.stars), state.time);
   for (const { star, point, radius } of discs.sort((a, b) => a.point.z - b.point.z))
     drawStellarComponent(
       ctx,

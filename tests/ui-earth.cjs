@@ -34,6 +34,7 @@ function element(id = '') {
     textContent: '',
     click() {},
     focus() {},
+    scrollIntoView() {},
     dataset: {},
     prepend(...nodes) {
       this.children.unshift(...nodes);
@@ -97,6 +98,12 @@ const document = {
   activeElement: { tagName: 'BODY' },
 };
 const sandbox = {
+  Option: class {
+    constructor(text, value) {
+      this.textContent = text;
+      this.value = value;
+    }
+  },
   Event,
   document,
   window: {
@@ -1590,6 +1597,61 @@ module.exports = Promise.resolve(module.exports)
           assert(solar.includes(value), solar.join(' '));
         element('stellar-tab').onclick();
         assert.deepEqual(readings(), solar);
+        const binary = element('binary-action');
+        binary.open = true;
+        binary.ontoggle();
+        const forecast = () => element('binary-forecast').textContent;
+        const changeBinary = (key, value) => {
+          const target = element('binary-' + key);
+          target.value = value;
+          element('binary-fields').oninput({ target });
+          assert.equal(element('binary-warning').textContent, '');
+        };
+        const selectProfile = (label) =>
+          changeBinary(
+            'profile',
+            element('binary-profile').children.find((option) => option.textContent === label).value,
+          );
+        selectProfile('Buraco negro');
+        assert(element('binary-radius-field').hidden);
+        assert.match(forecast(), /órbita circular/);
+        assert.match(forecast(), /km.s/);
+        const feeding = element('binary-feeding');
+        changeBinary('mass', '100');
+        changeBinary('separation', '0.06');
+        assert.match(feeding.textContent, /Captura de vento estelar.*[\s\S]*kg\/s/);
+        changeBinary('separation', '0.04');
+        assert.match(feeding.textContent, /Transbordamento de Roche/);
+        changeBinary('mass', '5');
+        changeBinary('separation', '0.12');
+        changeBinary('speed', '0.32');
+        assert.match(forecast(), /Ruptura por marés.*capturar.*escapariam/);
+        changeBinary('speed', '0.2');
+        assert.match(forecast(), /Colisão e captura/);
+        assert(!element('binary-create').disabled);
+        selectProfile('Estrela de nêutrons');
+        assert(feeding.hidden);
+        changeBinary('mass', '1.5');
+        assert.match(forecast(), /Colisão.*12 km/);
+        changeBinary('speed', '1.6');
+        assert.match(forecast(), /escape/);
+        selectProfile('Anã laranja');
+        assert(!element('binary-radius-field').hidden);
+        selectProfile('Buraco negro');
+        changeBinary('speed', '0.2');
+        await element('binary-create').onclick();
+        assert.equal(evaluate('state.bodies.at(-1).kind'), 'black_hole');
+        assert(element('binary-impact').hidden);
+        await element('binary-day').onclick();
+        await element('binary-day').onclick();
+        assert.match(element('binary-last-event').textContent, /Sol.*Buraco negro.*6 M☉/);
+        assert(!element('binary-restart').hidden);
+        element('binary-restart').onclick();
+        assert.match(forecast(), /órbita circular/);
+        await element('stellar-undo').onclick();
+        assert.equal(evaluate("state.bodies.find(b => b.id === 'sun').kind"), 'star');
+        binary.open = false;
+        binary.ontoggle();
         const controls = element('stellar-fields');
         const drag = (key, value) => {
           const slider = element('stellar-' + key + '-range');

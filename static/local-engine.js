@@ -200,7 +200,8 @@
       : captured
         ? other.name
         : hole.accretion?.source;
-    return { since: time, stream, disk, source: source ?? other.name };
+    const fed = (hole.accretion?.fed ?? 0) + (binary ? (other.accretion?.fed ?? 0) : 0);
+    return { since: time, stream, disk, source: source ?? other.name, ...(fed ? { fed } : {}) };
   }
 
   /** @param {ReturnType<typeof encounterLimits>} limits
@@ -582,6 +583,13 @@
     a[0] * b[1] - a[1] * b[0],
   ];
 
+  /** @import {CelestialBody, StellarExposure} from '../../types/simulation' */
+
+  /** @param {CelestialBody} body */
+  function stellarSource(body) {
+    return body.kind === 'star' || compactKinds.includes(body.kind);
+  }
+
   /** @import {CelestialBody} from '../../types/simulation' */
 
   /** Faixa aproximada adotada pelo perfil. A massa sozinha não classifica um corpo do catálogo.
@@ -671,7 +679,7 @@
   function stellarMembers(bodies) {
     if (!bodies.some((body) => body.binary_companion)) return null;
     const members = bodies.filter(
-      (b) => (b.id === 'sun' || b.binary_companion) && b.kind === 'star' && !b.catalog && b.mass > 0,
+      (b) => (b.id === 'sun' || b.binary_companion) && stellarSource(b) && !b.catalog && b.mass > 0,
     );
     return members.length >= 2 && members.some((b) => b.id === 'sun') ? members : null;
   }
@@ -756,8 +764,9 @@
   }
 
   /** @param {CelestialBody[]} bodies
-   * @param {import('../../types/commands').StellarCompanionInput} input */
-  function newCompanion(bodies, input) {
+   * @param {import('../../types/commands').StellarCompanionInput} input
+   * @param {'black_hole'|'neutron_star'} [compactKind] */
+  function newCompanion(bodies, input, compactKind) {
     const name = typeof input.name === 'string' ? input.name.trim() : '';
     if (!name || name.length > 40) throw new Error('Use um nome de 1 a 40 caracteres.');
     const duplicate = bodies.find((b) => b.name.toLowerCase() === name.toLowerCase());
@@ -785,7 +794,7 @@
         velocity: [0, 0, 0],
       },
       {
-        kind: 'star',
+        kind: compactKind ?? 'star',
         mode: 'free',
         mass,
         radius: input.radius,
@@ -800,7 +809,7 @@
    * @param {import('../../types/commands').CommandData['stellar-binary']} input */
   function predictBinary(bodies, input) {
     const host = bodies.find((body) => body.id === 'sun');
-    if (!host || host.kind !== 'star' || !(host.mass > 0))
+    if (!host || !stellarSource(host) || !(host.mass > 0))
       throw new Error('Escolha um sistema com uma estrela central.');
     const system = stellarSystem(bodies);
     const members = system?.stars ?? [host];
@@ -808,13 +817,19 @@
       throw new Error('Já existe outra estrela fora do grupo criado na bancada.');
     if (bodies.length >= 1000 || bodies.filter((b) => !b.catalog).length >= 60)
       throw new Error('Sem espaço para mais um corpo dinâmico.');
-    const companion = newCompanion(bodies, input);
+    const { compactKind } = input;
+    if (
+      compactKind != null &&
+      (!['black_hole', 'neutron_star'].includes(compactKind) || input.brownDwarf)
+    )
+      throw new Error('Tipo de companheira inválido.');
+    const companion = newCompanion(bodies, input, compactKind);
     checkMergerLimits([...members, companion]);
     const distance = validateNumber(input.separationAu, 'Separação em UA', 0.0001, 1000);
     if (!system && distance <= (host.radius + companion.radius) / KM_PER_AU)
       throw new Error('As superfícies se tocam. Aumente a separação ou reduza os raios.');
     const phase = degreesToRadians(validateNumber(input.phaseDegrees, 'Fase em graus', -360, 360));
-    const ratio = validateNumber(input.speedRatio, 'Velocidade relativa à circular', 0.01, 1.4);
+    const ratio = validateNumber(input.speedRatio, 'Velocidade relativa à circular', 0.01, 2);
     const center = system?.center ?? host;
     const mass = center.mass + companion.mass;
     const speed = ratio * Math.sqrt((G * mass) / distance);
@@ -843,10 +858,62 @@
     }
     const preview = describeSystem(stars);
     const outer = preview.orbits[preview.orbits.length - 1];
-    if (!system && outer.periapsisAu <= outer.contactAu)
-      throw new Error('Haveria contato no periastro. Aumente a velocidade em direção a 1×.');
     // Manter os campos da prévia binária na órbita que acaba de ser configurada.
     return { ...outer, ...preview };
+  }
+
+  /** Cada par usa os vetores relativos reais. O baricentro de uma órbita externa
+   * não representa uma superfície. Perturbações podem mudar o próximo periastro.
+   * @param {CelestialBody[]} stars */
+  function stellarEncounters(stars) {
+    const risks = [];
+    for (let i = 0; i < stars.length; i++) {
+      for (let j = i + 1; j < stars.length; j++) {
+        const first = stars[i],
+          second = stars[j];
+        const pair = describePair(first, second);
+        const limits =
+          first.kind === 'black_hole' || second.kind === 'black_hole'
+            ? encounterLimits(first, second)
+            : null;
+        const limitAu = limits ? limits.thresholdKm / KM_PER_AU : pair.contactAu;
+        if (pair.distanceAu > limitAu) {
+          if (pair.periapsisAu > limitAu) continue;
+          // Em uma trajetória aberta de saída o periastro já passou.
+          if (
+            pair.speed ** 2 >= (2 * G * pair.center.mass) / pair.distanceAu &&
+            dot(pair.separation, pair.relative) > 0
+          )
+            continue;
+        }
+        const energy = pair.speed ** 2 / 2 - (G * pair.center.mass) / pair.distanceAu;
+        const transfer =
+          limits && !limits.binary
+            ? {
+                receiver: limits.hole === first ? i : j,
+                donor: limits.other === first ? i : j,
+                captured: massTransfer(limits, pair.periapsisAu * KM_PER_AU, energy),
+                mass: limits.other.mass,
+              }
+            : null;
+        risks.push({
+          i,
+          j,
+          periapsisAu: pair.periapsisAu,
+          limitAu,
+          transfer,
+          outcome:
+            pair.periapsisAu > pair.contactAu
+              ? 'tides'
+              : transfer
+                ? 'capture'
+                : limits
+                  ? 'merger'
+                  : 'collision',
+        });
+      }
+    }
+    return risks;
   }
 
   /** Queda radial com a velocidade de escape, mantendo o momento do par.
@@ -1695,6 +1762,104 @@
     return accelerations;
   }
 
+  /** @import {CelestialBody} from '../../types/simulation' */
+
+  const windSpeed = kmPerSecondToAuPerDay(400);
+  const solarWindPerDay = 1e-14 / DAYS_PER_JULIAN_YEAR;
+
+  /** Aproximação instantânea de Eggleton, com q = massa da doadora / massa do receptor.
+   * O contato e a ruptura completa continuam a cargo do motor de colisões.
+   * @param {CelestialBody} donor
+   * @param {CelestialBody} hole */
+  function feedingRate(donor, hole) {
+    const distanceAu = Math.hypot(...donor.position.map((x, k) => x - hole.position[k]));
+    const { thresholdKm } = encounterLimits(hole, donor);
+    if (distanceAu * KM_PER_AU <= thresholdKm) return null;
+    const root = Math.cbrt(donor.mass / hole.mass);
+    const rocheFraction = (0.49 * root ** 2) / (0.6 * root ** 2 + Math.log1p(root));
+    const onsetAu = donor.radius / KM_PER_AU / rocheFraction;
+    const filling = onsetAu / distanceAu;
+    // Vento isotrópico de referência. Só transportamos a fração interceptada,
+    // limitada à oferta da doadora mesmo quando o raio de foco é grande.
+    const orbitalSpeed = Math.hypot(...donor.velocity.map((v, k) => v - hole.velocity[k]));
+    const relativeSpeed = Math.hypot(windSpeed, orbitalSpeed);
+    const focusAu = (2 * G * hole.mass) / relativeSpeed ** 2;
+    const fraction = Math.min(1, ((focusAu / (2 * distanceAu)) ** 2 * relativeSpeed) / windSpeed);
+    const wind = donor.mass * solarWindPerDay * fraction;
+    // Escala de jogo para o transbordamento. A taxa cresce suavemente e
+    // fica limitada a 0,1% da massa por dia até a ruptura.
+    const overflow = donor.mass * Math.min(0.001, 0.01 * Math.max(0, filling - 1) ** 2);
+    return { donor, hole, onsetAu, filling, rate: wind + overflow, overflow };
+  }
+
+  /** Cada estrela alimenta o receptor que captura mais gás, sem contar
+   * o mesmo vento várias vezes num grupo com mais de um buraco negro.
+   * @param {CelestialBody[]} stars */
+  function stellarFeeding(stars) {
+    const holes = stars.filter((b) => b.kind === 'black_hole');
+    const flows = [];
+    for (const donor of stars) {
+      if (donor.kind !== 'star' || donor.brown_dwarf || donor.mass <= 0.001) continue;
+      let strongest = null;
+      for (const hole of holes) {
+        const flow = feedingRate(donor, hole);
+        if (flow && (!strongest || flow.rate > strongest.rate)) strongest = flow;
+      }
+      if (strongest) flows.push(strongest);
+    }
+    return flows;
+  }
+
+  /** @param {CelestialBody[]} bodies
+   * @param {number} time Fim do passo em dias
+   * @param {number} days */
+  function advanceStellarFeeding(bodies, time, days) {
+    if (!(days > 0) || !bodies.some((b) => b.kind === 'black_hole')) return;
+    const stars = stellarMembers(bodies);
+    if (!stars) return;
+    for (const { donor, hole, rate, overflow, filling } of stellarFeeding(stars)) {
+      // Nos saltos, limitar a perda à contração necessária para encerrar o
+      // transbordamento. A resposta R ∝ M^0,8 é apenas ilustrativa.
+      const available = Math.min(
+        donor.mass - 0.001,
+        overflow ? donor.mass * (1 - filling ** (-1 / 0.8)) : donor.mass,
+      );
+      const supplied = Math.min(available, rate * days);
+      if (!(supplied > 0)) continue;
+      const gas = accretionAt(hole, time);
+      // Em passos de minutos o vento pode ficar abaixo de um ulp de M☉.
+      // Registrar o gás já no disco e acumular a fração até que a mesma
+      // quantidade seja representável nas duas massas gravitacionais.
+      const quantum = 2 ** (Math.floor(Math.log2(Math.max(hole.mass, donor.mass))) - 52);
+      const credit = supplied + (hole.accretion?.pending ?? 0);
+      const amount = Math.floor(Math.min(credit, donor.mass - 0.001) / quantum) * quantum;
+      if (amount > 0) {
+        const ratio = (donor.mass - amount) / donor.mass;
+        for (let k = 0; k < 3; k++)
+          hole.velocity[k] +=
+            ((donor.velocity[k] - hole.velocity[k]) * amount) / (hole.mass + amount);
+        hole.mass += amount;
+        donor.mass -= amount;
+        if (overflow) {
+          donor.radius = Math.max(0.001, donor.radius * ratio ** 0.8);
+          donor.luminosity_solar = luminositySolar(donor) * ratio ** 1.6;
+        }
+      }
+      // Aproximar a oferta como contínua durante o intervalo. A parcela
+      // que já drenou participa do núcleo, inclusive em saltos longos.
+      const disk = gas.disk + (supplied * drainDays * -Math.expm1(-days / drainDays)) / days;
+      hole.accretion = {
+        source: donor.name,
+        since: time,
+        stream: gas.stream,
+        disk,
+        pending: credit - amount,
+        fed: (hole.accretion?.fed ?? 0) + supplied,
+      };
+      hole.radius = schwarzschildKm(hole.mass - gas.stream - disk);
+    }
+  }
+
   /** @import {CelestialBody, Vector3} from '../../types/simulation' */
 
   /** @param {CelestialBody[]} bodies */
@@ -1743,7 +1908,11 @@
     const position = mapVector(b.position, (x, k) => x - a.position[k]);
     const velocity = mapVector(vb, (v, k) => v - va[k]);
     const distance = Math.hypot(...position);
-    const contact = (a.radius + b.radius) / KM_PER_AU;
+    // Não saltar a travessia do limite de ruptura mesmo sem contato direto.
+    const contact =
+      (a.kind === 'black_hole' || b.kind === 'black_hole'
+        ? encounterLimits(a, b).thresholdKm
+        : a.radius + b.radius) / KM_PER_AU;
     if (distance <= contact) return null;
     const momentum = cross(position, velocity);
     const parameter = dot(momentum, momentum) / mu;
@@ -1844,12 +2013,20 @@
             // quando a separação for inferior ao piso dos passos planetários.
             if (separation > 0)
               binaryStep = Math.max(1e-13, 0.025 * Math.sqrt(separation ** 3 / (G * combinedMass)));
-            if (firstBody.kind === 'star' && bodies.length > 2) {
+            if (
+              (firstBody.kind === 'star' ||
+                firstBody.binary_companion ||
+                secondBody.binary_companion) &&
+              bodies.length > 2
+            ) {
               // Com outra estrela, resolver a perturbação sobre a órbita
               // interna a cada ~0,05 rad de fase circular. A amostragem da
               // iluminação mantém o limite de ~0,2 rad usado no par isolado.
               const perturbed = bodies.some(
-                (body) => body.kind === 'star' && body !== firstBody && body !== secondBody,
+                (body) =>
+                  (body.kind === 'star' || body.binary_companion) &&
+                  body !== firstBody &&
+                  body !== secondBody,
               );
               const phaseStep = Math.max(1e-5, binaryStep * (perturbed ? 2 : 8));
               stepDays = Math.min(stepDays, phaseStep);
@@ -1894,7 +2071,11 @@
         }
       const drift = binary && binaryDrift(binary, bodies, accelerations, stepDays);
       if (binary && !drift) {
-        stepDays = Math.min(stepDays, binaryStep);
+        // A fração capturada depende da energia na travessia do limite de maré.
+        // Reduzir o erro do impulso de meio passo nas aproximações com gás.
+        const tidalCapture =
+          binary.some((b) => b.kind === 'black_hole') && binary.some((b) => b.kind === 'star');
+        stepDays = Math.min(stepDays, tidalCapture ? binaryStep / 5 : binaryStep);
         accelerations = simulation.acceleration();
       }
       for (let i = 0; i < bodies.length; i++)
@@ -1952,6 +2133,7 @@
         simulation.state.revision++;
         bodies = simulation.state.bodies.filter((b) => !b.catalog);
       }
+      advanceStellarFeeding(bodies, simulation.state.time + stepDays, stepDays);
       accelerations = binary && drift ? accelerationsFor(bodies, binary) : simulation.acceleration();
       for (let i = 0; i < bodies.length; i++)
         for (let k = 0; k < 3; k++) bodies[i].velocity[k] += 0.5 * stepDays * accelerations[i][k];
@@ -1972,13 +2154,6 @@
     }
     sampleWorlds();
     return days - remaining;
-  }
-
-  /** @import {CelestialBody, StellarExposure} from '../../types/simulation' */
-
-  /** @param {CelestialBody} body */
-  function stellarSource(body) {
-    return body.kind === 'star' || compactKinds.includes(body.kind);
   }
 
   /** @import {Vector3} from '../types/simulation' */
@@ -2100,6 +2275,7 @@
       b.velocity = mapVector(b.velocity, (v, k) => v + host.velocity[k] - oldVelocity[k]);
     }
     simulation.state.time += days;
+    advanceStellarFeeding(bodies, simulation.state.time, days);
     advanceAccretion(bodies, simulation.state.time);
     simulation.updateCatalog(landings);
     const overrides = Object.create(null);
@@ -2130,8 +2306,8 @@
     const days = years * DAYS_PER_JULIAN_YEAR;
     const end = simulation.state.time + days;
     if (end > 1e10) throw new Error('O salto ultrapassa o limite de tempo do cenário.');
-    const pair = stellarSystem(simulation.state.bodies)?.inner;
-    if (pair && pair.periapsisAu <= pair.contactAu && dot(pair.separation, pair.relative) <= 0)
+    const system = stellarSystem(simulation.state.bodies);
+    if (system && stellarEncounters(system.stars).length)
       throw new Error('Avance em dias até resolver o encontro das estrelas antes de saltar em anos.');
     const incoming = () =>
       simulation.state.bodies.some(
@@ -2371,7 +2547,7 @@
       if (b.binary_companion != null) {
         if (
           b.binary_companion !== true ||
-          b.kind !== 'star' ||
+          (b.kind !== 'star' && !compactKinds.includes(b.kind)) ||
           mass <= 0 ||
           id === 'sun' ||
           b.catalog ||
@@ -2381,7 +2557,7 @@
       }
       if (
         b.brown_dwarf != null &&
-        (b.brown_dwarf !== true || !b.binary_companion || !brownDwarfMass(mass))
+        (b.kind !== 'star' || b.brown_dwarf !== true || !b.binary_companion || !brownDwarfMass(mass))
       )
         throw new Error('Anã marrom inválida.');
       let catalogFields = {};
@@ -2582,6 +2758,12 @@
     const supply = {
       source,
       since: validateNumber(since, 'Início da acreção', 0, time),
+      ...(body.accretion.fed == null
+        ? {}
+        : {
+            fed: validateNumber(body.accretion.fed, 'Matéria recebida', 0, 600),
+            pending: validateNumber(body.accretion.pending ?? 0, 'Resíduo de massa', 0, 1e-12),
+          }),
       stream: validateNumber(stream, 'Massa em trânsito', 0, mass),
       disk: validateNumber(disk, 'Massa no disco', 0, mass),
     };

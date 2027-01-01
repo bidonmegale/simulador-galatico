@@ -248,7 +248,7 @@ export function createNavigationController({
       simulationSession.snapshot.bodies.find((x) => x.id === b.parent) ||
       simulationSession.snapshot.bodies.find((x) => x.id === 'sun');
     const system =
-      b.kind === 'star' && (b.id === 'sun' || b.binary_companion)
+      b.id === 'sun' || b.binary_companion
         ? stellarSystem(simulationSession.snapshot.bodies)
         : null;
     const origin = system?.center.position || sun?.position || sceneOrigin();
@@ -266,10 +266,11 @@ export function createNavigationController({
         'Lua de impacto · formação no dia ' + number(b.impact_origin.formed, 2);
     if (system)
       $('object-kind').textContent = b.binary_companion
-        ? (b.brown_dwarf ? 'Anã marrom ' : 'Estrela ') +
+        ? (b.brown_dwarf ? 'Anã marrom' : kinds[b.kind]) +
+          ' ' +
           componentLabel(system.stars.indexOf(b)) +
           ' · Companheira'
-        : 'Estrela A · Primária';
+        : kinds[b.kind] + ' A · Primária';
     else if (b.kind === 'star')
       $('object-kind').textContent = 'Estrela · ' + getExoplanets().stellarInfo(b).label;
     $('object-dot').style.background = b.color;
@@ -330,7 +331,9 @@ export function createNavigationController({
     }
     const labButton = $('explore-close');
     labButton.textContent =
-      b.kind === 'star' ? '☀ Laboratório Estelar' : '⊕ Laboratório Planetário';
+      b.id === 'sun' || system || b.kind === 'star'
+        ? '☀ Laboratório Estelar'
+        : '⊕ Laboratório Planetário';
     labButton.hidden = !system && b.id !== 'sun' && !['planet', 'moon'].includes(b.kind);
     $('follow').textContent = navigationState.following
       ? '◎ Acompanhando · parar'

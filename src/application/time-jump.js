@@ -1,10 +1,15 @@
 /** @import {Vector3} from '../types/simulation' */
 import { dot, mapVector } from '../core/math/vectors.js';
 import { driftConic } from '../core/physics/conics.js';
+import { advanceStellarFeeding } from '../domain/stars/stellar-feeding.js';
 import { advanceAccretion } from '../domain/stars/accretion.js';
 import { luminositySolar } from '../domain/stars/model.js';
 import { stellarSource } from '../domain/stars/radiation.js';
-import { stellarSystem, orbitalReference } from '../domain/stars/stellar-pair.js';
+import {
+  stellarEncounters,
+  stellarSystem,
+  orbitalReference,
+} from '../domain/stars/stellar-pair.js';
 import {
   G,
   DAYS_PER_JULIAN_YEAR,
@@ -129,6 +134,7 @@ export function jumpOrbits(simulation, days, landings) {
     b.velocity = mapVector(b.velocity, (v, k) => v + host.velocity[k] - oldVelocity[k]);
   }
   simulation.state.time += days;
+  advanceStellarFeeding(bodies, simulation.state.time, days);
   advanceAccretion(bodies, simulation.state.time);
   simulation.updateCatalog(landings);
   const overrides = Object.create(null);
@@ -159,8 +165,8 @@ export function* advanceYearSteps(simulation, years, lab, nowMilliseconds) {
   const days = years * DAYS_PER_JULIAN_YEAR;
   const end = simulation.state.time + days;
   if (end > 1e10) throw new Error('O salto ultrapassa o limite de tempo do cenário.');
-  const pair = stellarSystem(simulation.state.bodies)?.inner;
-  if (pair && pair.periapsisAu <= pair.contactAu && dot(pair.separation, pair.relative) <= 0)
+  const system = stellarSystem(simulation.state.bodies);
+  if (system && stellarEncounters(system.stars).length)
     throw new Error('Avance em dias até resolver o encontro das estrelas antes de saltar em anos.');
   const incoming = () =>
     simulation.state.bodies.some(

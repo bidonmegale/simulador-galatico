@@ -100,6 +100,7 @@ export interface CommandData {
     activity?: 'flare' | 'arc' | 'cme' | null;
   };
   'stellar-binary': StellarCompanionInput & {
+    compactKind?: 'black_hole' | 'neutron_star';
     /** Distância da nova estrela ao baricentro das anteriores, em UA. */
     separationAu: NumericInput;
     /** Velocidade tangencial relativa em múltiplos da circular. */

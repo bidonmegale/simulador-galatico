@@ -20,7 +20,7 @@ async function checkMultipleStars(page, read, pair) {
     assert.equal(await page.textContent('#binary-warning'), '');
   };
   await page.click('#binary-add');
-  assert.match(await page.textContent('#binary-reference'), /baricentro das 2 estrelas/);
+  assert.match(await page.textContent('#binary-reference'), /baricentro dos 2 corpos/);
   assert.match(await page.textContent('#binary-mode'), /Prévia/);
   assert.equal(await page.locator('#binary-flux-split span').count(), 3);
   await page.fill('#binary-name', 'aurora');

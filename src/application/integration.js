@@ -1,6 +1,7 @@
 /** @import {CelestialBody} from '../types/simulation' */
 import { G, KM_PER_AU, SECONDS_PER_DAY } from '../core/physics/units.js';
 import { accelerationsFor } from '../core/physics/gravity.js';
+import { advanceStellarFeeding } from '../domain/stars/stellar-feeding.js';
 import { advanceAccretion } from '../domain/stars/accretion.js';
 import { binaryDrift, closestBinary } from '../domain/stars/binary.js';
 import { luminositySolar } from '../domain/stars/model.js';
@@ -87,12 +88,20 @@ export function integrate(simulation, days, lab, collisions) {
           // quando a separação for inferior ao piso dos passos planetários.
           if (separation > 0)
             binaryStep = Math.max(1e-13, 0.025 * Math.sqrt(separation ** 3 / (G * combinedMass)));
-          if (firstBody.kind === 'star' && bodies.length > 2) {
+          if (
+            (firstBody.kind === 'star' ||
+              firstBody.binary_companion ||
+              secondBody.binary_companion) &&
+            bodies.length > 2
+          ) {
             // Com outra estrela, resolver a perturbação sobre a órbita
             // interna a cada ~0,05 rad de fase circular. A amostragem da
             // iluminação mantém o limite de ~0,2 rad usado no par isolado.
             const perturbed = bodies.some(
-              (body) => body.kind === 'star' && body !== firstBody && body !== secondBody,
+              (body) =>
+                (body.kind === 'star' || body.binary_companion) &&
+                body !== firstBody &&
+                body !== secondBody,
             );
             const phaseStep = Math.max(1e-5, binaryStep * (perturbed ? 2 : 8));
             stepDays = Math.min(stepDays, phaseStep);
@@ -137,7 +146,11 @@ export function integrate(simulation, days, lab, collisions) {
       }
     const drift = binary && binaryDrift(binary, bodies, accelerations, stepDays);
     if (binary && !drift) {
-      stepDays = Math.min(stepDays, binaryStep);
+      // A fração capturada depende da energia na travessia do limite de maré.
+      // Reduzir o erro do impulso de meio passo nas aproximações com gás.
+      const tidalCapture =
+        binary.some((b) => b.kind === 'black_hole') && binary.some((b) => b.kind === 'star');
+      stepDays = Math.min(stepDays, tidalCapture ? binaryStep / 5 : binaryStep);
       accelerations = simulation.acceleration();
     }
     for (let i = 0; i < bodies.length; i++)
@@ -195,6 +208,7 @@ export function integrate(simulation, days, lab, collisions) {
       simulation.state.revision++;
       bodies = simulation.state.bodies.filter((b) => !b.catalog);
     }
+    advanceStellarFeeding(bodies, simulation.state.time + stepDays, stepDays);
     accelerations = binary && drift ? accelerationsFor(bodies, binary) : simulation.acceleration();
     for (let i = 0; i < bodies.length; i++)
       for (let k = 0; k < 3; k++) bodies[i].velocity[k] += 0.5 * stepDays * accelerations[i][k];

@@ -417,23 +417,27 @@ Com o Sol, avance até **Gigante vermelha** e confira o aviso de absorção de M
 ### Sistema binário
 
 1. Selecione o Sol ou a estrela central de um sistema extrasolar. Abra **Laboratório Estelar → Experimentos → Sistema binário e múltiplo**. Para comparar instantes exatos, pause o relógio antes de começar.
-2. Escolha a companheira e dê um nome a ela. Na [prévia](../images/companheira-estelar.png), ajuste massa, raio, temperatura, separação e fase inicial. A velocidade é relativa à circular. Use **1×** para uma órbita circular ou **0,8×** para começar no ponto mais distante de uma elipse. A bancada avisa se as superfícies se tocariam.
+2. Escolha a companheira e dê um nome a ela. Na [prévia](../images/companheira-estelar.png), ajuste massa, raio, temperatura, separação e fase inicial. A velocidade é relativa à circular. Use **1×** para uma órbita circular ou **0,8×** para começar no ponto mais distante de uma elipse. Também há perfis de **Buraco negro** e **Estrela de nêutrons**. Ajuste a massa de um desses corpos e confira o horizonte ou o raio calculado. Para experimentar com dois objetos compactos, primeiro transforme o corpo central em **Dados e ajustes da estrela**.
 3. Clique em **Criar sistema binário**. Na [vista do par](../images/sistema-binario.png), o marcador verde indica o baricentro, o centro de massa comum. Os planetas e as luas conservam suas posições e velocidades iniciais. Use **+¼ volta** para comparar fases, **+1 volta** para acompanhar um ciclo estimado ou retome o relógio. Para períodos muito curtos ou superiores a 365 dias, use os avanços em dias.
 4. Em **Fluxo em**, selecione a Terra ou outro planeta. As letras A e B identificam as contribuições de cada estrela. Abra [Energia e temperatura](#energia-e-temperatura) para ver a energia acumulada e a curva térmica do mundo escolhido. Planetas, luas e anéis ficam totalmente iluminados em qualquer orientação.
 5. Use **Enquadrar par na vista orbital** para acompanhar as estrelas no sistema. Para voltar à bancada, selecione qualquer uma delas e clique em **Laboratório Estelar**. [Veja o painel no celular](../images/sistema-binario-mobile.png).
 
-**Provocar colisão** coloca as estrelas em queda frontal. O relógio avança até perto do contato, com limite de 30 dias por comando. Se o par ainda estiver em aproximação, avance em dias ou retome o relógio. A fusão mostra a velocidade, a energia de impacto e a massa resultante. **Desfazer colisão** recupera o par, os mundos e o relógio anteriores à queda. Depois, **Desfazer experimento** volta ao estado anterior à primeira intervenção estelar. **Salvar** conserva as duas etapas.
+A previsão mostra como a inclusão desvia a trajetória da primária e quanto sua velocidade muda. Ela indica órbita circular, elipse, escape ou risco de encontro. É possível criar uma trajetória de colisão e deixar o relógio avançar. Se os corpos já se sobrepõem na posição inicial, aumente a separação. Para testar uma [captura por marés](#buracos-negros-e-captura-de-matéria), reduza a velocidade.
+
+Quando A e B são estrelas comuns ou anãs marrons, **Provocar colisão** coloca as estrelas em queda frontal. O relógio avança até perto do contato, com limite de 30 dias por comando. Se o par ainda estiver em aproximação, avance em dias ou retome o relógio. A fusão mostra a velocidade, a energia de impacto e a massa resultante. **Desfazer colisão** recupera o par, os mundos e o relógio anteriores à queda. Depois, **Desfazer experimento** volta ao estado anterior à primeira intervenção estelar. **Salvar** conserva as duas etapas.
 
 Com os ajustes iniciais do Sol e da anã laranja, a volta leva cerca de 12 dias. As linhas são previsões de dois corpos e mudam com as perturbações. Para estudar encontros próximos, prefira passos em dias aos [saltos aproximados em anos](../astronomia/energia-estelar.md#sistemas-binários).
 
 ### Sistemas múltiplos
 
-1. Depois de [criar o par](#sistema-binário), clique em **Adicionar estrela**. Ajuste o perfil, o nome e a órbita de C. A separação e a velocidade são medidas em relação ao baricentro de A e B. A prévia permite cancelar sem alterar o cenário.
-2. Clique em **Adicionar 3ª estrela**. Para incluir [uma quarta estrela](../images/quatro-estrelas.png) ou outras, repita o processo. A bancada sugere uma órbita mais larga a cada inclusão. Confira as distâncias antes de confirmar. A gravidade mútua pode desestabilizar as órbitas dos mundos e das estrelas.
+1. Depois de [criar o par](#sistema-binário), clique em **Adicionar companheira**. Ajuste o perfil, o nome e a órbita de C. A separação e a velocidade são medidas em relação ao baricentro de A e B. A prévia permite cancelar sem alterar o cenário.
+2. Clique em **Adicionar 3º corpo**. Para incluir [uma quarta estrela](../images/quatro-estrelas.png) ou outras, repita o processo. A bancada sugere uma órbita mais larga a cada inclusão. Confira as distâncias antes de confirmar. A gravidade mútua pode desestabilizar as órbitas dos mundos e das estrelas.
 3. Em **Órbita em foco**, alterne entre **A + B** e **AB + C**. Na [vista do trio](../images/sistema-multiplo.png), a linha tracejada mostra o movimento do centro de massa do par. Com os ajustes iniciais do Sol, os períodos estimados são de 12 e 105 dias. **+¼ volta** usa o período em foco.
 4. Avance **+1 dia** e compare o [fluxo recebido pela Terra](../images/sistema-multiplo-mobile.png). Mesmo ao observar só A e B, todas as estrelas continuam atraindo os corpos e iluminando os mundos. Para estudar encontros, avance em dias. Os [saltos em anos](../astronomia/energia-estelar.md#sistemas-múltiplos) aproximam cada órbita separadamente.
 
-Com WebGL, **Enquadrar sistema na vista orbital** mostra o conjunto. Selecione qualquer estrela para voltar à bancada. **Provocar colisão de A e B** sempre dirige o encontro do par interno. **Restaurar o sistema anterior** recupera todas as componentes e o relógio de antes da queda. **Desfazer experimento** volta ao cenário anterior à primeira intervenção.
+A previsão procura encontros entre todos os pares, mesmo fora da órbita em foco. A porcentagem de perturbação compara a diferença entre as acelerações que as companheiras externas provocam em A e B com a atração mútua desse par. É uma medida do desvio naquele instante. Os corpos mudam de posição e uma aproximação prevista pode deixar de ocorrer.
+
+Com WebGL, **Enquadrar sistema na vista orbital** mostra o conjunto. Selecione qualquer estrela para voltar à bancada. Quando disponível, **Provocar colisão de A e B** dirige o encontro do par interno. **Restaurar o sistema anterior** recupera todas as componentes e o relógio de antes da queda. **Desfazer experimento** volta ao cenário anterior à primeira intervenção.
 
 ### Energia e temperatura
 
@@ -510,23 +514,20 @@ No modo livre, a intensidade expulsa 20%, 50% ou 80% da massa central. Se houver
 
 Para comparar as órbitas, abra **Dados e ajustes da estrela → Corpo central → Buraco negro**. Sem alterar a massa, experimente **Aplicar instantaneamente** ou [**Assistir ao colapso**](../images/colapso-estelar.png). A sequência de oito segundos mostra a contração, a rotação do plasma e a distorção da luz. As duas opções dão o mesmo resultado físico. Selecione **Ver órbitas** e avance alguns dias. Depois desfaça, digite 2 M☉ no campo de massa e repita.
 
-Para [ver uma estrela ser consumida](../images/acrecao-estelar.png), comece com o Sol ainda como estrela. Abra **Experimentos → Encontro com buraco negro**, mantenha **Novo buraco negro** com 5 M☉ e escolha **Captura**. Inicie na vista normal ou no modo cinema. Para fazer o inverso, transforme o Sol em buraco negro e escolha **Estrela solar** como participante. Também é possível trazer um corpo existente, como Júpiter.
+Para acompanhar uma captura, mantenha o Sol como estrela e abra [Sistema binário e múltiplo](#sistema-binário). Em **Companheira**, escolha **Buraco negro**. Com 5 M☉ e separação de 0,12 UA, compare a previsão enquanto altera **Velocidade · × circular**.
 
-Na [mira](../images/encontro-buraco-negro.png), a linha tracejada mostra a trajetória. O círculo pontilhado indica o limite de contato ou ruptura. O periastro é a menor distância prevista entre os centros e a velocidade de entrada é dada em múltiplos da velocidade de escape. A escala das distâncias é logarítmica. Arraste para girar e use a roda do mouse ou a pinça para aproximar. O zoom e o tamanho desenhado do disco preservam o critério de captura.
-
-| Exemplo | Como interpretar |
+| Velocidade | Previsão inicial |
 | --- | --- |
-| **Captura** | O participante material é consumido por inteiro. A massa capturada fica ligada ao buraco negro. |
-| **Marés** | Disponível quando a ruptura pode ocorrer antes do contato. Na velocidade de escape, metade da massa alimenta o disco e metade escapa. Altere a velocidade para comparar os saldos. |
-| **Passagem** | Os dois corpos continuam numa órbita ligada. Se voltar à vista orbital, você pode acompanhar as próximas voltas. |
-| **Ejeção** | A trajetória passa por fora do limite com velocidade suficiente para sair do par. |
-| **Fusão** | Com dois buracos negros, o exemplo reúne os horizontes. O modelo soma as massas e conserva o momento linear, sem perdas por ondas gravitacionais. Um par sem gás continua sem disco. |
+| 1× | O Sol e o buraco negro orbitam o centro de massa com captura fraca do vento estelar. |
+| 0,32× | As marés rompem o Sol. Cerca de 0,56 M☉ ficam ligadas ao buraco negro e o restante escapa. |
+| 0,2× | A trajetória leva à captura integral do Sol. |
+| 1,6× | A companheira segue uma trajetória de escape. |
 
-O encontro dura nove segundos de filme. **Pausar**, **Câmera lenta** e **Pular ao resultado** funcionam também no colapso. Sair antes do fim cancela a intervenção. Com movimento reduzido, a cena começa no resultado. Rever a sequência preserva o estado da simulação.
+Clique em **Criar sistema binário** e avance com **+1 dia**. A estimativa de captura usa a órbita atual. O motor calcula a divisão da matéria quando o corpo cruza o limite de ruptura. O painel indica a taxa capturada, a massa recebida e a distância para transbordamento do lóbulo de Roche. A 0,06 UA do Sol com 11 ou 100 M☉, só há captura de vento. Para observar o fluxo intenso com 100 M☉, use 0,04 UA, velocidade circular e **+1 h**. O brilho e a taxa de transbordamento são ilustrativos. Dois buracos negros podem se fundir ao toque dos horizontes.
 
 Ao voltar, consulte **Dados e ajustes da estrela**. [O relatório no celular](../images/acrecao-estelar-mobile.png) identifica a captura e separa a massa do buraco negro, a matéria em trânsito e o disco. A massa total já participa da gravidade. Use **+10 dias** para ver o gás estelar alimentar o disco e **+60 dias** para acompanhar a drenagem e o aumento do horizonte. Esses botões avançam o sistema inteiro, inclusive em pausa. O disco perde brilho até desaparecer. **Salvar** conserva a evolução em curso. **Desfazer experimento** restaura o cenário anterior à primeira intervenção.
 
-A bancada impõe a trajetória do encontro. Planetas e luas usados como participantes saem de suas órbitas originais. Na captura de um planeta, suas luas de catálogo saem com ele e ficam fora do saldo. A animação representa a matéria e a fusão de forma ilustrativa. Consulte os [critérios de captura e limites das aproximações](../astronomia/buracos-negros.md).
+Consulte os [critérios de captura e limites das aproximações](../astronomia/buracos-negros.md).
 
 ## Observatório cinematográfico
 

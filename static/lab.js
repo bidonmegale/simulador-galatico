@@ -119,7 +119,7 @@
       // O salto fornece a média orbital apenas para o primário. As outras
       // fontes continuam nas posições da amostra, sem duplicar o primário.
       const mean = orbitalMean?.sourceId === source.id ? orbitalMean.byWorld[world.id] : undefined;
-      let flux = Number.isFinite(mean) ? mean : irradiance(source, world);
+      let flux = mean !== undefined && Number.isFinite(mean) ? mean : irradiance(source, world);
       // Regra do trapézio nos passos orbitais. Corpos recém-formados ainda
       // não têm uma posição no início do intervalo.
       if (!Number.isFinite(mean) && startPositions?.has(world.id) && startPositions.has(source.id))
@@ -2087,7 +2087,7 @@
   function stellarMembers(bodies) {
     if (!bodies.some((body) => body.binary_companion)) return null;
     const members = bodies.filter(
-      (b) => (b.id === 'sun' || b.binary_companion) && b.kind === 'star' && !b.catalog && b.mass > 0,
+      (b) => (b.id === 'sun' || b.binary_companion) && stellarSource(b) && !b.catalog && b.mass > 0,
     );
     return members.length >= 2 && members.some((b) => b.id === 'sun') ? members : null;
   }
