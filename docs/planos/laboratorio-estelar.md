@@ -10,6 +10,10 @@ Plano de desenvolvimento para experimentar com o Sol e as estrelas dos sistemas 
 
 As caixas abaixo indicam trabalho planejado. Marcar cada item depois de verificar o comportamento no simulador.
 
+## Ritmo das órbitas estelares
+
+Em 01/01/2027, o [tempo adaptativo](../tecnica/arquitetura.md#sistemas-binários) passou a limitar a reprodução das órbitas estelares na bancada e na vista orbital. O objetivo era conseguir acompanhar uma volta em pelo menos 24 segundos reais sem alterar a órbita nem o teto manual. O [teste de interface em Node](../../tests/ui-earth.cjs) reproduziu o par Sol e buraco negro com 147,56 massas solares, separação de 0,04811 UA, velocidade circular e fase de −15°. Conferiu o avanço do relógio compartilhado, a pausa, a desativação do ajuste, a inclusão de uma terceira estrela, o enquadramento e o afastamento. Passaram a reconstrução offline, o Prettier, a verificação de tipos e as 59 suítes de `node tests/run.cjs`. Não houve teste no navegador. A próxima tarefa da etapa 6 permanece a mesma.
+
 ## Organização da bancada
 
 Em 01/01/2027, a revisão dos [ajustes estelares](../tecnica/arquitetura.md#ajustes-estelares) removeu a trava da massa e substituiu a sincronização integral por margens de ajuste independente. A interface em Node confirmou o aumento de 20% no raio solar sem alterar massa e temperatura, a correção em grandes expansões e a reversibilidade durante o arraste. Foram conferidas 88.088 posições das barras. Passaram a reconstrução offline, o Prettier, a verificação de tipos e as 58 suítes de `node tests/run.cjs`. O roteiro de buraco negro foi atualizado sem executar testes no navegador.

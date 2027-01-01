@@ -1,9 +1,9 @@
 {
   ".github/workflows/check.yml": {
-    "mtime": 1798033990.6377225,
-    "seen": 1798420624.9981964,
-    "ast_hash": "f752881160663a29f1f2c12f7e6d0c81",
-    "semantic_hash": "f752881160663a29f1f2c12f7e6d0c81"
+    "mtime": 1798845817.363157,
+    "seen": 1798845825.172991,
+    "ast_hash": "fb1731c8fb33818ad3916b099ec3b2a2",
+    "semantic_hash": ""
   },
   ".prettierrc.json": {
     "mtime": 1797946100.9022796,
@@ -1806,9 +1806,9 @@
     "semantic_hash": ""
   },
   "src/ui/app/stellar-scenarios.js": {
-    "mtime": 1798719460.9806948,
-    "seen": 1798719947.5336058,
-    "ast_hash": "cf9b534460897b0673c23eabb1417067",
+    "mtime": 1798845134.1252542,
+    "seen": 1798845143.150068,
+    "ast_hash": "226d6e1636e6bd2bedfa0b11721f22a9",
     "semantic_hash": ""
   },
   "tests/stellar-encounters-browser.cjs": {

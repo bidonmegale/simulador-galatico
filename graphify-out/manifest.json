@@ -780,9 +780,9 @@
     "semantic_hash": "23dda52fe79737bd4be4120a92566b65"
   },
   "src/ui/app/clock.js": {
-    "mtime": 1798827162.7624528,
-    "seen": 1798827175.1853042,
-    "ast_hash": "a9682e670d0a032ea9006f90f0c99731",
+    "mtime": 1798846522.3506262,
+    "seen": 1798846637.3584912,
+    "ast_hash": "5447ae8d1ef9929516545541038a752e",
     "semantic_hash": ""
   },
   "src/ui/app/compact-body.js": {
@@ -1356,9 +1356,9 @@
     "semantic_hash": "f865fbc9185be224e685dc897fa80dc7"
   },
   "tests/ui-earth.cjs": {
-    "mtime": 1798832705.2511654,
-    "seen": 1798844232.2859988,
-    "ast_hash": "55e3215ca0c40a8f30300f2dceeb98e0",
+    "mtime": 1798846623.3874683,
+    "seen": 1798846637.358639,
+    "ast_hash": "35d113e15f243edeb1c6e8168315f107",
     "semantic_hash": ""
   },
   "tests/units.cjs": {

@@ -1,10 +1,13 @@
 /** @import {TimeJump, Evolve} from '../../types/commands' */
+import { stellarSystem } from '../../domain/stars/stellar-pair.js';
 import {
   createLocalSimulation,
   createTimePlayback,
   getPlanetRenderer,
   getTimeWorker,
 } from '../../infrastructure/browser/services.js';
+const minimumOrbitSeconds = 24;
+
 export function createClockController({
   simulationSession,
   galaxyState,
@@ -23,6 +26,32 @@ export function createClockController({
   cross,
   bodyVisualRadius,
 }) {
+  function stellarSpeedLimit(snapshot, center, scale, cameraDistance) {
+    const system = stellarSystem(snapshot.bodies);
+    if (!system) return snapshot.speed;
+    const shot = sceneState.stellarShot;
+    const liveView = shot?.binary && !shot.draft;
+    if (!liveView && !system.stars.includes(center)) return snapshot.speed;
+
+    let limit = snapshot.speed;
+    for (const orbit of system.orbits) {
+      const { distanceAu, periodDays, separation, relative } = orbit;
+      if (!(distanceAu > 0)) continue;
+      // A bancada enquadra o sistema com câmera própria, independente do zoom orbital.
+      const visibility = liveView
+        ? 1
+        : smoothRange(4, 20, distanceAu * scale) *
+          (1 - smoothRange(0.5, 1.2, distanceAu / cameraDistance));
+      if (visibility <= 0) continue;
+      // O período protege a volta inteira. A velocidade angular também limita
+      // a passagem pelo periastro e as trajetórias abertas, sem período.
+      const angularSpeed = Math.hypot(...cross(separation, relative)) / distanceAu ** 2;
+      const daysPerTurn = Math.min(periodDays ?? Infinity, (2 * Math.PI) / angularSpeed);
+      limit = Math.min(limit, daysPerTurn / (minimumOrbitSeconds * visibility));
+    }
+    return limit;
+  }
+
   function adaptiveSpeedLimit(snapshot) {
     const base = snapshot.speed;
     if (
@@ -46,7 +75,7 @@ export function createClockController({
     );
     const focal = Math.max(1, Math.min(sceneState.width, sceneState.height)) * 1.16;
     const scale = focal / cameraDistance;
-    let limit = base;
+    let limit = stellarSpeedLimit(snapshot, center, scale, cameraDistance);
     if (center.kind === 'star' || (focus && ['planet', 'moon'].includes(focus.kind))) {
       // Stars also center the system without explicit tracking. Ignore the
       // enlarged map marker so distant stars never slow the overview.
@@ -105,7 +134,7 @@ export function createClockController({
         radius > 0 ? Math.hypot(...cross(offset, velocity)) / (radius * radius) : 0;
       if (screenSpeed > 0) limit = Math.min(limit, 100 / (screenSpeed * visibility));
       if (angularSpeed > 0)
-        limit = Math.min(limit, (2 * Math.PI) / (24 * angularSpeed * visibility));
+        limit = Math.min(limit, (2 * Math.PI) / (minimumOrbitSeconds * angularSpeed * visibility));
     }
     return limit;
   }
@@ -157,7 +186,7 @@ export function createClockController({
       : `Efetiva: ${formatted}`;
     $('effective-speed').title = active
       ? 'O zoom e o movimento dos corpos limitam o avanço de todo o sistema.'
-      : 'Velocidade manual; adaptação suspensa no laboratório, observatório e galáxia.';
+      : 'Velocidade manual. A adaptação está desligada ou suspensa nesta vista.';
   }
 
   let toastTimer;

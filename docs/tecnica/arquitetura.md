@@ -86,6 +86,8 @@ O [modelo do par](../../src/domain/stars/stellar-pair.js) serve à prévia e ao 
 
 A [integração](../../src/application/integration.js) reutiliza a propagação kepleriana do par entre dois meios impulsos externos. A gravidade de cada estrela atua separadamente nos planetas. Se o periastro atingir o limite de contato ou de ruptura por marés, o motor retoma a integração adaptativa com contato varrido. A representação do [par e das trajetórias](../../src/ui/app/binary-view.js) compartilha o mesmo estado com a vista orbital. Os [limites dos saltos em anos](../astronomia/energia-estelar.md#sistemas-binários) também valem na reprodução e no worker.
 
+O [relógio adaptativo](../../src/ui/app/clock.js) usa as órbitas de Jacobi de `stellarSystem` para limitar os dias simulados por segundo real. Para cada órbita, considera o menor valor entre o período osculante e o tempo de uma volta à velocidade angular instantânea. Divide esse valor por 24 segundos e pondera o limite pela visibilidade na câmera orbital. Na bancada ao vivo, aplica o limite integral sem depender do zoom da vista orbital. A prévia não acrescenta corpos ao cálculo.
+
 O comando `stellar-binary-impact` grava um ponto de restauração em `stellar_experiment.beforeBinaryImpact`, sem experimento aninhado. O [leitor](../../src/infrastructure/persistence/scenario.js) verifica o sistema, a data e a existência das duas estrelas antes de aceitar o estado. O primeiro `stellar-undo` consome essa cópia e o seguinte usa `before`. Os testes cobrem [dinâmica e persistência](../../tests/stellar-binary.cjs) e [interação no Chrome](../../tests/stellar-binary-browser.cjs).
 
 ### Sistemas múltiplos
