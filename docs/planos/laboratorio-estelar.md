@@ -30,7 +30,7 @@ Verificação concluída com `node build_offline.cjs --portable`, `node tests/ru
 
 ## Como jogar
 
-1. Selecionar o Sol ou uma estrela dentro de um sistema explorável e clicar em **Laboratório Estelar**. Na bancada, abrir **Experimentos**.
+1. Aproximar a câmera da estrela central em um sistema com uma estrela ou selecionar a estrela central e clicar em **Laboratório Estelar**. Na bancada, abrir **Experimentos**.
 2. Escolher a intervenção. Conferir os valores atuais, ajustar os parâmetros e visualizar a trajetória ou o resultado previsto quando disponível.
 3. Iniciar o experimento na vista orbital ou em modo cinema.
 4. Pausar, usar câmera lenta ou avançar o tempo para observar o sistema.
@@ -44,7 +44,9 @@ Verificação em 27/12/2026 — as 51 suítes de `node tests/run.cjs` passaram. 
 
 ## Etapa 1 — Controles e transformações (concluída)
 
-- [x] Abrir o laboratório pela seleção da estrela no Sistema Solar e nos sistemas extrasolares.
+- [x] Abrir o laboratório pela seleção da estrela no Sistema Solar e nos sistemas extrasolares e pelo zoom na estrela central sem acompanhamento ativo.
+
+  Em 02/01/2027, o laboratório passou a usar o corpo no centro da câmera, preservando a vista do baricentro em sistemas múltiplos. Após a reconstrução com `node build_offline.cjs`, passou `node tests/ui-earth.cjs` com verificações de abertura na chegada, fechamento manual, reabertura após afastamento e saída pelo zoom. Também passaram as 59 suítes de `node tests/run.cjs` e `npm run typecheck`. Sem teste no navegador.
 - [x] Exibir massa, raio, temperatura, luminosidade e período de rotação com unidades e comparação antes e depois.
 - [x] Alterar temperatura e acompanhar mudanças de cor, brilho e energia recebida pelos planetas.
 - [x] Alterar massa e acompanhar as mudanças nas órbitas.

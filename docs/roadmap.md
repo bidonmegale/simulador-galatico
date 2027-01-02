@@ -17,6 +17,8 @@ Revisão de 01/01/2027. As contagens refletem as tarefas marcadas em cada plano.
 
 ## O que já existe
 
+- O [Laboratório Estelar](manual/README.md#laboratório-estelar) abre automaticamente ao aproximar a câmera da estrela central na visão de um sistema com uma estrela.
+
 - [Rastros orbitais em alta velocidade](historico/rastros-orbitais.md) com posições intermediárias dos planetas até 365 dias/s na vista geral.
 
 - [Correntes de maré](manual/README.md#buracos-negros-e-captura-de-matéria) com perda gradual de massa de planetas e luas, queda direta, espirais e dissipação após a ruptura na órbita e na bancada.

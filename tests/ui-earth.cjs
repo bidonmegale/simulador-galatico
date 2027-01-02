@@ -1582,6 +1582,21 @@ module.exports = Promise.resolve(module.exports).then(async () => {
   console.log(
     'Orbital laboratory OK: camera preserved, navigation active, distance hysteresis and manual dismissal.',
   );
+  evaluate(`viewMode='solar';systemRoot=null;following=false;cameraTransition=null;
+    distance=targetDistance=1;render(76000);zoom(.000001)`);
+  assert.equal(element('lab-dialog').open, false);
+  evaluate('distance=targetDistance;render(77000)');
+  assert.equal(element('lab-dialog').open, true);
+  assert.equal(element('lab-name').textContent, 'Laboratório Estelar');
+  element('lab-dialog').close();
+  evaluate('render(77500)');
+  assert.equal(element('lab-dialog').open, false);
+  evaluate(
+    'zoom(20);distance=targetDistance;render(78000);zoom(.05);distance=targetDistance;render(78500)',
+  );
+  assert.equal(element('lab-dialog').open, true);
+  evaluate('zoom(20);distance=targetDistance;render(79000)');
+  assert.equal(element('lab-dialog').open, false);
   const starZoom = evaluate(`(()=>{
   const sun=state.bodies.find(b=>b.id==='sun'),saved={systemRoot,selected,following,distance,targetDistance,cameraTransition,center:[...camera.center],position:[...sun.position]};
   try{

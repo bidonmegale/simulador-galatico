@@ -398,7 +398,9 @@ Todas as vistas preservam a iluminação integral, sem lado noturno ou sombras p
 
 ## Laboratório Estelar
 
-Entre no Sistema Solar ou em um sistema extrasolar, selecione a estrela central e clique em **Laboratório Estelar**.
+Na visão geral do Sistema Solar ou de um sistema extrasolar com uma estrela, aproxime a câmera com a roda, a pinça ou o botão **+**. O **Laboratório Estelar** abre automaticamente quando a estrela fica próxima e fecha ao afastar a câmera. Se fechar o painel manualmente, afaste-se e aproxime-se de novo para reabri-lo.
+
+Você também pode selecionar a estrela central e clicar em **Laboratório Estelar**. Em sistemas múltiplos, use esse botão para sair da vista do centro de massa e acompanhar a estrela central.
 
 O painel à esquerda mostra o tipo da estrela central, a massa em massas solares (M☉), o raio em raios solares (R☉) e quilômetros, a temperatura em kelvin, a luminosidade em unidades solares (L☉) e o período de rotação. A indicação **Estado atual** muda para **Previsão dos ajustes** durante uma prévia. No computador, os experimentos ficam à direita. No celular, feche **Experimentos** para voltar a ver o painel na parte inferior.
 

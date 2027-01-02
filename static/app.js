@@ -9802,8 +9802,12 @@
           ? simulationSession.snapshot.bodies.find((b) => b.id === navigationState.selected)
           : null;
         const system = root ? null : stellarSystem(simulationSession.snapshot.bodies);
-        const target =
-          followed?.position || root?.position || system?.center.position || sceneOrigin();
+        // Em sistemas múltiplos, o baricentro não corresponde a uma estrela.
+        const labFocus =
+          followed ||
+          root ||
+          (!system ? simulationSession.snapshot.bodies.find((b) => b.id === 'sun') : null);
+        const target = labFocus?.position || system?.center.position || sceneOrigin();
         const elapsed = navigationState.lastCameraFrame
           ? Math.max(1 / 240, Math.min(0.1, (now - navigationState.lastCameraFrame) / 1000))
           : 1 / 60;
@@ -9836,13 +9840,12 @@
           }
         } else {
           camera.center =
-            root || followed || simulationSession.snapshot.bodies.some((b) => b.id === 'sun')
+            labFocus || system
               ? [...target]
               : camera.center.map((x, k) => x + (target[k] - x) * damping);
           navigationState.distance +=
             (navigationState.targetDistance - navigationState.distance) * damping;
         }
-        const labFocus = followed || root;
         const labRange =
           labFocus?.id === 'sun'
             ? stellarDistance(labFocus) * 1.45
