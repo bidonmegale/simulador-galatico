@@ -40,6 +40,11 @@ Para levar apenas um arquivo, execute `node build_offline.cjs --portable` na rai
 
 O jogo abre na **Galáxia**, com o Sol e 4.783 sistemas extrasolares disponíveis no catálogo. Ao aproximar o mapa, marcas **◉** clicáveis identificam uma seleção dos destinos visíveis. Selecione um destino e use **Explorar**. O mesmo painel de navegação oferece **← sistema estelar** ao explorar um planeta e **← Galáxia** na visão do sistema.
 
+<a id="filtros-do-catalogo"></a>
+**Filtros do catálogo.** Na Galáxia, abra **Catálogo galáctico → Filtros**. Combine o nome com a classe espectral da estrela, a quantidade exata ou mínima de planetas e o tipo de planeta. Por exemplo, escolha **M · Vermelha**, **Pelo menos 3** e **Com rochosos**. Basta haver um rochoso no sistema. **Com os dois tipos** exige pelo menos um rochoso e um gasoso.
+
+Os filtros atuam na lista e usam o catálogo inicial, inclusive os oito planetas do Sol. **Nenhum cadastrado** indica ausência de registros. Os tipos são estimativas do simulador. Recolher os filtros mantém as escolhas. **Limpar** remove também o texto da busca.
+
 No Linux, `./run.sh` abre o mesmo arquivo no navegador padrão. Cada aba mantém seu próprio cenário. Use **Salvar** antes de fechar; **Abrir** restaura um cenário JSON pausado.
 
 ## Navegação e tempo

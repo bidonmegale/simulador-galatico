@@ -10189,13 +10189,42 @@
     return { home, zoom, render };
   }
 
+  // O catálogo e a criação do cenário usam as mesmas estimativas quando falta uma medida.
+  function exoplanetProperties(planet, isGiant) {
+    const massEarth = planet.mass_earth ?? planet.radius_earth ** 3;
+    const radiusEarth = planet.radius_earth ?? (massEarth > 30 ? 11.209 : Math.cbrt(massEarth));
+    const body = {
+      name: planet.name,
+      kind: 'planet',
+      mass: massEarth * EARTH_MASS_IN_SOLAR_MASSES,
+      radius: radiusEarth * EARTH_RADIUS_KM,
+      exoplanet_class: massEarth > 30 ? 'gas' : 'rock',
+    };
+    // Densidade em kg/m³, relativa à densidade média da Terra.
+    if (isGiant?.(body) || (body.radius >= 15000 && (5514 * massEarth) / radiusEarth ** 3 < 3000))
+      body.exoplanet_class = 'gas';
+    return body;
+  }
+
+  function planetSummary(star, sample, isGiant) {
+    if (star.id === 'sun') return { count: 8, types: 'both' };
+    if (!sample?.planets.length) return { count: 0, types: '' };
+    const classes = new Set(
+      sample.planets.map((planet) => exoplanetProperties(planet, isGiant).exoplanet_class),
+    );
+    return {
+      count: sample.planets.length,
+      types: classes.size > 1 ? 'both' : classes.has('gas') ? 'gas' : 'rock',
+    };
+  }
+
   const galaxyNameOrder = new Intl.Collator('pt-BR', { sensitivity: 'base' });
   const normalize = (value) =>
     value
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '')
       .toLocaleLowerCase('pt-BR');
-  function indexCatalog(catalog, blackHole, exoplanetSystem) {
+  function indexCatalog(catalog, blackHole, exoplanetSystem, isGiant = undefined) {
     return [...catalog, blackHole]
       .sort(
         (a, b) =>
@@ -10215,15 +10244,33 @@
         const sample = exoplanetSystem(star.id);
         return {
           star,
+          spectralClass: star === blackHole ? '' : star.spectral_class || 'unknown',
+          planets: planetSummary(star, sample, isGiant),
           search: normalize(
             `${star.name} ${alias} ${(star.aliases || []).join(' ')} ${star.constellation || ''} ${star.spectral_type || star.spectral_class || ''} ${sample ? sample.planets.map((p) => p.name).join(' ') : ''} ${star.explorable || star.id === 'sun' ? 'exploravel explorável sistemas planetas' : ''}`,
           ),
         };
       });
   }
-  function searchCatalog(entries, value, page) {
+  function matchesCatalogFilters(
+    { spectralClass, planets },
+    { spectrum = '', count = '', type = '' },
+  ) {
+    if (spectrum && spectralClass !== spectrum) return false;
+    if (count) {
+      if (!spectralClass) return false;
+      if (count.endsWith('+')) {
+        if (planets.count < Number(count.slice(0, -1))) return false;
+      } else if (planets.count !== Number(count)) return false;
+    }
+    return !type || planets.types === 'both' || planets.types === type;
+  }
+
+  function searchCatalog(entries, value, page, filters = {}) {
     const query = normalize(value.trim());
-    const matches = entries.filter((entry) => entry.search.includes(query));
+    const matches = entries.filter(
+      (entry) => entry.search.includes(query) && matchesCatalogFilters(entry, filters),
+    );
     const pageSize = 80;
     const pages = Math.max(1, Math.ceil(matches.length / pageSize));
     const currentPage = Math.max(0, Math.min(page, pages - 1));
@@ -10348,6 +10395,22 @@
         $('galaxy-research-links').append(row);
       }
     }
+    const spectrum = $('galaxy-spectrum');
+    const count = $('galaxy-planet-count');
+    const type = $('galaxy-planet-type');
+    const systems = getStarCatalog().planetary_systems;
+    const maxPlanets = systems.reduce((max, system) => Math.max(max, system.planets.length), 8);
+    for (const minimum of [true, false]) {
+      const group = document.createElement('optgroup');
+      group.label = minimum ? 'No mínimo' : 'Exatamente';
+      for (let amount = 1; amount <= maxPlanets; amount++) {
+        const option = document.createElement('option');
+        option.value = String(amount) + (minimum ? '+' : '');
+        option.textContent = (minimum ? 'Pelo menos ' : 'Exatamente ') + amount;
+        group.append(option);
+      }
+      count.append(group);
+    }
     let galaxyCatalogPage = 0;
     let galaxyCatalogEntries = null;
     function buildGalaxyList() {
@@ -10356,14 +10419,19 @@
         galaxyRenderer.catalog,
         galaxyRenderer.blackHole,
         exoplanetSystem,
+        getLab()?.giant,
       );
+      const filters = { spectrum: spectrum.value, count: count.value, type: type.value };
+      const active = Object.values(filters).filter(Boolean).length;
+      $('galaxy-filter-title').textContent = active ? `Filtros (${active})` : 'Filtros';
       const { pages, currentPage, total, rows } = searchCatalog(
         galaxyCatalogEntries,
         $('galaxy-search').value,
         galaxyCatalogPage,
+        filters,
       );
       galaxyCatalogPage = currentPage;
-      for (const { star } of rows) {
+      for (const { star, planets } of rows) {
         const button = document.createElement('button');
         button.className = 'body-row' + (star.id === galaxyRenderer.selected ? ' active' : '');
         button.setAttribute('aria-label', 'Localizar ' + star.name);
@@ -10373,11 +10441,11 @@
         const name = document.createElement('span');
         name.className = 'name';
         name.textContent = star.name;
-        const sample = exoplanetSystem(star.id);
-        if (sample || star.id === 'sun') {
+        if (planets.count) {
           const badge = document.createElement('small');
           badge.className = 'system-badge';
-          badge.textContent = '◉ Explorável' + (sample ? ' · ' + sample.planets.length : '');
+          badge.textContent =
+            '◉ Explorável · ' + planets.count + (planets.count === 1 ? ' planeta' : ' planetas');
           name.append(badge);
           button.setAttribute('aria-label', 'Localizar ' + star.name + ', sistema explorável');
         }
@@ -10391,7 +10459,6 @@
         button.onclick = () => selectGalaxyStar(star.id, true);
         $('galaxy-star-list').append(button);
       }
-      const systems = getStarCatalog().planetary_systems;
       $('galaxy-catalog-count').textContent =
         galaxyRenderer.catalog.length +
         ' estrelas · ' +
@@ -10406,8 +10473,7 @@
         pages;
       if (!total) {
         const empty = document.createElement('p');
-        empty.textContent =
-          'Nenhum resultado. Busque uma estrela, planeta ou designação de catálogo.';
+        empty.textContent = 'Nenhum resultado. Altere a busca ou limpe os filtros.';
         $('galaxy-star-list').append(empty);
       }
       if (pages > 1) {
@@ -10430,9 +10496,16 @@
         $('galaxy-star-list').append(navigation);
       }
     }
-    $('galaxy-search').oninput = () => {
+    function refreshResults() {
       galaxyCatalogPage = 0;
       buildGalaxyList();
+      $('galaxy-star-list').scrollTop = 0;
+    }
+    $('galaxy-search').oninput = refreshResults;
+    for (const control of [spectrum, count, type]) control.onchange = refreshResults;
+    $('galaxy-clear').onclick = () => {
+      for (const control of [$('galaxy-search'), spectrum, count, type]) control.value = '';
+      refreshResults();
     };
     return { buildGalaxyList, updateGalaxyInspector };
   }

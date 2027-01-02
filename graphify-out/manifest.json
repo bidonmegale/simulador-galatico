@@ -444,10 +444,10 @@
     "semantic_hash": "c9f60b095cf1cc0fe5baabb4242bf8a1"
   },
   "src/rendering/galaxy/exoplanets.js": {
-    "mtime": 1798034612.508978,
-    "seen": 1798420624.9984086,
-    "ast_hash": "e3dc15f65902351f801a4081b434d06d",
-    "semantic_hash": "e3dc15f65902351f801a4081b434d06d"
+    "mtime": 1798887942.2468262,
+    "seen": 1798887982.0642023,
+    "ast_hash": "42cf504da39f34832605528912144dc0",
+    "semantic_hash": ""
   },
   "src/rendering/galaxy/galaxy-renderer.js": {
     "mtime": 1797963317.6622138,
@@ -810,10 +810,10 @@
     "semantic_hash": "e5773537fea44413ec74218fac48b865"
   },
   "src/ui/app/galaxy-catalog.js": {
-    "mtime": 1797963317.5062127,
-    "seen": 1798420624.9985483,
-    "ast_hash": "efefa6d5381011aaaf710999d0e09671",
-    "semantic_hash": "efefa6d5381011aaaf710999d0e09671"
+    "mtime": 1798887974.587382,
+    "seen": 1798887982.0642715,
+    "ast_hash": "26b1ac4d3aaf0205d02874edfefc9316",
+    "semantic_hash": ""
   },
   "src/ui/app/galaxy-description.js": {
     "mtime": 1797963317.4672124,
@@ -822,10 +822,10 @@
     "semantic_hash": "cfd177427eb8de2af3864b62e4600692"
   },
   "src/ui/app/galaxy-panel.js": {
-    "mtime": 1798034611.4520051,
-    "seen": 1798420624.9985526,
-    "ast_hash": "76a6540a04dd4143ae7bde9c7fdc2235",
-    "semantic_hash": "76a6540a04dd4143ae7bde9c7fdc2235"
+    "mtime": 1798887942.3018253,
+    "seen": 1798887982.064274,
+    "ast_hash": "47a44be11e5272e5b9d4e20bccdbdfe4",
+    "semantic_hash": ""
   },
   "src/ui/app/galaxy.js": {
     "mtime": 1798830342.588874,
@@ -852,9 +852,9 @@
     "semantic_hash": ""
   },
   "src/ui/app/scene.js": {
-    "mtime": 1798849781.3391123,
-    "seen": 1798849804.6989496,
-    "ast_hash": "c714472de24f8859c215a828e29a69e3",
+    "mtime": 1798888804.2638757,
+    "seen": 1798888836.0382926,
+    "ast_hash": "a4aded33781208f6b3eaaef19b16ef5e",
     "semantic_hash": ""
   },
   "src/ui/app/selection.js": {
@@ -1278,10 +1278,10 @@
     "semantic_hash": "590d327e09fa1ab6ee41802ce4cadd5b"
   },
   "tests/responsibilities.cjs": {
-    "mtime": 1797963606.8547754,
-    "seen": 1798420624.99873,
-    "ast_hash": "d0bc78286217d66852f996e5dc6262ff",
-    "semantic_hash": "d0bc78286217d66852f996e5dc6262ff"
+    "mtime": 1798887974.6183817,
+    "seen": 1798887982.0643709,
+    "ast_hash": "92ec62aea2dec0fca6b339ddc9c89147",
+    "semantic_hash": ""
   },
   "tests/rotation.cjs": {
     "mtime": 1798418350.6064517,
@@ -1356,9 +1356,9 @@
     "semantic_hash": "f865fbc9185be224e685dc897fa80dc7"
   },
   "tests/ui-earth.cjs": {
-    "mtime": 1798850901.0794985,
-    "seen": 1798850916.0327396,
-    "ast_hash": "216b0721d4d46596ae6f58216e54ff57",
+    "mtime": 1798888804.4628763,
+    "seen": 1798888836.038431,
+    "ast_hash": "6c0bdc6fdce43d16740e7ba72f14cfe8",
     "semantic_hash": ""
   },
   "tests/units.cjs": {
@@ -1536,15 +1536,15 @@
     "semantic_hash": "81ab29cc9b7e73306906cf78311a3bc7"
   },
   "static/index.html": {
-    "mtime": 1798845040.7155836,
-    "seen": 1798845053.5205317,
-    "ast_hash": "af14e6efbbdb1d684fe34af2a70610c3",
+    "mtime": 1798887942.6278205,
+    "seen": 1798887982.0644276,
+    "ast_hash": "049c186c674c78e75491707f856dc891",
     "semantic_hash": ""
   },
   "static/style.css": {
-    "mtime": 1798844903.036086,
-    "seen": 1798845053.5203898,
-    "ast_hash": "69498a5471a63a03e925690911dbb6df",
+    "mtime": 1798887941.763833,
+    "seen": 1798887982.064318,
+    "ast_hash": "adb7e7949fb43caf3316b37c9ae5a6db",
     "semantic_hash": ""
   },
   "src/domain/stars/supernova.js": {
@@ -1947,6 +1947,12 @@
     "mtime": 1798849647.3692644,
     "seen": 1798849804.6989324,
     "ast_hash": "5b5cee91fdc5518e28e4f39a3f255548",
+    "semantic_hash": ""
+  },
+  "src/domain/planets/exoplanet.js": {
+    "mtime": 1798887974.4273841,
+    "seen": 1798887982.064139,
+    "ast_hash": "e2616391d5829d9490754e36e7bf23ef",
     "semantic_hash": ""
   }
 }

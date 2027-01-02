@@ -2,7 +2,11 @@ import { DAYS_PER_JULIAN_YEAR } from '../../core/physics/units.js';
 import { indexCatalog, searchCatalog } from './galaxy-catalog.js';
 import { describeStar } from './galaxy-description.js';
 import { canChooseDestination } from './selection.js';
-import { getGalaxyRenderer, getStarCatalog } from '../../infrastructure/browser/services.js';
+import {
+  getGalaxyRenderer,
+  getStarCatalog,
+  getLab,
+} from '../../infrastructure/browser/services.js';
 export function createGalaxyPanel({
   $,
   galaxyRenderer,
@@ -89,6 +93,22 @@ export function createGalaxyPanel({
       $('galaxy-research-links').append(row);
     }
   }
+  const spectrum = $('galaxy-spectrum');
+  const count = $('galaxy-planet-count');
+  const type = $('galaxy-planet-type');
+  const systems = getStarCatalog().planetary_systems;
+  const maxPlanets = systems.reduce((max, system) => Math.max(max, system.planets.length), 8);
+  for (const minimum of [true, false]) {
+    const group = document.createElement('optgroup');
+    group.label = minimum ? 'No mínimo' : 'Exatamente';
+    for (let amount = 1; amount <= maxPlanets; amount++) {
+      const option = document.createElement('option');
+      option.value = String(amount) + (minimum ? '+' : '');
+      option.textContent = (minimum ? 'Pelo menos ' : 'Exatamente ') + amount;
+      group.append(option);
+    }
+    count.append(group);
+  }
   let galaxyCatalogPage = 0;
   let galaxyCatalogEntries = null;
   function buildGalaxyList() {
@@ -97,14 +117,19 @@ export function createGalaxyPanel({
       galaxyRenderer.catalog,
       galaxyRenderer.blackHole,
       exoplanetSystem,
+      getLab()?.giant,
     );
+    const filters = { spectrum: spectrum.value, count: count.value, type: type.value };
+    const active = Object.values(filters).filter(Boolean).length;
+    $('galaxy-filter-title').textContent = active ? `Filtros (${active})` : 'Filtros';
     const { pages, currentPage, total, rows } = searchCatalog(
       galaxyCatalogEntries,
       $('galaxy-search').value,
       galaxyCatalogPage,
+      filters,
     );
     galaxyCatalogPage = currentPage;
-    for (const { star } of rows) {
+    for (const { star, planets } of rows) {
       const button = document.createElement('button');
       button.className = 'body-row' + (star.id === galaxyRenderer.selected ? ' active' : '');
       button.setAttribute('aria-label', 'Localizar ' + star.name);
@@ -114,11 +139,11 @@ export function createGalaxyPanel({
       const name = document.createElement('span');
       name.className = 'name';
       name.textContent = star.name;
-      const sample = exoplanetSystem(star.id);
-      if (sample || star.id === 'sun') {
+      if (planets.count) {
         const badge = document.createElement('small');
         badge.className = 'system-badge';
-        badge.textContent = '◉ Explorável' + (sample ? ' · ' + sample.planets.length : '');
+        badge.textContent =
+          '◉ Explorável · ' + planets.count + (planets.count === 1 ? ' planeta' : ' planetas');
         name.append(badge);
         button.setAttribute('aria-label', 'Localizar ' + star.name + ', sistema explorável');
       }
@@ -132,7 +157,6 @@ export function createGalaxyPanel({
       button.onclick = () => selectGalaxyStar(star.id, true);
       $('galaxy-star-list').append(button);
     }
-    const systems = getStarCatalog().planetary_systems;
     $('galaxy-catalog-count').textContent =
       galaxyRenderer.catalog.length +
       ' estrelas · ' +
@@ -147,8 +171,7 @@ export function createGalaxyPanel({
       pages;
     if (!total) {
       const empty = document.createElement('p');
-      empty.textContent =
-        'Nenhum resultado. Busque uma estrela, planeta ou designação de catálogo.';
+      empty.textContent = 'Nenhum resultado. Altere a busca ou limpe os filtros.';
       $('galaxy-star-list').append(empty);
     }
     if (pages > 1) {
@@ -171,9 +194,16 @@ export function createGalaxyPanel({
       $('galaxy-star-list').append(navigation);
     }
   }
-  $('galaxy-search').oninput = () => {
+  function refreshResults() {
     galaxyCatalogPage = 0;
     buildGalaxyList();
+    $('galaxy-star-list').scrollTop = 0;
+  }
+  $('galaxy-search').oninput = refreshResults;
+  for (const control of [spectrum, count, type]) control.onchange = refreshResults;
+  $('galaxy-clear').onclick = () => {
+    for (const control of [$('galaxy-search'), spectrum, count, type]) control.value = '';
+    refreshResults();
   };
   return { buildGalaxyList, updateGalaxyInspector };
 }

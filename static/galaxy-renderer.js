@@ -1379,6 +1379,23 @@ void main() {
     }
   }
 
+  // O catálogo e a criação do cenário usam as mesmas estimativas quando falta uma medida.
+  function exoplanetProperties(planet, isGiant) {
+    const massEarth = planet.mass_earth ?? planet.radius_earth ** 3;
+    const radiusEarth = planet.radius_earth ?? (massEarth > 30 ? 11.209 : Math.cbrt(massEarth));
+    const body = {
+      name: planet.name,
+      kind: 'planet',
+      mass: massEarth * EARTH_MASS_IN_SOLAR_MASSES,
+      radius: radiusEarth * EARTH_RADIUS_KM,
+      exoplanet_class: massEarth > 30 ? 'gas' : 'rock',
+    };
+    // Densidade em kg/m³, relativa à densidade média da Terra.
+    if (isGiant?.(body) || (body.radius >= 15000 && (5514 * massEarth) / radiusEarth ** 3 < 3000))
+      body.exoplanet_class = 'gas';
+    return body;
+  }
+
   /* Build editable local scenarios from the documented exoplanet sample. */
   const exoplanets = {
     stellarInfo(body) {
@@ -1437,30 +1454,19 @@ void main() {
       const bodies = [
         star,
         ...system.planets.map((p, i) => {
-          const mass = p.mass_earth ?? p.radius_earth ** 3;
-          const radius = p.radius_earth ?? (mass > 30 ? 11.209 : Math.cbrt(mass));
+          const properties = exoplanetProperties(p, getLab()?.giant);
           const phase = i * 2.3999632297;
           const e = p.eccentricity;
           const a = p.semimajor_au;
           const r = a * (1 - e);
-          const v = Math.sqrt((G * (star.mass + mass * EARTH_MASS_IN_SOLAR_MASSES) * (1 + e)) / r);
-          const body = {
+          const v = Math.sqrt((G * (star.mass + properties.mass) * (1 + e)) / r);
+          return {
             id: id + '-planet-' + i,
-            name: p.name,
-            kind: 'planet',
-            exoplanet_class: mass > 30 ? 'gas' : 'rock',
-            mass: mass * EARTH_MASS_IN_SOLAR_MASSES,
-            radius: radius * EARTH_RADIUS_KM,
+            ...properties,
             color: colors[i % colors.length],
             position: [r * Math.cos(phase), r * Math.sin(phase), 0],
             velocity: [-v * Math.sin(phase), v * Math.cos(phase), 0],
           };
-          if (
-            getLab()?.giant(body) ||
-            (radius * EARTH_RADIUS_KM >= 15000 && (5514 * mass) / radius ** 3 < 3000)
-          )
-            body.exoplanet_class = 'gas';
-          return body;
         }),
       ];
       // Put the complete system in its barycentric frame.

@@ -226,6 +226,8 @@ module.exports = (async () => {
   // Galactic view is decorative: it changes neither the simulation nor the solar camera.
   const beforeGalaxy = vm.runInContext('JSON.stringify(localSimulation.state)', sandbox);
   const cameraBeforeGalaxy = vm.runInContext('JSON.stringify([yaw,pitch,targetDistance])', sandbox);
+  for (const id of ['galaxy-spectrum', 'galaxy-planet-count', 'galaxy-planet-type'])
+    element(id).value = '';
   element('galaxy-search').value = '';
   element('open-galaxy').onclick();
   assert.equal(vm.runInContext('viewMode', sandbox), 'galaxy');
@@ -280,6 +282,19 @@ module.exports = (async () => {
   assert.equal(vm.runInContext('galaxyRenderer.builds', sandbox), 1);
   assert.equal(element('galaxy-date').textContent, element('sim-date').textContent);
   assert.equal(element('galaxy-star-list').children.length, 81);
+  element('galaxy-spectrum').value = 'G';
+  element('galaxy-planet-count').value = '8';
+  element('galaxy-planet-type').value = 'both';
+  element('galaxy-search').value = 'Sol';
+  element('galaxy-planet-type').onchange();
+  assert.equal(element('galaxy-filter-title').textContent, 'Filtros (3)');
+  assert.equal(element('galaxy-star-list').children[0].children[1].textContent, 'Sol');
+  element('galaxy-spectrum').value = 'M';
+  element('galaxy-spectrum').onchange();
+  assert.match(element('galaxy-star-list').children[0].textContent, /Nenhum resultado/);
+  element('galaxy-clear').onclick();
+  assert.equal(element('galaxy-star-list').children.length, 81);
+  assert.equal(element('galaxy-filter-title').textContent, 'Filtros');
   element('galaxy-search').value = 'sirius';
   element('galaxy-search').oninput();
   assert.equal(element('galaxy-star-list').children.length, 1);

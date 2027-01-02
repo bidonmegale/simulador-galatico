@@ -53,6 +53,33 @@ const star = { id: 'alpha', name: 'Rigil Kentaurus', explorable: true };
 const entries = indexCatalog([star, { id: 'sun', name: 'Sol' }], view.blackHole, () => null);
 assert.equal(searchCatalog(entries, ' ÁLFA ', 9).rows[0].star, star);
 assert.equal(searchCatalog(entries, '', 0).rows[0].star.id, 'sun');
+const systems = {
+  mixed: {
+    planets: [
+      { name: 'Mundo', mass_earth: 1 },
+      { name: 'Gigante', mass_earth: 80 },
+    ],
+  },
+  small: { planets: [{ name: 'Pequeno', radius_earth: 1 }] },
+};
+const catalog = indexCatalog(
+  [
+    { id: 'mixed', name: 'Par', spectral_class: 'M' },
+    { id: 'small', name: 'Único', spectral_class: 'M' },
+    star,
+  ],
+  view.blackHole,
+  (id) => systems[id],
+);
+const filteredIds = (filters, query = '') =>
+  searchCatalog(catalog, query, 3, filters).rows.map((entry) => entry.star.id);
+assert.deepEqual(filteredIds({ spectrum: 'M', count: '2+', type: 'both' }, 'mundo'), ['mixed']);
+assert.deepEqual(filteredIds({ count: '1', type: 'rock' }), ['small']);
+assert.deepEqual(filteredIds({ type: 'gas' }), ['mixed']);
+assert.deepEqual(filteredIds({ type: 'rock' }), ['mixed', 'small']);
+assert.deepEqual(filteredIds({ spectrum: 'unknown' }), ['alpha']);
+assert.deepEqual(filteredIds({ count: '0' }), ['alpha']);
+assert.deepEqual(filteredIds({ count: '0', type: 'gas' }), []);
 assert(!canChooseDestination('destination', 'sun', null, null));
 assert(canChooseDestination('destination', 'sun', star.id, null));
 

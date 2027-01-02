@@ -144,13 +144,52 @@
       <aside class="galaxy-browser panel">
         <details id="galaxy-catalog-box" open>
           <summary>Catálogo galáctico</summary>
-          <p id="galaxy-catalog-count" class="field-hint"></p>
+          <p role="status" id="galaxy-catalog-count" class="field-hint"></p>
           <input
             id="galaxy-search"
             type="search"
             placeholder="Nome, explorável ou buraco negro…"
             aria-label="Buscar objeto de catálogo"
           />
+          <div class="catalog-filter-bar">
+            <details id="galaxy-filters">
+              <summary id="galaxy-filter-title">Filtros</summary>
+              <label
+                >Classe da estrela
+                <select id="galaxy-spectrum">
+                  <option value="">Todas as classes</option>
+                  <option value="O">O · Azul</option>
+                  <option value="B">B · Azul-branca</option>
+                  <option value="A">A · Branca</option>
+                  <option value="F">F · Branco-amarela</option>
+                  <option value="G">G · Amarela (Sol)</option>
+                  <option value="K">K · Laranja</option>
+                  <option value="M">M · Vermelha</option>
+                  <option value="unknown">Sem classe informada</option>
+                </select>
+              </label>
+              <label
+                >Planetas no catálogo
+                <select id="galaxy-planet-count">
+                  <option value="">Qualquer quantidade</option>
+                  <option value="0">Nenhum cadastrado</option>
+                </select>
+              </label>
+              <label
+                >Tipo de planeta
+                <select id="galaxy-planet-type">
+                  <option value="">Qualquer tipo</option>
+                  <option value="rock">Com rochosos</option>
+                  <option value="gas">Com gasosos</option>
+                  <option value="both">Com os dois tipos</option>
+                </select>
+              </label>
+              <p class="field-hint">Tipos estimados pelo simulador.</p>
+            </details>
+            <button id="galaxy-clear" class="secondary" aria-label="Limpar busca e filtros">
+              Limpar
+            </button>
+          </div>
           <div class="galaxy-list-options">
             <label><input id="galaxy-labels" type="checkbox" checked /> Nomes ao aproximar</label
             ><label><input id="galaxy-orbits" type="checkbox" /> Órbitas</label>

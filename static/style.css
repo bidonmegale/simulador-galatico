@@ -2134,6 +2134,29 @@ body.galaxy-mode #universe {
 .galaxy-browser a {
   color: #c4b7f1;
 }
+.catalog-filter-bar {
+  position: relative;
+  font-size: 12px;
+}
+.catalog-filter-bar summary {
+  padding: 8px 0;
+  color: #9de4ce;
+}
+.catalog-filter-bar button {
+  position: absolute;
+  right: 0;
+  top: 0;
+  padding: 6px 10px;
+  font-size: inherit;
+}
+.catalog-filter-bar label {
+  display: block;
+  margin-top: 6px;
+}
+.catalog-filter-bar select {
+  padding: 7px;
+  margin-top: 3px;
+}
 .galaxy-browser .mass {
   font-size: 10px;
 }
