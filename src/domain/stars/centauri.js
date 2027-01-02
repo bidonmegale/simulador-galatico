@@ -7,10 +7,10 @@ import {
 
 // Condições iniciais em coordenadas de Jacobi. A integração usa a gravidade mútua.
 // O período observado fixa o semieixo sem arredondá-lo a milhares de UA.
-export function centauriOrbit(system, inner) {
+export function centauriOrbit(system, inner, hostMass = 0) {
   const { A, B, C } = system.components;
   const elements = inner ? system.inner_ab : system.outer_ab_c;
-  const primaryMass = inner ? A.mass_solar : A.mass_solar + B.mass_solar;
+  const primaryMass = inner ? hostMass || A.mass_solar : A.mass_solar + B.mass_solar;
   const companionMass = inner ? B.mass_solar : C.mass_solar;
   const totalMass = primaryMass + companionMass;
   const periodYears = elements.period_years;
@@ -23,9 +23,9 @@ export function centauriOrbit(system, inner) {
 
   function stateAt(elapsedYears) {
     const mean = 2 * Math.PI * ((initialCycles + elapsedYears / periodYears) % 1);
-    // Newton converge rapidamente para as duas excentricidades próximas de 0,5.
-    let anomaly = mean;
-    for (let i = 0; i < 10; i++) {
+    // Para órbitas muito excêntricas, iniciar longe da derivada quase nula no periastro.
+    let anomaly = eccentricity < 0.8 ? mean : Math.sign(mean) * Math.PI;
+    for (let i = 0; i < 40; i++) {
       const delta =
         (anomaly - eccentricity * Math.sin(anomaly) - mean) /
         (1 - eccentricity * Math.cos(anomaly));
@@ -65,14 +65,21 @@ function orient([x, y], elements) {
   ];
 }
 
-// O cenário local de Próxima já está no baricentro de C, d e b.
-// Transladar os três juntos preserva as órbitas relativas e os IDs dos planetas.
 export function centauriBodies(system, localBodies, catalog, year) {
+  return multipleBodies(system, year, localBodies, catalog);
+}
+
+// Um registro do mapa pode representar o grupo inteiro. Alfa Centauri conserva
+// as três entradas históricas e o cenário planetário no baricentro de C.
+export function multipleBodies(system, year, localBodies = undefined, catalog = undefined) {
   const elapsed = year - system.epoch_year;
-  const inner = centauriOrbit(system, true).stateAt(elapsed);
-  const outer = centauriOrbit(system, false).stateAt(elapsed);
+  // Em um par com planetas, a órbita de B é relativa ao baricentro de A e seus planetas.
+  const localMass =
+    system.planet_host === 'A' ? localBodies.reduce((sum, body) => sum + body.mass, 0) : 0;
+  const inner = centauriOrbit(system, true, localMass).stateAt(elapsed);
+
   function member(component, orbit, id) {
-    const entry = catalog.find((star) => star.id === component.id);
+    const entry = component.name ? component : catalog.find((star) => star.id === component.id);
     return {
       id,
       name: entry.name,
@@ -90,9 +97,35 @@ export function centauriBodies(system, localBodies, catalog, year) {
     member(system.components.A, inner.primary, 'sun'),
     member(system.components.B, inner.companion, 'stellar-companion-1'),
   ];
-  const [host, ...planets] = localBodies;
-  const proxima = { ...host, id: 'stellar-companion-2', binary_companion: true };
-  const neighborhood = [proxima, ...planets];
+  if (system.planet_host === 'A') {
+    // O plano planetário é ilustrativo e coplanar com o par. Rotacionar também
+    // a velocidade preserva o semieixo e a excentricidade do catálogo.
+    const [primary, companion] = pair;
+    const neighborhood = localBodies.map((body) => {
+      const member = body.id === 'sun' ? primary : { ...body };
+      for (const key of ['position', 'velocity']) {
+        const origin = inner.primary[key];
+        member[key] = orient(
+          body[key].map((value, k) => value + origin[k]),
+          system.inner_ab,
+        );
+      }
+      return member;
+    });
+    return [...neighborhood, companion];
+  }
+  if (!system.components.C) return pair;
+  const outer = centauriOrbit(system, false).stateAt(elapsed);
+  const [host, ...planets] = localBodies ?? [
+    member(system.components.C, { position: [0, 0], velocity: [0, 0] }, 'stellar-companion-2'),
+  ];
+  const tertiary = {
+    ...host,
+    ...(system.planet_host === 'C' && { color: system.components.C.color }),
+    id: 'stellar-companion-2',
+    binary_companion: true,
+  };
+  const neighborhood = [tertiary, ...planets];
   const bodies = [...pair, ...neighborhood];
   const total = bodies.reduce((sum, body) => sum + body.mass, 0);
   for (const key of ['position', 'velocity']) {

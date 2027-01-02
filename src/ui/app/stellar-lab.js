@@ -8,7 +8,7 @@ import { createStellarPlayer } from './stellar-player.js';
 import { setupStellarEnergy } from './stellar-energy.js';
 import { setupStellarBinary } from './stellar-binary.js';
 import { setupKilonova, kilonovaText } from './kilonova.js';
-import { stellarMembers } from '../../domain/stars/stellar-pair.js';
+
 import { systemSpan } from './binary-view.js';
 import {
   photosphereLuminosity,
@@ -38,7 +38,15 @@ export function setupStellarLab({
   const field = (name) => $('stellar-' + name);
   const scene = $('lab-dialog');
   const state = () => simulationSession.snapshot;
-  const center = (snapshot) => snapshot.bodies.find((body) => body.id === 'sun');
+  let target = 'sun';
+  const targetStar = (snapshot) => snapshot.bodies.find((body) => body.id === target);
+  // Uma companheira criada na bancada pode não existir no cenário anterior.
+  const originalStar = () =>
+    targetStar(state().stellar_experiment?.before ?? state()) ?? targetStar(state());
+  const targetExperiment = () => {
+    const experiment = state().stellar_experiment;
+    return (experiment?.target ?? 'sun') === target ? experiment : null;
+  };
   const format = (value) =>
     value == null
       ? '—'
@@ -49,7 +57,7 @@ export function setupStellarLab({
   let lastReading = 0;
   let editing = false;
   const timeline = field('progress');
-  const appliedProgress = () => state().stellar_experiment?.progress ?? 0;
+  const appliedProgress = () => targetExperiment()?.progress ?? 0;
   const aging = () => Number(timeline.value) > appliedProgress();
   let playing = false;
   function stopPlayback() {
@@ -132,7 +140,7 @@ export function setupStellarLab({
     renderOverview?.(body.name, rows, [predicting ? 'Previsão dos ajustes' : 'Estado atual']);
   }
   function showValues(preview, captured, predicting, stage) {
-    const original = center(state().stellar_experiment?.before ?? state());
+    const original = originalStar();
     const before = stellarValues(original);
     const after = stellarValues(preview);
     showOverview(preview, after, predicting, stage);
@@ -181,7 +189,7 @@ export function setupStellarLab({
     }
   }
   function update() {
-    const star = center(state());
+    const star = targetStar(state());
     if (!star) return;
     reportExperiment(star);
     field('aging').hidden = star.kind !== 'star' || star.brown_dwarf || star.mass < 0.075;
@@ -212,7 +220,7 @@ export function setupStellarLab({
     sceneState.stellarPreview = {
       body: preview,
       editing,
-      activity: invalid ? state().stellar_experiment?.activity : data.activity,
+      activity: invalid ? targetExperiment()?.activity : data.activity,
     };
     showValues(preview, captured, editing && !invalid, stage);
     field('warning').textContent = captured.length
@@ -233,14 +241,16 @@ export function setupStellarLab({
     field('apply').disabled = !!invalid || (!editing && appliedProgress() > 0);
     holes.inventory(preview);
     if (aging()) field('apply').textContent = 'Aplicar evolução';
-    binary.update();
-    kilonova.update();
+    if (target === 'sun') {
+      binary.update();
+      kilonova.update();
+    } else $('kilo-action').hidden = true;
   }
   function reportExperiment(star) {
-    const experiment = state().stellar_experiment;
-    const original = experiment ? center(experiment.before) : star;
+    const experiment = targetExperiment();
+    const original = originalStar();
     field('host').textContent = star.name + ' · ' + kinds[star.kind];
-    field('undo').disabled = !experiment;
+    field('undo').disabled = !state().stellar_experiment;
     field('undo').textContent = experiment?.beforeBinaryImpact
       ? '↶ Desfazer colisão'
       : '↶ Desfazer experimento';
@@ -286,15 +296,15 @@ export function setupStellarLab({
     field('fields').hidden = false;
     editing = false;
     const experiment = state().stellar_experiment;
-    const star = center(state());
-    const original = experiment ? center(experiment.before) : star;
+    const star = targetStar(state());
+    const original = originalStar();
     const values = stellarValues(star.kind === 'star' ? star : original);
     adjustments = stellarAdjustments(values, getMainSequence());
     field('kind').value = star.kind;
     field('mass').value = star.mass;
     dragStart = null;
     for (const key of ['temperature', 'radius', 'period']) field(key).value = values[key];
-    field('activity').value = experiment?.activity ?? '';
+    field('activity').value = targetExperiment()?.activity ?? '';
     player.showActions();
     if (
       experiment?.supernova ||
@@ -307,7 +317,15 @@ export function setupStellarLab({
     }
     update();
   }
-  const player = createStellarPlayer({ $, state, sceneState, genesis, renderer, refresh });
+  const player = createStellarPlayer({
+    $,
+    state,
+    isPrimary: () => target === 'sun',
+    sceneState,
+    genesis,
+    renderer,
+    refresh,
+  });
   async function advance(days, buttons = field('steps')) {
     const status = field('step-status');
     status.textContent = '';
@@ -362,7 +380,7 @@ export function setupStellarLab({
       if (dragStart?.property !== property) {
         dragStart = { property };
         for (const key of ['mass', 'radius', 'temperature'])
-          dragStart[key] = Number(field(key).value) || stellarValues(center(state()))[key];
+          dragStart[key] = Number(field(key).value) || stellarValues(targetStar(state()))[key];
       }
       const values = adjustments.adjust(property, 10 ** Number(event.target.value), dragStart);
       for (const [key, value] of Object.entries(values))
@@ -382,11 +400,14 @@ export function setupStellarLab({
       if (!restorePair) player.close();
       field('step-status').textContent = '';
       if (undo) await api('stellar-undo');
-      else await api('stellar', inputs());
+      else await api('stellar', { ...inputs(), target });
       if (!sceneState.stellarPreview) return;
+      if (!targetStar(state())) return scene.close();
       // Reenquadrar apenas ao aplicar. A prévia nunca desloca o sistema físico.
       navigationState.cameraTransition = null;
-      navigationState.distance = navigationState.targetDistance = stellarDistance(center(state()));
+      navigationState.distance = navigationState.targetDistance = stellarDistance(
+        targetStar(state()),
+      );
       refresh();
       if (restorePair) {
         $('binary-action').open = true;
@@ -406,16 +427,15 @@ export function setupStellarLab({
       const shot = sceneState.stellarShot;
       return !editing && (!shot || shot.afterglow || (shot.binary && !shot.draft));
     },
-    open(showPanel) {
+    open(showPanel, id = 'sun') {
+      target = id;
       renderOverview = showPanel;
       field('step-status').textContent = '';
-      const paired = !!stellarMembers(state().bodies);
-      field('workspace').hidden = !paired;
-      field('tab').setAttribute('aria-expanded', String(paired));
-      if (paired) {
-        scene.dataset.area = 'stellar';
-        $('binary-action').open = true;
-      }
+      field('workspace').hidden = true;
+      field('tab').setAttribute('aria-expanded', 'false');
+      scene.dataset.area = '';
+      $('binary-action').open = false;
+      if (target !== 'sun') field('settings').open = true;
       refresh();
     },
     update() {

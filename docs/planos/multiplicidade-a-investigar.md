@@ -1,0 +1,131 @@
+# Multiplicidade a investigar
+
+## Indícios ou divergências
+
+- [ ] 2MASS J02192210-3925225
+- [ ] 2MASS J04414489+2301513
+- [ ] Aldebaran
+- [ ] BD-17 63
+- [ ] DENIS-P J082303.1-491201
+- [ ] eps CrB
+- [ ] Gaia-4
+- [ ] Gaia-5
+- [ ] GJ 876
+- [ ] HAT-P-7
+- [ ] HAT-P-16
+- [ ] HATS-26
+- [ ] HD 16141
+- [ ] HD 16905
+- [ ] HD 18143
+- [ ] HD 18599
+- [ ] HD 19994
+- [ ] HD 28192
+- [ ] HD 41004 A / HD 41004 B
+- [ ] HD 80883
+- [ ] HD 81040
+- [ ] HD 86728
+- [ ] HD 94771
+- [ ] HD 95544
+- [ ] HD 106906
+- [ ] HD 109749
+- [ ] HD 111232
+- [ ] HD 124330
+- [ ] HD 128717
+- [ ] HD 132406
+- [ ] HD 134606
+- [ ] HD 149806
+- [ ] HD 153557
+- [ ] HD 162020
+- [ ] HD 164604
+- [ ] HD 175167
+- [ ] HD 181234
+- [ ] HD 196067
+- [ ] HD 207496
+- [ ] HD 213519
+- [ ] HD 222582
+- [ ] HIP 66074
+- [ ] HIP 86221
+- [ ] HIP 105707
+- [ ] HR 810
+- [ ] K2-4
+- [ ] K2-6
+- [ ] K2-13
+- [ ] K2-35
+- [ ] K2-46
+- [ ] Kepler-449
+- [ ] Kepler-450
+- [ ] Kepler-1647
+- [ ] Kepler-1697
+- [ ] KIC 7917485
+- [ ] nu Oph
+- [ ] ROXs 42 B
+- [ ] tau Gem
+- [ ] TIC 437041147
+- [ ] TOI-470
+- [ ] TOI-697
+- [ ] TOI-833
+- [ ] TOI-5882
+- [ ] TYC 4998-437-1
+- [ ] WASP-3
+- [ ] WASP-11
+- [ ] WASP-14
+- [ ] WASP-33
+
+## Sem contagem
+
+- [ ] Alderamin
+- [ ] Alioth
+- [ ] Alkaid
+- [ ] Alnair
+- [ ] Alnilam
+- [ ] Alphard
+- [ ] Altair
+- [ ] Aludra
+- [ ] Arcturus
+- [ ] Arneb
+- [ ] Aspidiske
+- [ ] Atria
+- [ ] Bellatrix
+- [ ] Canopus
+- [ ] Caph
+- [ ] Cebalrai
+- [ ] Cursa
+- [ ] Deneb
+- [ ] Denebola
+- [ ] Diphda
+- [ ] Elnath
+- [ ] Eltanin
+- [ ] Enif
+- [ ] Gacrux
+- [ ] Hassaleh
+- [ ] Imai
+- [ ] Kaus Borealis
+- [ ] Kraz
+- [ ] Lesath
+- [ ] Markab
+- [ ] Menkar
+- [ ] Menkent
+- [ ] Merak
+- [ ] Miaplacidus
+- [ ] Mirfak
+- [ ] Mirzam
+- [ ] Muphrid
+- [ ] Naos
+- [ ] Nihal
+- [ ] Paikauhale
+- [ ] Phact
+- [ ] Sadr
+- [ ] Saiph
+- [ ] Scheat
+- [ ] Schedar
+- [ ] Suhail
+- [ ] Tarazed
+- [ ] Tiaki
+- [ ] Tureis
+- [ ] Unukalhai
+- [ ] V1400 Centauri
+- [ ] Vega
+- [ ] Wezen
+- [ ] Yed Prior
+- [ ] Zosma
+- [ ] Zubeneschamali

@@ -8,9 +8,10 @@ Revisão de 02/01/2027. As contagens refletem as tarefas marcadas em cada plano.
 
 | Plano | Estado | Tarefas concluídas | Próximo passo |
 | --- | --- | --- | --- |
-| [Sistemas estelares múltiplos no catálogo](planos/sistemas-estelares-multiplos.md) | Ritmo aprovado pelo usuário em Alfa Centauri | 7 de 8 | Concluir a avaliação do zoom e do céu no Observatório. Expandir somente após aprovação explícita. |
+| [Sistemas estelares múltiplos no catálogo](planos/sistemas-estelares-multiplos.md) | Gliese 667 com dois planetas em C. Cadastro por JSON de pares com planetas em A e trios com planetas em C | 7 de 8 no piloto | Avaliar Sirius, Gamma Cephei e Gliese 667 e concluir a revisão do zoom e do céu de Alfa Centauri antes de ampliar a amostra. |
+| [Auditoria de multiplicidade](astronomia/catalogo-expandido.md#auditoria-de-multiplicidade) | [Duplos e trinos](planos/duplos-e-trinos-a-configurar.md) e [quádruplos e superiores](planos/quadruplos-e-superiores-a-configurar.md) separados por sistema | Triagem inicial concluída | Conferir as divergências antes dos [casos sem contagem](planos/multiplicidade-a-investigar.md). |
 | [Redução do download](planos/reducao-do-download.md) | HTML único de 32,36 MB, redução de 40,7% sem perdas | 9 de 13 | Avaliar outros formatos sem perdas e validar offline no navegador quando solicitado. |
-| [Laboratório Estelar](planos/laboratorio-estelar.md) | Etapa 6 em andamento | 38 de 47 | Adicionar combustível à estrela selecionada, apagá-la e reacendê-la artificialmente. |
+| [Laboratório Estelar](planos/laboratorio-estelar.md) | Etapa 6 em andamento, com edição individual das estrelas de sistemas múltiplos | 38 de 47 | Adicionar combustível à estrela selecionada, apagá-la e reacendê-la artificialmente. |
 | [Arquitetura](planos/arquitetura.md) | Etapas 8 e 10 em aberto | 29 de 37 | Testar a compatibilidade de cenários salvos antes de alterar a persistência. |
 | [Entrada no Sistema Solar](planos/desempenho.md) | Programa estelar separado, validação em hardware pendente | 15 de 23 | Repetir a medição no computador em que a primeira entrada leva 10 segundos. |
 | [Nuvens da Terra](planos/nuvens-terra.md) | Validação pendente | Sem checklist | Medir o percentil 95 do tempo de quadro em GPU real e conferir a meta de aumento máximo de 10%. |
@@ -18,9 +19,11 @@ Revisão de 02/01/2027. As contagens refletem as tarefas marcadas em cada plano.
 
 ## O que já existe
 
+- A [barra de tempo](manual/README.md#navegação-e-tempo) acompanha a velocidade efetiva e bloqueia o ajuste manual durante o tempo adaptativo.
+
 - O [Laboratório Estelar](manual/README.md#laboratório-estelar) abre automaticamente ao aproximar a câmera da estrela central na visão de um sistema com uma estrela.
 
-- [Filtros do catálogo galáctico](manual/README.md#filtros-do-catalogo) por classe espectral, quantidade e tipos de planetas. [Registro dos testes](historico/filtros-do-catalogo.md).
+- [Filtros do catálogo galáctico](manual/README.md#filtros-do-catalogo) por classe espectral, quantidade e tipos de planetas. Os filtros Duplo e Trino mostram uma linha por sistema. [Registro dos testes](historico/filtros-do-catalogo.md).
 
 - [Rastros orbitais em alta velocidade](historico/rastros-orbitais.md) com posições intermediárias dos planetas até 365 dias/s na vista geral.
 

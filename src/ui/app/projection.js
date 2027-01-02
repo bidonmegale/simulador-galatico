@@ -25,10 +25,10 @@ export function createProjectionController({
   }
   window.addEventListener('resize', resize);
   resize();
-  function project(point) {
-    const x = point[0] - camera.center[0];
-    const y = point[1] - camera.center[1];
-    const z = point[2] - camera.center[2];
+  function project(point, center = camera.center) {
+    const x = point[0] - center[0];
+    const y = point[1] - center[1];
+    const z = point[2] - center[2];
     const horizontal = Math.cos(navigationState.yaw) * x - Math.sin(navigationState.yaw) * y;
     const ry = Math.sin(navigationState.yaw) * x + Math.cos(navigationState.yaw) * y;
     const vertical = Math.cos(navigationState.pitch) * z - Math.sin(navigationState.pitch) * ry;
@@ -63,11 +63,12 @@ export function createProjectionController({
     ctx.fill();
     ctx.restore();
   }
-  function line(points, color, lineWidth = 1) {
+  function line(points, color, lineWidth = 1, origin = null) {
+    const center = origin ? camera.center.map((value, k) => value - origin[k]) : camera.center;
     ctx.beginPath();
     let started = false;
     for (const p of points) {
-      const screen = project(p);
+      const screen = project(p, center);
       if (
         !screen ||
         Math.abs(screen.x) > sceneState.width * 15 ||
@@ -106,7 +107,7 @@ export function createProjectionController({
     const period = 2 * Math.PI * Math.sqrt((1 / inverseA) ** 3 / mu);
     return Math.min(36500, period * 0.7);
   }
-  function orbitPoints(body, sun) {
+  function orbitPoints(body, sun, origin = sun?.position) {
     if (!sun) return [];
     if (body.catalog && body.kepler) {
       const o = body.kepler;
@@ -115,7 +116,7 @@ export function createProjectionController({
         const angle = (j / 64) * 2 * Math.PI;
         const x = o.a * (Math.cos(angle) - o.e);
         const y = o.a * Math.sqrt(1 - o.e * o.e) * Math.sin(angle);
-        result.push(o.u.map((u, k) => sun.position[k] + x * u + y * o.v[k]));
+        result.push(o.u.map((u, k) => origin[k] + x * u + y * o.v[k]));
       }
       return result;
     }
@@ -145,8 +146,7 @@ export function createProjectionController({
       const rr = semiLatusRectum / (1 + eccentricity * Math.cos(angle));
       result.push(
         periapsisAxis.map(
-          (x, k) =>
-            sun.position[k] + rr * (x * Math.cos(angle) + transverseAxis[k] * Math.sin(angle)),
+          (x, k) => origin[k] + rr * (x * Math.cos(angle) + transverseAxis[k] * Math.sin(angle)),
         ),
       );
     }

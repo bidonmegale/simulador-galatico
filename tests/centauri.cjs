@@ -6,6 +6,13 @@ const {
   tripleOrbitView,
 } = require('../src/domain/stars/stellar-pair.js');
 const { DAYS_PER_JULIAN_YEAR, G } = require('../src/core/physics/units.js');
+const {
+  createCamera,
+  createProjection,
+  focus,
+  updateCamera,
+} = require('../src/rendering/galaxy/camera.js');
+const { rotate } = require('../src/rendering/galaxy/coordinates.js');
 const { makeCatalog } = require('../src/rendering/galaxy/catalog.js');
 const { drawGalaxyLabels } = require('../src/rendering/galaxy/labels.js');
 const { indexCatalog, searchCatalog } = require('../src/ui/app/galaxy-catalog.js');
@@ -28,6 +35,27 @@ for (const name of ['Alfa Centauri', 'Alpha Centauri', 'Alfa Centauro', 'α Cen'
   }
 }
 const { A, B, C } = system.components;
+const groupedEntries = indexCatalog(members, { name: 'Centro' }, (id) =>
+  legacy.planetary_systems.find((host) => host.star_id === id),
+);
+for (const query of [
+  '',
+  'Alpha Centauri',
+  'Rigil Kentaurus',
+  'Toliman',
+  'Próxima',
+  'Alfa Centauri B',
+]) {
+  const result = searchCatalog(groupedEntries, query, 2, { multiplicity: 'triple', count: '2' });
+  assert.equal(result.total, 1, query);
+  assert.equal(result.rows[0].star.id, C.id);
+}
+assert.equal(searchCatalog(groupedEntries, '', 0, { multiplicity: 'triple', count: '0' }).total, 0);
+assert.equal(
+  searchCatalog(groupedEntries, 'Toliman', 0, { multiplicity: 'triple', spectrum: 'K' }).total,
+  1,
+);
+assert.equal(searchCatalog(groupedEntries, 'Toliman', 0).rows[0].star.id, B.id);
 for (const query of ['sistema trino', 'sistema triplo', 'alphacentauri']) {
   assert.deepEqual(
     searchCatalog(entries, query, 0).rows.map((row) => row.star.id),
@@ -58,6 +86,64 @@ assert.deepEqual(
   [A.id, B.id],
 );
 assert(Math.abs(hits[0].y - hits[1].y) > hits[0].h);
+
+// Na Galáxia, o resultado do trio focaliza Próxima. O Sol passa perto do
+// centro do enquadramento enquanto o catálogo gira no referencial galáctico.
+function checkCentauriLabels(distance, height) {
+  const width = Math.round(height * 1.7);
+  const camera = createCamera();
+  camera.distance = distance;
+  const proxima = members.find((star) => star.id === C.id);
+  focus(camera, proxima, proxima.position, distance);
+  const rows = new Set();
+  for (let frame = 0; frame < 200; frame++) {
+    const position = (star) => rotate(star.position, frame * 0.03);
+    updateCamera(camera, position(proxima), frame * 16, (frame - 1) * 16);
+    const project = createProjection(camera, width, height, false);
+    const targets = [];
+    drawGalaxyLabels(
+      {
+        measureText: () => ({ width: 92 }),
+        beginPath() {},
+        arc() {},
+        stroke() {},
+        moveTo() {},
+        lineTo() {},
+        strokeRect() {},
+        fillText() {},
+        fillRect() {},
+      },
+      {
+        width,
+        height,
+        distance,
+        selected: C.id,
+        labels: true,
+        sun: project(position(catalog[0])),
+        hits: targets,
+        visible: [
+          ...members.map((star) => ({ star, p: project(position(star)) })),
+          // Outra estrela explorável cruza a linha de Toliman no mapa distante.
+          ...(distance === 1200 && frame % 2 === 0
+            ? [
+                {
+                  star: { id: 'neighbor', name: 'Vizinha', explorable: true },
+                  p: { x: 780, y: 322, depth: 950 },
+                },
+              ]
+            : []),
+        ],
+      },
+    );
+    const toliman = targets.find((hit) => hit.id === B.id);
+    assert(toliman);
+    rows.add(Math.round(toliman.y));
+  }
+  assert.equal(rows.size, 1, `Toliman mudou de linha a ${distance} pc`);
+}
+checkCentauriLabels(1200, 900);
+checkCentauriLabels(35, 900);
+checkCentauriLabels(5, 1152);
 
 const inner = centauriOrbit(system, true);
 const outer = centauriOrbit(system, false);
@@ -173,3 +259,57 @@ assert.throws(() => restored.request('control', { speed: 1001 }));
 restored.load(original);
 assert.equal(restored.state.bodies.length, 3);
 assert.equal(restored.state.bodies[0].name, 'Proxima Centauri');
+
+// A segunda entrada é sintética e existe apenas neste lote de teste.
+const validateMultiples = require('../tools/validar-multiplos.cjs');
+const { multipleBodies } = require('../src/domain/stars/centauri.js');
+const source = require('../data/star_catalog.json');
+const sirius = source.multiple_systems.find((record) => record.star_id === 'hyg-named-0');
+const synthetic = structuredClone(sirius);
+synthetic.star_id = 'test-triple';
+synthetic.components.C = { ...synthetic.components.B, name: 'Teste C' };
+synthetic.outer_ab_c = { ...synthetic.inner_ab, period_years: 10000 };
+const batch = {
+  ...source,
+  stars: [...source.stars, { ...source.stars[0], id: synthetic.star_id }],
+  multiple_systems: [sirius, synthetic],
+};
+validateMultiples(batch);
+assert.throws(
+  () => validateMultiples({ ...batch, multiple_systems: [sirius, sirius] }),
+  /repetido/,
+);
+assert.throws(
+  () =>
+    validateMultiples({
+      ...batch,
+      multiple_systems: [
+        {
+          ...sirius,
+          components: { A: sirius.components.A },
+          inner_ab: { ...sirius.inner_ab, eccentricity: 1 },
+        },
+      ],
+    }),
+  /esperados A e B[\s\S]*eccentricity/,
+);
+const batchCatalog = makeCatalog(batch);
+const batchEntries = indexCatalog(batchCatalog, { name: 'Centro' }, () => null);
+for (const [record, multiplicity, size] of [
+  [sirius, 'binary', 2],
+  [synthetic, 'triple', 3],
+]) {
+  const bodies = multipleBodies(record, 2027);
+  assert.equal(stellarSystem(bodies).stars.length, size);
+  assert(
+    searchCatalog(batchEntries, '', 0, { multiplicity }).rows.some(
+      (row) => row.star.id === record.star_id,
+    ),
+  );
+  for (const field of ['position', 'velocity'])
+    for (let k = 0; k < 3; k++)
+      assert(Math.abs(bodies.reduce((sum, star) => sum + star.mass * star[field][k], 0)) < 1e-10);
+}
+const orbitSirius = centauriOrbit(sirius, true);
+assert(Math.abs(orbitSirius.axisAu - 19.78) < 0.03);
+assert.equal(orbitSirius.periodYears, 50.1284);

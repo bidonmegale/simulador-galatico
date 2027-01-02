@@ -5,6 +5,8 @@ interface CentauriStar {
   luminosity_solar: number;
 }
 
+type CatalogComponent = Omit<CentauriStar, 'id'> & { name: string; color: string };
+
 interface CentauriOrbit {
   period_years: number;
   eccentricity: number;
@@ -17,6 +19,17 @@ interface CentauriOrbit {
 // Forma dos campos consumidos pelo jogo. Carregar o catálogo de 16 MB no
 // compilador faria a verificação depender de cada estrela individual.
 interface StarCatalog {
+  multiple_systems?: {
+    planet_host?: 'A' | 'C';
+    star_id: string;
+    name: string;
+    note: string;
+    source_url: string;
+    epoch_year: number;
+    components: { A: CatalogComponent; B: CatalogComponent; C?: CatalogComponent };
+    inner_ab: CentauriOrbit;
+    outer_ab_c?: CentauriOrbit;
+  }[];
   alpha_centauri: {
     source_url: string;
     epoch_year: number;

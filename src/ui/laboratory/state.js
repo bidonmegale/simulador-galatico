@@ -3,6 +3,7 @@ export function createLabState() {
   return {
     labSession: {
       target: null,
+      stellar: false,
       undo: [],
       busy: false,
       timeJumpBusy: false,

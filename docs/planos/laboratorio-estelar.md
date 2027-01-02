@@ -10,6 +10,12 @@ Plano de desenvolvimento para experimentar com o Sol e as estrelas dos sistemas 
 
 As caixas abaixo indicam trabalho planejado. Marcar cada item depois de verificar o comportamento no simulador.
 
+## Seleção em sistemas múltiplos
+
+Em 02/01/2027, a bancada passou a abrir com Experimentos fechado e a preservar a estrela escolhida ao alternar a aba. O comando de edição recebe o identificador da estrela e assume a principal em cenários antigos. O histórico de desfazer continua comum ao sistema. Os experimentos de órbita e colisão que usam a principal ficam disponíveis nela.
+
+O teste de interface em Node em `tests/ui-earth.cjs` abriu a bancada em cada componente de Alfa Centauri, alternou a aba, alterou somente a massa selecionada e desfez a edição. Uma verificação adicional de gravação e leitura preservou o alvo em Próxima e rejeitou um planeta como alvo.
+
 ## Tipo atual e saltos longos
 
 Em 02/01/2027, a revisão ampliou o tempo acumulado e passou a identificar a [classe da estrela alterada](../astronomia/energia-estelar.md#ajustes-da-sequência-principal). A próxima tarefa da etapa 6 permanece a mesma.

@@ -263,7 +263,9 @@ export function createObservatoryController({
         radius * surfaceState.surfaceZoom,
         [canvasWidth, canvasHeight],
         drawSurface,
-        body.id === 'sun' ? simulationSession.snapshot.stellar_experiment?.activity : null,
+        body.id === (simulationSession.snapshot.stellar_experiment?.target ?? 'sun')
+          ? simulationSession.snapshot.stellar_experiment?.activity
+          : null,
         seconds,
       );
     else if (!drawSurface()) {

@@ -72,7 +72,9 @@ export function pairMagnification(system) {
   if (!system || system.orbits.length < 2) return 1;
   const inner = system.inner.apoapsisAu;
   const outer = system.orbits[1].apoapsisAu;
-  if (!inner || !outer || outer / inner < 30) return 1;
+  // Em trios com planetas em C, separar os alvos de A e B também quando
+  // a órbita externa tem apenas uma ordem de grandeza a mais que a interna.
+  if (!inner || !outer || outer / inner < (system.tertiaryHost ? 10 : 30)) return 1;
   return Math.min(280, (0.85 * outer) / inner);
 }
 

@@ -96,7 +96,8 @@ export function createSessionController({
     selectPage('');
     const planet = body();
     if (!planet) return;
-    if (id === 'sun') {
+    labSession.stellar = id === 'sun' || !!planet.binary_companion;
+    if (labSession.stellar) {
       scene.showScene();
       return;
     }

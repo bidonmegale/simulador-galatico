@@ -96,6 +96,21 @@ A [resposta da doadora](../../src/domain/stars/donor.js) usa a [escala térmica]
 
 O teto acumulado de `MAX_SCENARIO_DAYS` é compartilhado pelos saltos, pelo cenário salvo e pelas datas de impactos, detritos e sistemas da galáxia. Em 1 bilhão de anos julianos, a resolução de um número de 64 bits em dias é cerca de 5,27 segundos. O limite por salto continua em 10 milhões de anos. O [teste de saltos](../../tests/million-years.cjs) confere a reabertura no teto e a rejeição do salto seguinte.
 
+## Cadastro de pares e trios
+
+Para cadastrar vários grupos com um marcador por sistema, copie o registro de [Sirius](../astronomia/catalogo-expandido.md#sirius) na lista `multiple_systems` do [catálogo](../../data/star_catalog.json). Cada objeto descreve um sistema.
+
+1. Use em `star_id` o ID estável de uma entrada de `stars`. Para uma estrela nova, inclua também a posição e os dados do marcador em `stars`. Confira a identificação física antes de vincular o grupo. Preencha `name`, `note`, `source_url` e `epoch_year` em anos julianos.
+2. Em `components`, informe A e B com nome, cor hexadecimal, massa, raio e luminosidade em unidades solares. Para um trio acrescente C no mesmo formato.
+3. Em `inner_ab`, use o período em anos, a excentricidade, o ano do periastro e os três ângulos em graus conforme Sirius. Para um trio, acrescente `outer_ab_c` no mesmo formato, relativo ao baricentro de A+B. Use a mesma referência para as duas órbitas. O [motor](../../src/domain/stars/centauri.js) calcula semieixos, posições e velocidades.
+4. Rode `node tools/validar-multiplos.cjs` para conferir o lote e `node build_offline.cjs` para publicar os dados no jogo local. A montagem também valida o lote. A busca, o filtro e a entrada no sistema usam o cadastro automaticamente.
+
+Para pares com planetas em A, use [Gamma Cephei](../astronomia/catalogo-expandido.md#gamma-cephei) como modelo. Defina `"planet_host": "A"` e use o mesmo `star_id` em `multiple_systems` e `planetary_systems`. O [validador](../../tools/validar-multiplos.cjs) confere a massa, o raio e a luminosidade de A nos dois registros. A simulação calcula primeiro o baricentro de A e seus planetas. A órbita do par inclui essa massa total. O simulador gira e desloca posições e velocidades do grupo local em conjunto, mantendo os IDs planetários e a órbita relativa. O destino conta uma vez no mapa.
+
+Para trios com planetas em C, use `"planet_host": "C"` como em [Gliese 667](../astronomia/catalogo-expandido.md#gliese-667). Repita em C as propriedades da hospedeira e inclua `outer_ab_c`. O sistema local de C e seus planetas é transladado em conjunto. A vista usa o baricentro desse grupo para traçar a órbita externa. Na visão geral sem escala real, a ampliação do par é permitida quando a razão entre os apoastros externo e interno chega a dez. A câmera acompanha C ao aproximar o zoom e projeta A e B no céu conforme a distância. O marcador galáctico preserva a posição e a classe espectral de C.
+
+Sem `planet_host`, o formato aceita pares e trios hierárquicos sem planetas cadastrados. O validador rejeita marcadores repetidos, ausentes ou vinculados a Alfa Centauri. Ele não comprova associação gravitacional nem estabilidade a longo prazo. Alfa Centauri mantém o formato histórico com três marcadores e planetas de C.
+
 ## Sistemas binários
 
 O [modelo do par](../../src/domain/stars/stellar-pair.js) serve à prévia e ao [comando de criação](../../src/application/commands/stellar-binary.js). O baricentro recebe os vetores originais da estrela central. Cada componente recebe uma fração da separação e da velocidade relativa proporcional à massa da outra. A companheira, inclusive quando é um buraco negro ou uma estrela de nêutrons, entra como corpo dinâmico com `binary_companion: true`. Essa marca preserva o comportamento de arquivos antigos que já tinham várias fontes de radiação. Os [perfis iniciais](../../data/perfis-binarios.json) são exemplos editáveis.

@@ -920,7 +920,9 @@
     if (!system || system.orbits.length < 2) return 1;
     const inner = system.inner.apoapsisAu;
     const outer = system.orbits[1].apoapsisAu;
-    if (!inner || !outer || outer / inner < 30) return 1;
+    // Em trios com planetas em C, separar os alvos de A e B também quando
+    // a órbita externa tem apenas uma ordem de grandeza a mais que a interna.
+    if (!inner || !outer || outer / inner < (system.tertiaryHost ? 10 : 30)) return 1;
     return Math.min(280, (0.85 * outer) / inner);
   }
 
@@ -933,10 +935,10 @@
 
   // Condições iniciais em coordenadas de Jacobi. A integração usa a gravidade mútua.
   // O período observado fixa o semieixo sem arredondá-lo a milhares de UA.
-  function centauriOrbit(system, inner) {
+  function centauriOrbit(system, inner, hostMass = 0) {
     const { A, B, C } = system.components;
     const elements = inner ? system.inner_ab : system.outer_ab_c;
-    const primaryMass = inner ? A.mass_solar : A.mass_solar + B.mass_solar;
+    const primaryMass = inner ? hostMass || A.mass_solar : A.mass_solar + B.mass_solar;
     const companionMass = inner ? B.mass_solar : C.mass_solar;
     const totalMass = primaryMass + companionMass;
     const periodYears = elements.period_years;
@@ -949,9 +951,9 @@
 
     function stateAt(elapsedYears) {
       const mean = 2 * Math.PI * ((initialCycles + elapsedYears / periodYears) % 1);
-      // Newton converge rapidamente para as duas excentricidades próximas de 0,5.
-      let anomaly = mean;
-      for (let i = 0; i < 10; i++) {
+      // Para órbitas muito excêntricas, iniciar longe da derivada quase nula no periastro.
+      let anomaly = eccentricity < 0.8 ? mean : Math.sign(mean) * Math.PI;
+      for (let i = 0; i < 40; i++) {
         const delta =
           (anomaly - eccentricity * Math.sin(anomaly) - mean) /
           (1 - eccentricity * Math.cos(anomaly));
@@ -991,14 +993,21 @@
     ];
   }
 
-  // O cenário local de Próxima já está no baricentro de C, d e b.
-  // Transladar os três juntos preserva as órbitas relativas e os IDs dos planetas.
   function centauriBodies(system, localBodies, catalog, year) {
+    return multipleBodies(system, year, localBodies, catalog);
+  }
+
+  // Um registro do mapa pode representar o grupo inteiro. Alfa Centauri conserva
+  // as três entradas históricas e o cenário planetário no baricentro de C.
+  function multipleBodies(system, year, localBodies = undefined, catalog = undefined) {
     const elapsed = year - system.epoch_year;
-    const inner = centauriOrbit(system, true).stateAt(elapsed);
-    const outer = centauriOrbit(system, false).stateAt(elapsed);
+    // Em um par com planetas, a órbita de B é relativa ao baricentro de A e seus planetas.
+    const localMass =
+      system.planet_host === 'A' ? localBodies.reduce((sum, body) => sum + body.mass, 0) : 0;
+    const inner = centauriOrbit(system, true, localMass).stateAt(elapsed);
+
     function member(component, orbit, id) {
-      const entry = catalog.find((star) => star.id === component.id);
+      const entry = component.name ? component : catalog.find((star) => star.id === component.id);
       return {
         id,
         name: entry.name,
@@ -1016,9 +1025,35 @@
       member(system.components.A, inner.primary, 'sun'),
       member(system.components.B, inner.companion, 'stellar-companion-1'),
     ];
-    const [host, ...planets] = localBodies;
-    const proxima = { ...host, id: 'stellar-companion-2', binary_companion: true };
-    const neighborhood = [proxima, ...planets];
+    if (system.planet_host === 'A') {
+      // O plano planetário é ilustrativo e coplanar com o par. Rotacionar também
+      // a velocidade preserva o semieixo e a excentricidade do catálogo.
+      const [primary, companion] = pair;
+      const neighborhood = localBodies.map((body) => {
+        const member = body.id === 'sun' ? primary : { ...body };
+        for (const key of ['position', 'velocity']) {
+          const origin = inner.primary[key];
+          member[key] = orient(
+            body[key].map((value, k) => value + origin[k]),
+            system.inner_ab,
+          );
+        }
+        return member;
+      });
+      return [...neighborhood, companion];
+    }
+    if (!system.components.C) return pair;
+    const outer = centauriOrbit(system, false).stateAt(elapsed);
+    const [host, ...planets] = localBodies ?? [
+      member(system.components.C, { position: [0, 0], velocity: [0, 0] }, 'stellar-companion-2'),
+    ];
+    const tertiary = {
+      ...host,
+      ...(system.planet_host === 'C' && { color: system.components.C.color }),
+      id: 'stellar-companion-2',
+      binary_companion: true,
+    };
+    const neighborhood = [tertiary, ...planets];
     const bodies = [...pair, ...neighborhood];
     const total = bodies.reduce((sum, body) => sum + body.mass, 0);
     for (const key of ['position', 'velocity']) {
@@ -1067,14 +1102,15 @@
 
   function stellarViewSystem(snapshot) {
     const system = stellarSystem(snapshot.bodies);
-    if (!system || !isCentauri(snapshot)) return system;
+    if (system?.stars.length !== 3) return system;
+    if (!isCentauri(snapshot) && getExoplanets()?.get(snapshot.system_id)?.planet_host !== 'C')
+      return system;
     const local = planetaryViews(system, snapshot.bodies).get(system.stars[2].id);
-    return local ? tripleOrbitView(system, local.planets) : system;
+    return local ? { ...tripleOrbitView(system, local.planets), tertiaryHost: local.host } : system;
   }
 
-  // O par leva cerca de 80 anos para completar uma volta.
   function systemNavigationSpeed(session) {
-    return isCentauri(session.snapshot) ? 400 : 35;
+    return stellarMembers(session.snapshot?.bodies ?? []) ? 400 : 35;
   }
 
   // Margem de jogo para corpos comuns. A densidade relativa à Terra varia
@@ -2768,7 +2804,9 @@
         renderer,
         rgba,
         [width, height],
-        star === stars[0] ? state.stellar_experiment?.activity : null,
+        star.id === (state.stellar_experiment?.target ?? 'sun')
+          ? state.stellar_experiment?.activity
+          : null,
       );
     markBarycenter(ctx, sx, sy);
     if (scene.showLabels)
@@ -4649,7 +4687,7 @@
     const center = () => state().bodies.find((body) => body.id === 'sun');
     function inventory(body) {
       const collapse = field('collapse');
-      collapse.hidden = body.kind !== 'black_hole' || center().kind !== 'star';
+      collapse.hidden = body.id !== 'sun' || body.kind !== 'black_hole' || center().kind !== 'star';
       collapse.disabled = $('stellar-apply').disabled;
       $('stellar-apply').textContent = collapse.hidden
         ? 'Aplicar experimento'
@@ -4711,10 +4749,18 @@
 
   // O cinema e a bancada compartilham o relógio de apresentação. A câmera e
   // o replay nunca enviam um segundo comando para o motor da simulação.
-  function createStellarPlayer({ $, state, sceneState, genesis, renderer, refresh }) {
+  function createStellarPlayer({
+    $,
+    state,
+    isPrimary,
+    sceneState,
+    genesis,
+    renderer,
+    refresh,
+  }) {
     const field = (name) => $('nova-' + name);
     function showActions() {
-      const kind = state()?.bodies.find((body) => body.id === 'sun')?.kind;
+      const kind = isPrimary() && state()?.bodies.find((body) => body.id === 'sun')?.kind;
       const playing = sceneState.stellarShot?.sequence;
       $('stellar-settings').hidden = !!playing;
       $('binary-action').hidden = !!playing || !kind;
@@ -6888,7 +6934,15 @@
     const field = (name) => $('stellar-' + name);
     const scene = $('lab-dialog');
     const state = () => simulationSession.snapshot;
-    const center = (snapshot) => snapshot.bodies.find((body) => body.id === 'sun');
+    let target = 'sun';
+    const targetStar = (snapshot) => snapshot.bodies.find((body) => body.id === target);
+    // Uma companheira criada na bancada pode não existir no cenário anterior.
+    const originalStar = () =>
+      targetStar(state().stellar_experiment?.before ?? state()) ?? targetStar(state());
+    const targetExperiment = () => {
+      const experiment = state().stellar_experiment;
+      return (experiment?.target ?? 'sun') === target ? experiment : null;
+    };
     const format = (value) =>
       value == null
         ? '—'
@@ -6899,7 +6953,7 @@
     let lastReading = 0;
     let editing = false;
     const timeline = field('progress');
-    const appliedProgress = () => state().stellar_experiment?.progress ?? 0;
+    const appliedProgress = () => targetExperiment()?.progress ?? 0;
     const aging = () => Number(timeline.value) > appliedProgress();
     let playing = false;
     function stopPlayback() {
@@ -6982,7 +7036,7 @@
       renderOverview?.(body.name, rows, [predicting ? 'Previsão dos ajustes' : 'Estado atual']);
     }
     function showValues(preview, captured, predicting, stage) {
-      const original = center(state().stellar_experiment?.before ?? state());
+      const original = originalStar();
       const before = stellarValues(original);
       const after = stellarValues(preview);
       showOverview(preview, after, predicting, stage);
@@ -7031,7 +7085,7 @@
       }
     }
     function update() {
-      const star = center(state());
+      const star = targetStar(state());
       if (!star) return;
       reportExperiment(star);
       field('aging').hidden = star.kind !== 'star' || star.brown_dwarf || star.mass < 0.075;
@@ -7062,7 +7116,7 @@
       sceneState.stellarPreview = {
         body: preview,
         editing,
-        activity: invalid ? state().stellar_experiment?.activity : data.activity,
+        activity: invalid ? targetExperiment()?.activity : data.activity,
       };
       showValues(preview, captured, editing && !invalid, stage);
       field('warning').textContent = captured.length
@@ -7083,14 +7137,16 @@
       field('apply').disabled = !!invalid || (!editing && appliedProgress() > 0);
       holes.inventory(preview);
       if (aging()) field('apply').textContent = 'Aplicar evolução';
-      binary.update();
-      kilonova.update();
+      if (target === 'sun') {
+        binary.update();
+        kilonova.update();
+      } else $('kilo-action').hidden = true;
     }
     function reportExperiment(star) {
-      const experiment = state().stellar_experiment;
-      const original = experiment ? center(experiment.before) : star;
+      const experiment = targetExperiment();
+      const original = originalStar();
       field('host').textContent = star.name + ' · ' + kinds[star.kind];
-      field('undo').disabled = !experiment;
+      field('undo').disabled = !state().stellar_experiment;
       field('undo').textContent = experiment?.beforeBinaryImpact
         ? '↶ Desfazer colisão'
         : '↶ Desfazer experimento';
@@ -7136,15 +7192,15 @@
       field('fields').hidden = false;
       editing = false;
       const experiment = state().stellar_experiment;
-      const star = center(state());
-      const original = experiment ? center(experiment.before) : star;
+      const star = targetStar(state());
+      const original = originalStar();
       const values = stellarValues(star.kind === 'star' ? star : original);
       adjustments = stellarAdjustments(values, getMainSequence());
       field('kind').value = star.kind;
       field('mass').value = star.mass;
       dragStart = null;
       for (const key of ['temperature', 'radius', 'period']) field(key).value = values[key];
-      field('activity').value = experiment?.activity ?? '';
+      field('activity').value = targetExperiment()?.activity ?? '';
       player.showActions();
       if (
         experiment?.supernova ||
@@ -7157,7 +7213,15 @@
       }
       update();
     }
-    const player = createStellarPlayer({ $, state, sceneState, genesis, renderer, refresh });
+    const player = createStellarPlayer({
+      $,
+      state,
+      isPrimary: () => target === 'sun',
+      sceneState,
+      genesis,
+      renderer,
+      refresh,
+    });
     async function advance(days, buttons = field('steps')) {
       const status = field('step-status');
       status.textContent = '';
@@ -7212,7 +7276,7 @@
         if (dragStart?.property !== property) {
           dragStart = { property };
           for (const key of ['mass', 'radius', 'temperature'])
-            dragStart[key] = Number(field(key).value) || stellarValues(center(state()))[key];
+            dragStart[key] = Number(field(key).value) || stellarValues(targetStar(state()))[key];
         }
         const values = adjustments.adjust(property, 10 ** Number(event.target.value), dragStart);
         for (const [key, value] of Object.entries(values))
@@ -7232,11 +7296,14 @@
         if (!restorePair) player.close();
         field('step-status').textContent = '';
         if (undo) await api('stellar-undo');
-        else await api('stellar', inputs());
+        else await api('stellar', { ...inputs(), target });
         if (!sceneState.stellarPreview) return;
+        if (!targetStar(state())) return scene.close();
         // Reenquadrar apenas ao aplicar. A prévia nunca desloca o sistema físico.
         navigationState.cameraTransition = null;
-        navigationState.distance = navigationState.targetDistance = stellarDistance(center(state()));
+        navigationState.distance = navigationState.targetDistance = stellarDistance(
+          targetStar(state()),
+        );
         refresh();
         if (restorePair) {
           $('binary-action').open = true;
@@ -7256,16 +7323,15 @@
         const shot = sceneState.stellarShot;
         return !editing && (!shot || shot.afterglow || (shot.binary && !shot.draft));
       },
-      open(showPanel) {
+      open(showPanel, id = 'sun') {
+        target = id;
         renderOverview = showPanel;
         field('step-status').textContent = '';
-        const paired = !!stellarMembers(state().bodies);
-        field('workspace').hidden = !paired;
-        field('tab').setAttribute('aria-expanded', String(paired));
-        if (paired) {
-          scene.dataset.area = 'stellar';
-          $('binary-action').open = true;
-        }
+        field('workspace').hidden = true;
+        field('tab').setAttribute('aria-expanded', 'false');
+        scene.dataset.area = '';
+        $('binary-action').open = false;
+        if (target !== 'sun') field('settings').open = true;
         refresh();
       },
       update() {
@@ -7570,7 +7636,7 @@
         !focus &&
         !sceneState.stellarPreview &&
         navigationState.stellarView === 'all' &&
-        isCentauri(snapshot);
+        system.tertiaryHost;
       // Na bancada a distância da câmera do horizonte não indica o tamanho
       // do par. Proteger também a queda radial e a cauda após uma ruptura.
       if (snapshot.bodies.some((b) => b.kind === 'black_hole')) {
@@ -7679,6 +7745,26 @@
         );
       return simulationSession.effectivePlaybackSpeed;
     };
+    function updateSpeedSlider(actual, formatted) {
+      const slider = $('speed');
+      const adaptive = simulationSession.adaptiveTime;
+      if (slider.disabled !== adaptive) {
+        slider.disabled = adaptive;
+        slider.step = adaptive ? 'any' : '1';
+      }
+      if (adaptive) {
+        // A escala manual começa em 0,1 dia/s. O logaritmo em segundos
+        // mantém visíveis as velocidades menores e inclui zero na escala.
+        const maximum = simulationSession.snapshot.speed;
+        slider.value =
+          (100 * Math.log1p(actual * SECONDS_PER_DAY)) / Math.log1p(maximum * SECONDS_PER_DAY);
+        slider.ariaValueText = formatted;
+      } else {
+        slider.ariaValueText = null;
+        if (document.activeElement !== slider) slider.value = speedPercent(actual);
+      }
+    }
+
     function updateAdaptiveTime() {
       if (!simulationSession.snapshot) return;
       const limit = adaptiveSpeedLimit(simulationSession.snapshot);
@@ -7694,6 +7780,7 @@
           : actual < 1
             ? `${number(actual * 24, 1)} h/s`
             : `${number(actual, 1)} dias/s`;
+      updateSpeedSlider(actual, formatted);
       $('adaptive-time').checked = simulationSession.adaptiveTime;
       $('effective-speed').textContent = simulationSession.snapshot.paused
         ? 'Pausado'
@@ -8147,8 +8234,6 @@
         simulationSession.snapshot.paused ? 'Retomar simulação' : 'Pausar simulação',
       );
       $('speed-value').textContent = `${number(simulationSession.snapshot.speed, 1)} dias / s`;
-      if (document.activeElement !== $('speed'))
-        $('speed').value = speedPercent(simulationSession.snapshot.speed);
       updateAdaptiveTime();
       $('engine').textContent = simulationSession.snapshot.engine;
       $('energy').textContent = `ΔE/E ${simulationSession.snapshot.energy_error.toExponential(1)}`;
@@ -8278,7 +8363,9 @@
       );
       $('system-nav').hidden = false;
       $('fit-moons').hidden = !root;
-      const triple = isCentauri(simulationSession.snapshot);
+      const triple =
+        isCentauri(simulationSession.snapshot) ||
+        exoplanetSystem(simulationSession.snapshot.system_id)?.planet_host === 'C';
       const selector = $('stellar-view');
       const system = stellarSystem(simulationSession.snapshot.bodies);
       const views = planetaryViews(system, simulationSession.snapshot.bodies);
@@ -8317,11 +8404,14 @@
           : simulationSession.snapshot.bodies.some((b) => b.id === 'sun')
             ? 'Sistema Solar'
             : 'Cenário sem Sol';
-      $('scene-subtitle').textContent = currentSystemName()
-        ? 'Exoplanetas reais · aparência e ambiente ilustrativos'
-        : simulationSession.snapshot.bodies.some((b) => b.id === 'sun')
-          ? 'Um sistema. Infinitas possibilidades.'
-          : 'Sem Sol · gravidade apenas dos corpos restantes';
+      const multiple = exoplanetSystem(simulationSession.snapshot.system_id)?.components;
+      $('scene-subtitle').textContent = multiple
+        ? (multiple.C ? 'Sistema trino' : 'Sistema duplo') + ' · Órbitas estelares'
+        : currentSystemName()
+          ? 'Exoplanetas reais · aparência e ambiente ilustrativos'
+          : simulationSession.snapshot.bodies.some((b) => b.id === 'sun')
+            ? 'Um sistema. Infinitas possibilidades.'
+            : 'Sem Sol · gravidade apenas dos corpos restantes';
       $('back-solar').textContent = !root
         ? '← Galáxia'
         : currentSystemName()
@@ -8594,10 +8684,10 @@
     }
     window.addEventListener('resize', resize);
     resize();
-    function project(point) {
-      const x = point[0] - camera.center[0];
-      const y = point[1] - camera.center[1];
-      const z = point[2] - camera.center[2];
+    function project(point, center = camera.center) {
+      const x = point[0] - center[0];
+      const y = point[1] - center[1];
+      const z = point[2] - center[2];
       const horizontal = Math.cos(navigationState.yaw) * x - Math.sin(navigationState.yaw) * y;
       const ry = Math.sin(navigationState.yaw) * x + Math.cos(navigationState.yaw) * y;
       const vertical = Math.cos(navigationState.pitch) * z - Math.sin(navigationState.pitch) * ry;
@@ -8632,11 +8722,12 @@
       ctx.fill();
       ctx.restore();
     }
-    function line(points, color, lineWidth = 1) {
+    function line(points, color, lineWidth = 1, origin = null) {
+      const center = origin ? camera.center.map((value, k) => value - origin[k]) : camera.center;
       ctx.beginPath();
       let started = false;
       for (const p of points) {
-        const screen = project(p);
+        const screen = project(p, center);
         if (
           !screen ||
           Math.abs(screen.x) > sceneState.width * 15 ||
@@ -8674,7 +8765,7 @@
       const period = 2 * Math.PI * Math.sqrt((1 / inverseA) ** 3 / mu);
       return Math.min(36500, period * 0.7);
     }
-    function orbitPoints(body, sun) {
+    function orbitPoints(body, sun, origin = sun?.position) {
       if (!sun) return [];
       if (body.catalog && body.kepler) {
         const o = body.kepler;
@@ -8683,7 +8774,7 @@
           const angle = (j / 64) * 2 * Math.PI;
           const x = o.a * (Math.cos(angle) - o.e);
           const y = o.a * Math.sqrt(1 - o.e * o.e) * Math.sin(angle);
-          result.push(o.u.map((u, k) => sun.position[k] + x * u + y * o.v[k]));
+          result.push(o.u.map((u, k) => origin[k] + x * u + y * o.v[k]));
         }
         return result;
       }
@@ -8713,8 +8804,7 @@
         const rr = semiLatusRectum / (1 + eccentricity * Math.cos(angle));
         result.push(
           periapsisAxis.map(
-            (x, k) =>
-              sun.position[k] + rr * (x * Math.cos(angle) + transverseAxis[k] * Math.sin(angle)),
+            (x, k) => origin[k] + rr * (x * Math.cos(angle) + transverseAxis[k] * Math.sin(angle)),
           ),
         );
       }
@@ -9143,7 +9233,9 @@
           radius * surfaceState.surfaceZoom,
           [canvasWidth, canvasHeight],
           drawSurface,
-          body.id === 'sun' ? simulationSession.snapshot.stellar_experiment?.activity : null,
+          body.id === (simulationSession.snapshot.stellar_experiment?.target ?? 'sun')
+            ? simulationSession.snapshot.stellar_experiment?.activity
+            : null,
           seconds,
         );
       else if (!drawSurface()) {
@@ -9633,7 +9725,7 @@
       )
         return;
       let radius = projection.lunarRadius ?? bodyVisualRadius(body, projection);
-      if (!framed && body.id === 'sun' && sceneState.stellarPreview) {
+      if (!framed && body.id === sceneState.stellarPreview?.body.id) {
         // Limitar a ampliação da prévia mantém os controles utilizáveis durante
         // a expansão. O raio físico e os vetores orbitais só mudam ao aplicar.
         const frame = (stellarDistance(body) * projection.scale) / 6.5;
@@ -9722,11 +9814,11 @@
             planetRenderer.drawOverview(ctx, body, projection.x, projection.y, radius, options, tile);
             return true;
           },
-          body.id !== 'sun'
-            ? null
-            : sceneState.stellarPreview
-              ? sceneState.stellarPreview.activity
-              : simulationSession.snapshot.stellar_experiment?.activity,
+          body.id === sceneState.stellarPreview?.body.id
+            ? sceneState.stellarPreview.activity
+            : body.id === (simulationSession.snapshot.stellar_experiment?.target ?? 'sun')
+              ? simulationSession.snapshot.stellar_experiment?.activity
+              : null,
           sceneState.compactAnimationTime,
         );
       }
@@ -9839,7 +9931,7 @@
       }
       // O painel já identifica o objeto. A marca de seleção atravessaria o disco.
       const framingHole =
-        body.id === 'sun' && body.kind === 'black_hole' && sceneState.stellarPreview;
+        body.id === sceneState.stellarPreview?.body.id && body.kind === 'black_hole';
       if (!framingHole && body.id === navigationState.selected) {
         ctx.strokeStyle = '#d2c3ffa0';
         ctx.lineWidth = 1;
@@ -10097,6 +10189,12 @@
     };
   }
 
+  // Deixe uma margem de um raio do marcador solar. No mapa distante, o Sol
+  // cruza o eixo do foco a cada volta sem precisar trocar o nome de lado.
+  function solarLabelAbove(sunY, height) {
+    return sunY > 225 && sunY < height * 0.44 - 12;
+  }
+
   // Solar bodies are drawn back to front. Galaxy markers take precedence over stars.
   function pickBody(hits, x, y) {
     return hits.findLast((h) => Math.hypot(h.x - x, h.y - y) < h.r);
@@ -10345,7 +10443,7 @@
             sun.y < 90 ||
             sun.y > sceneState.height - 180;
           if (!entry.hidden) {
-            entry.classList.toggle('above', sun.y < sceneState.height * 0.44 && sun.y > 225);
+            entry.classList.toggle('above', solarLabelAbove(sun.y, sceneState.height));
             entry.style.transform = `translate3d(${Math.round(sun.x)}px,${Math.round(sun.y)}px,0) translate(-50%,-12px)`;
           }
         }
@@ -10438,14 +10536,16 @@
             (navigationState.targetDistance - navigationState.distance) * damping;
         }
         const labRange =
-          labFocus?.id === 'sun'
+          labFocus?.id === 'sun' || labFocus?.binary_companion
             ? stellarDistance(labFocus) * 1.45
             : labFocus
               ? Math.max(0.000008, (labFocus.radius / AU) * 8)
               : 0;
         const labEligible =
           labFocus &&
-          (labFocus.id === 'sun' || ['planet', 'moon'].includes(labFocus.kind)) &&
+          (labFocus.id === 'sun' ||
+            labFocus.binary_companion ||
+            ['planet', 'moon'].includes(labFocus.kind)) &&
           !$('surface-dialog').open;
         labUI.navigation(
           labEligible ? labFocus.id : null,
@@ -10575,16 +10675,27 @@
               const sun = simulationSession.snapshot.bodies.find((x) => x.id === 'sun');
               sceneState.orbitCache = orbitBodies
                 .filter((b) => b !== sun && !system?.stars.includes(b))
-                .map((b) => ({
-                  id: b.id,
-                  color: b.color,
-                  points: orbitPoints(b, system ? orbitalReference(system, b) : sun),
-                }));
+                .map((body) => {
+                  const reference = system ? orbitalReference(system, body) : sun;
+                  // A forma da órbita pode esperar 900 ms. A estrela se desloca
+                  // a cada quadro, então guardar a curva em coordenadas locais.
+                  const hostId = system?.stars.includes(reference) ? reference.id : null;
+                  return {
+                    id: body.id,
+                    color: body.color,
+                    hostId,
+                    points: orbitPoints(body, reference, hostId ? [0, 0, 0] : undefined),
+                  };
+                });
               sceneState.orbitStamp = now;
             }
             ctx.setLineDash([2, 4]);
-            for (const o of sceneState.orbitCache)
-              line(o.points, rgba(o.color, o.id === navigationState.selected ? 0.65 : 0.32), 0.9);
+            for (const orbit of sceneState.orbitCache) {
+              const host = orbit.hostId && system?.stars.find((star) => star.id === orbit.hostId);
+              if (orbit.hostId && !host) continue;
+              const opacity = orbit.id === navigationState.selected ? 0.65 : 0.32;
+              line(orbit.points, rgba(orbit.color, opacity), 0.9, host?.position);
+            }
             ctx.setLineDash([]);
             if (system && !distant.length) {
               for (const track of system.orbits.flatMap(binaryTracks)) {
@@ -10895,7 +11006,7 @@
           navigationState.targetDistance,
           systemSpan(system) * 3.8,
         );
-      const triple = system && isCentauri(simulationSession.snapshot);
+      const triple = system?.tertiaryHost;
       beginCameraTransition(system?.center.position ?? sceneOrigin(), triple ? 2.65 : 0.35, 0.66);
       sceneState.orbitStamp = -Infinity;
       sceneState.trails.clear();
@@ -10959,7 +11070,11 @@
             ? 'sun'
             : star.centauriComponent === 'C'
               ? 'sistema trino sistema triplo alphacentauri alfacentauri alphacentauro alfacentauro'
-              : '';
+              : star.multiplicity === 'binary'
+                ? 'sistema duplo sistema binário'
+                : star.multiplicity === 'triple' && !star.centauriComponent
+                  ? 'sistema trino sistema triplo'
+                  : '';
         const sample = exoplanetSystem(star.id);
         return {
           star,
@@ -10972,9 +11087,10 @@
       });
   }
   function matchesCatalogFilters(
-    { spectralClass, planets },
-    { spectrum = '', count = '', type = '' },
+    { star, spectralClass, planets },
+    { multiplicity = '', spectrum = '', count = '', type = '' },
   ) {
+    if (multiplicity && star.multiplicity !== multiplicity) return false;
     if (spectrum && spectralClass !== spectrum) return false;
     if (count) {
       if (!spectralClass) return false;
@@ -10987,9 +11103,25 @@
 
   function searchCatalog(entries, value, page, filters = {}) {
     const query = normalize(value.trim());
-    const matches = entries.filter(
-      (entry) => entry.search.includes(query) && matchesCatalogFilters(entry, filters),
-    );
+    // Alfa Centauri tem três marcadores no mapa. No filtro de trios, C representa
+    // o destino e fornece os planetas, mas a busca e a classe podem identificar A ou B.
+    const centauri =
+      filters.multiplicity === 'triple'
+        ? entries.filter((entry) => entry.star.centauriComponent)
+        : null;
+    const matches = entries.filter((entry) => {
+      if (centauri && entry.star.centauriComponent) {
+        return (
+          entry.star.centauriComponent === 'C' &&
+          centauri.some(
+            (component) =>
+              component.search.includes(query) &&
+              matchesCatalogFilters({ ...component, planets: entry.planets }, filters),
+          )
+        );
+      }
+      return entry.search.includes(query) && matchesCatalogFilters(entry, filters);
+    });
     const pageSize = 80;
     const pages = Math.max(1, Math.ceil(matches.length / pageSize));
     const currentPage = Math.max(0, Math.min(page, pages - 1));
@@ -11075,11 +11207,16 @@
         $('galaxy-black-hole-source').href = star.source_url;
       }
       const sample = exoplanetSystem(star.id);
+      if (sample?.components) {
+        $('galaxy-object-kind').textContent =
+          (sample.components.C ? 'Sistema trino' : 'Sistema duplo') + ' · ' + description.kind;
+        $('galaxy-object-note').textContent = sample.note;
+      }
       $('galaxy-choose-destination').hidden = !canChooseDestination(
         galaxyState.civilizationMap,
         star.id,
         simulationSession.snapshot?.system_id,
-        sample,
+        sample?.components && !sample.planets.length ? null : sample,
       );
       const mission = simulationSession.snapshot?.interstellar?.missions.find(
         (m) => m.target === star.id,
@@ -11096,16 +11233,29 @@
             ' anos restantes'
         : '';
       $('galaxy-enter-system').hidden = !!star.centauriComponent || (star.id !== 'sun' && !sample);
-      $('galaxy-enter-system').textContent = sample
-        ? `Explorar ${sample.name} · ${sample.planets.length} planetas ↗`
-        : 'Entrar no Sistema Solar ↗';
+      $('galaxy-enter-system').textContent = sample?.components
+        ? 'Explorar ' + sample.name + ' ↗'
+        : sample
+          ? `Explorar ${sample.name} · ${sample.planets.length} planetas ↗`
+          : 'Entrar no Sistema Solar ↗';
       $('galaxy-system-details').hidden = !sample;
-      $('galaxy-system-summary').textContent = sample
-        ? sample.planets.map((p) => `${p.name} (${number(p.period_days, 2)} d)`).join(' · ') +
-          '. ' +
-          sample.note +
-          ' Raios ou massas ausentes são estimados. Cores, fases, planos orbitais e ambientes são ilustrativos.'
-        : '';
+      $('galaxy-system-source').textContent = sample?.components
+        ? 'Fonte das órbitas ↗'
+        : 'Fonte dos planetas ↗';
+      $('galaxy-system-summary').textContent = sample?.components
+        ? Object.values(sample.components)
+            .map((star) => star.name)
+            .join(' · ') +
+          ' · Período A+B de ' +
+          number(sample.inner_ab.period_years, 2) +
+          ' anos.' +
+          sample.planets.map((p) => ' ' + p.name + ' (' + number(p.period_days, 2) + ' d).').join('')
+        : sample
+          ? sample.planets.map((p) => `${p.name} (${number(p.period_days, 2)} d)`).join(' · ') +
+            '. ' +
+            sample.note +
+            ' Raios ou massas ausentes são estimados. Cores, fases, planos orbitais e ambientes são ilustrativos.'
+          : '';
       $('galaxy-system-source').href = sample?.source_url || '#';
       $('galaxy-research-links').replaceChildren();
       for (const [i, url] of (sample?.source_urls || []).entries()) {
@@ -11122,6 +11272,7 @@
         $('galaxy-research-links').append(row);
       }
     }
+    const multiplicity = $('galaxy-multiplicity');
     const spectrum = $('galaxy-spectrum');
     const count = $('galaxy-planet-count');
     const type = $('galaxy-planet-type');
@@ -11148,7 +11299,12 @@
         exoplanetSystem,
         getLab()?.giant,
       );
-      const filters = { spectrum: spectrum.value, count: count.value, type: type.value };
+      const filters = {
+        multiplicity: multiplicity.value,
+        spectrum: spectrum.value,
+        count: count.value,
+        type: type.value,
+      };
       const active = Object.values(filters).filter(Boolean).length;
       $('galaxy-filter-title').textContent = active ? `Filtros (${active})` : 'Filtros';
       const { pages, currentPage, total, rows } = searchCatalog(
@@ -11168,8 +11324,14 @@
         const name = document.createElement('span');
         name.className = 'name';
         const triple = star.centauriComponent === 'C';
-        name.textContent = triple ? 'Alfa Centauri' : star.name;
-        if (star.centauriComponent) {
+        const grouped = filters.multiplicity === 'triple';
+        const displayName = triple
+          ? 'Alfa Centauri'
+          : grouped
+            ? (exoplanetSystem(star.id)?.name ?? star.name)
+            : star.name;
+        name.textContent = displayName;
+        if (star.centauriComponent && !grouped) {
           const component = document.createElement('small');
           component.className = 'system-badge';
           component.textContent = triple
@@ -11177,16 +11339,36 @@
             : 'Alfa Centauri ' + star.centauriComponent + ' · Triplo';
           name.append(component);
         }
+        if (star.multiplicity && !star.centauriComponent && !planets.count) {
+          const badge = document.createElement('small');
+          badge.className = 'system-badge';
+          badge.textContent =
+            star.multiplicity === 'binary'
+              ? 'Sistema duplo · Explorável'
+              : 'Sistema trino · Explorável';
+          name.append(badge);
+          button.setAttribute('aria-label', 'Localizar ' + star.name + ', ' + badge.textContent);
+        }
         if (planets.count) {
           const badge = document.createElement('small');
           badge.className = 'system-badge';
           badge.textContent =
-            '◉ Explorável · ' + planets.count + (planets.count === 1 ? ' planeta' : ' planetas');
+            (star.multiplicity === 'binary'
+              ? 'Duplo · '
+              : star.multiplicity === 'triple' && (grouped || !star.centauriComponent)
+                ? 'Trino · '
+                : '◉ Explorável · ') +
+            planets.count +
+            (planets.count === 1 ? ' planeta' : ' planetas');
           name.append(badge);
           button.setAttribute(
             'aria-label',
             'Localizar ' +
-              (triple ? 'Alfa Centauri, sistema triplo, Próxima' : star.name) +
+              (grouped
+                ? displayName + ', sistema trino'
+                : triple
+                  ? 'Alfa Centauri, sistema triplo, Próxima'
+                  : star.name) +
               ', sistema explorável',
           );
         }
@@ -11203,7 +11385,8 @@
       $('galaxy-catalog-count').textContent =
         galaxyRenderer.catalog.length +
         ' estrelas · ' +
-        systems.length +
+        (systems.length +
+          (getStarCatalog().multiple_systems?.filter((system) => !system.planet_host).length ?? 0)) +
         ' sistemas extrasolares · ' +
         systems.reduce((n, s) => n + s.planets.length, 0) +
         ' planetas extrasolares · ' +
@@ -11243,9 +11426,10 @@
       $('galaxy-star-list').scrollTop = 0;
     }
     $('galaxy-search').oninput = refreshResults;
-    for (const control of [spectrum, count, type]) control.onchange = refreshResults;
+    for (const control of [multiplicity, spectrum, count, type]) control.onchange = refreshResults;
     $('galaxy-clear').onclick = () => {
-      for (const control of [$('galaxy-search'), spectrum, count, type]) control.value = '';
+      for (const control of [$('galaxy-search'), multiplicity, spectrum, count, type])
+        control.value = '';
       refreshResults();
     };
     return { buildGalaxyList, updateGalaxyInspector };
@@ -11397,6 +11581,8 @@
               ? 'Alfa Centauri · Desative a escala real para distinguir o par na visão geral.'
               : 'Alfa Centauri · Par A+B ampliado. Aproxime sobre Próxima para ver os planetas.',
           );
+        } else if (sample?.components) {
+          toast(sample.name + ' · ' + sample.note);
         } else if (sample) {
           navigationState.targetDistance =
             Math.max(
@@ -11555,25 +11741,20 @@
       updateInspector();
     };
     $('explore-close').onclick = () => {
-      let body = simulationSession.snapshot?.bodies.find((b) => b.id === navigationState.selected);
-      // Todas as companheiras abrem a mesma bancada e o mesmo histórico.
-      if (body?.binary_companion) {
-        body = simulationSession.snapshot.bodies.find((b) => b.id === 'sun');
-        if (!body) return;
-        navigationState.selected = body.id;
-        buildList();
-      }
+      const body = simulationSession.snapshot?.bodies.find((b) => b.id === navigationState.selected);
       if (
         navigationState.viewMode !== 'solar' ||
         !body ||
-        (body.id !== 'sun' && !['planet', 'moon'].includes(body.kind))
+        (body.id !== 'sun' && !body.binary_companion && !['planet', 'moon'].includes(body.kind))
       )
         return;
       // Re-arm proximity controls after a manual dismissal; they open on arrival.
       labUI.navigation(null, false, true);
       navigationState.following = true;
       navigationState.targetDistance =
-        body.id === 'sun' ? stellarDistance(body) : Math.max(0.000002, (body.radius / AU) * 4);
+        body.id === 'sun' || body.binary_companion
+          ? stellarDistance(body)
+          : Math.max(0.000002, (body.radius / AU) * 4);
       beginCameraTransition(body.position, navigationState.yaw, navigationState.pitch);
       updateInspector();
     };
@@ -11617,6 +11798,7 @@
     };
 
     $('speed').oninput = (e) => {
+      if (simulationSession.adaptiveTime) return;
       const speed = speedFromPercent(Number(e.target.value));
       $('speed-value').textContent = `${number(speed, 1)} dias / s`;
       clearTimeout(simulationSession.speedTimer);
@@ -11699,7 +11881,11 @@
           if (
             data.exploration.version !== 1 ||
             !Array.isArray(data.exploration.systems) ||
-            data.exploration.systems.length > getStarCatalog().planetary_systems.length + 1
+            data.exploration.systems.length >
+              getStarCatalog().planetary_systems.length +
+                (getStarCatalog().multiple_systems?.filter((system) => !system.planet_host).length ??
+                  0) +
+                1
           )
             throw new Error('Arquivo de exploração inválido.');
           for (const entry of data.exploration.systems) {

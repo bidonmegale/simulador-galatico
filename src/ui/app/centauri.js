@@ -1,6 +1,6 @@
-import { stellarSystem, tripleOrbitView } from '../../domain/stars/stellar-pair.js';
+import { stellarMembers, stellarSystem, tripleOrbitView } from '../../domain/stars/stellar-pair.js';
 import { planetaryViews } from './stellar-views.js';
-import { getStarCatalog } from '../../infrastructure/browser/services.js';
+import { getExoplanets, getStarCatalog } from '../../infrastructure/browser/services.js';
 import { centauriBodies } from '../../domain/stars/centauri.js';
 import { DAYS_PER_JULIAN_YEAR, MILLISECONDS_PER_DAY } from '../../core/physics/units.js';
 
@@ -36,12 +36,13 @@ export function isCentauri(snapshot) {
 
 export function stellarViewSystem(snapshot) {
   const system = stellarSystem(snapshot.bodies);
-  if (!system || !isCentauri(snapshot)) return system;
+  if (system?.stars.length !== 3) return system;
+  if (!isCentauri(snapshot) && getExoplanets()?.get(snapshot.system_id)?.planet_host !== 'C')
+    return system;
   const local = planetaryViews(system, snapshot.bodies).get(system.stars[2].id);
-  return local ? tripleOrbitView(system, local.planets) : system;
+  return local ? { ...tripleOrbitView(system, local.planets), tertiaryHost: local.host } : system;
 }
 
-// O par leva cerca de 80 anos para completar uma volta.
 export function systemNavigationSpeed(session) {
-  return isCentauri(session.snapshot) ? 400 : 35;
+  return stellarMembers(session.snapshot?.bodies ?? []) ? 400 : 35;
 }

@@ -3,6 +3,9 @@ import { colors, stellarColor, toGalactic } from './coordinates.js';
 function makeCatalog(source) {
   const sun = source?.sun_galactocentric_pc || [-8200, 0, 17];
   const hosts = new Map((source?.planetary_systems || []).map((s) => [s.star_id, s]));
+  const multiples = new Map(
+    (source?.multiple_systems ?? []).map((system) => [system.star_id, system]),
+  );
   const centauri = new Map(
     Object.entries(source?.alpha_centauri?.components ?? {}).map(([letter, star]) => [
       star.id,
@@ -23,6 +26,7 @@ function makeCatalog(source) {
       position: [...sun],
     },
     ...(source?.stars || []).map((s) => {
+      const multiple = multiples.get(s.id);
       const component = centauri.get(s.id);
       const host = hosts.get(s.id);
       const color = stellarColor(
@@ -33,7 +37,17 @@ function makeCatalog(source) {
       );
       return {
         ...s,
+        ...(multiple && {
+          multiplicity: multiple.components.C ? 'triple' : 'binary',
+          explorable: true,
+          aliases: [
+            ...(s.aliases ?? []),
+            multiple.name,
+            ...Object.values(multiple.components).map((component) => component.name),
+          ],
+        }),
         ...(component && {
+          multiplicity: 'triple',
           centauriComponent: component,
           aliases: [
             ...(s.aliases || []),

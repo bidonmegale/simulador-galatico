@@ -11,8 +11,12 @@ Explore a Via Láctea, altere as órbitas de planetas e acompanhe o que acontece
 [Jogue online no GitHub Pages](https://bidonmegale.github.io/simulador-galatico/) ou siga os passos abaixo para jogar offline.
 
 1. Abra **`index.html`** com dois cliques. Mantenha a pasta `static/` ao lado do arquivo. No Linux, você também pode executar `./run.sh`.
-2. Na **Galáxia**, procure o Sol ou um dos 4.783 sistemas extrasolares do catálogo e clique em **Explorar**.
+2. Na **Galáxia**, procure o Sol ou um dos 4.784 sistemas extrasolares do catálogo e clique em **Explorar**.
 3. Abra o **Laboratório Planetário** para planetas e luas ou o **Laboratório Estelar** para estrelas. Em seguida, escolha **Experimentos**.
+
+Para ver uma companheira no céu, explore **Gamma Cephei**, selecione **gam Cep b** e abra o Observatório. Para abrir **Sirius A e B**, escolha **Filtros → Sistema estelar → Duplo** e clique em **Explorar Sirius**. Veja como [cadastrar pares e trios em lote](docs/tecnica/arquitetura.md#cadastro-de-pares-e-trios).
+
+Para explorar **Gliese 667**, procure `GJ 667 C` e aproxime a câmera da estrela C. Os planetas b e c aparecem com o par A+B ao fundo.
 
 Para conhecer [Alfa Centauri](docs/manual/README.md#alfa-centauri), procure o nome na Galáxia, selecione uma das três estrelas e clique em **Explorar Alfa Centauri**. Aproxime o zoom sobre Próxima ou selecione a estrela e clique em **Ver planetas** para acompanhar b e d com o par A+B ao fundo.
 

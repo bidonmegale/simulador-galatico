@@ -1,0 +1,96 @@
+{
+  "grupos": [
+    [
+      "55 Cancri",
+      "55 Cnc B"
+    ],
+    [
+      "Gl 725 A",
+      "Gl 725 B"
+    ],
+    [
+      "HD 20781",
+      "HD 20782"
+    ],
+    [
+      "HD 41004 A",
+      "HD 41004 B"
+    ],
+    [
+      "HD 133131 A",
+      "HD 133131 B"
+    ],
+    [
+      "TOI-2267 A",
+      "TOI-2267 B"
+    ],
+    [
+      "WASP-94 A",
+      "WASP-94 B"
+    ],
+    [
+      "XO-2 N",
+      "XO-2 S"
+    ]
+  ],
+  "duplos": [
+    "Achernar",
+    "Adhara",
+    "Algenib",
+    "Algieba",
+    "Alhena",
+    "Alphecca",
+    "Alpheratz",
+    "Ankaa",
+    "Antares",
+    "Athebyne",
+    "Avior",
+    "Betelgeuse",
+    "Dschubba",
+    "Gienah",
+    "HD 115404 A",
+    "HD 189733",
+    "Izar",
+    "Kaus Australis",
+    "Kaus Media",
+    "Kornephoros",
+    "Larawag",
+    "Mahasim",
+    "Markeb",
+    "Nunki",
+    "Peacock",
+    "Phecda",
+    "Porrima",
+    "Procyon",
+    "Rasalhague",
+    "Rastaban",
+    "Ruchbah",
+    "Sabik",
+    "Sargas",
+    "Sheratan"
+  ],
+  "trinos": [
+    "Algol",
+    "Aljanah",
+    "Alnitak",
+    "Alsephina",
+    "Ascella",
+    "Fomalhaut",
+    "Hadar",
+    "Menkalinan",
+    "Mimosa",
+    "Polaris",
+    "Rasalgethi",
+    "Shaula",
+    "Spica"
+  ],
+  "superiores": [
+    "Acrab",
+    "Almach",
+    "Capella",
+    "Castor",
+    "Mizar",
+    "Regulus",
+    "Rigel"
+  ]
+}

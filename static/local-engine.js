@@ -1121,15 +1121,23 @@
   /** @param {import('../../types/simulation').SimulationState} state
    * @param {import('../../types/commands').CommandData['stellar']} input */
   function applyStellarExperiment(state, input) {
-    const star = state.bodies.find((body) => body.id === 'sun');
-    if (!star) throw new Error('O sistema não tem estrela central.');
+    const target = input.target ?? 'sun';
+    const star = state.bodies.find(
+      (body) => body.id === target && (body.id === 'sun' || body.binary_companion),
+    );
+    if (!star) throw new Error('Estrela selecionada indisponível.');
+    const previous = state.stellar_experiment;
+    const previousProgress = (previous?.target ?? 'sun') === target ? previous?.progress : undefined;
     const progress = input.progress === undefined ? undefined : stellarProgress(input.progress);
     const { result, captured } =
       progress === undefined
         ? predictExperiment(star, state.bodies, input, state.time)
-        : predictAging(star, state.bodies, state.stellar_experiment?.progress ?? 0, progress);
+        : predictAging(star, state.bodies, previousProgress ?? 0, progress);
+    if (captured.some((body) => body.id === 'sun'))
+      throw new Error('A expansão atingiria a estrela principal. Use o experimento de colisão.');
     state.stellar_experiment = {
       before: state.stellar_experiment?.before ?? cloneJson(state),
+      target,
       progress,
       mode: input.mode,
       activity: input.activity || null,
@@ -2845,7 +2853,11 @@
           throw new Error('Sistema estelar anterior inválido.');
         beforeBinaryImpact = { ...prior, version: 1, paused: checkpoint.paused };
       }
+      const target = experiment.target ?? 'sun';
+      if (target !== 'sun' && !bodies.some((body) => body.id === target && body.binary_companion))
+        throw new Error('Estrela do experimento inválida.');
       stellar_experiment = {
+        target,
         before: { ...restored, version: 1, paused: before.paused },
         beforeBinaryImpact,
         progress:

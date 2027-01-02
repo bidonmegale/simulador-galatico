@@ -54,11 +54,16 @@ export function createGalaxyPanel({
       $('galaxy-black-hole-source').href = star.source_url;
     }
     const sample = exoplanetSystem(star.id);
+    if (sample?.components) {
+      $('galaxy-object-kind').textContent =
+        (sample.components.C ? 'Sistema trino' : 'Sistema duplo') + ' · ' + description.kind;
+      $('galaxy-object-note').textContent = sample.note;
+    }
     $('galaxy-choose-destination').hidden = !canChooseDestination(
       galaxyState.civilizationMap,
       star.id,
       simulationSession.snapshot?.system_id,
-      sample,
+      sample?.components && !sample.planets.length ? null : sample,
     );
     const mission = simulationSession.snapshot?.interstellar?.missions.find(
       (m) => m.target === star.id,
@@ -75,16 +80,29 @@ export function createGalaxyPanel({
           ' anos restantes'
       : '';
     $('galaxy-enter-system').hidden = !!star.centauriComponent || (star.id !== 'sun' && !sample);
-    $('galaxy-enter-system').textContent = sample
-      ? `Explorar ${sample.name} · ${sample.planets.length} planetas ↗`
-      : 'Entrar no Sistema Solar ↗';
+    $('galaxy-enter-system').textContent = sample?.components
+      ? 'Explorar ' + sample.name + ' ↗'
+      : sample
+        ? `Explorar ${sample.name} · ${sample.planets.length} planetas ↗`
+        : 'Entrar no Sistema Solar ↗';
     $('galaxy-system-details').hidden = !sample;
-    $('galaxy-system-summary').textContent = sample
-      ? sample.planets.map((p) => `${p.name} (${number(p.period_days, 2)} d)`).join(' · ') +
-        '. ' +
-        sample.note +
-        ' Raios ou massas ausentes são estimados. Cores, fases, planos orbitais e ambientes são ilustrativos.'
-      : '';
+    $('galaxy-system-source').textContent = sample?.components
+      ? 'Fonte das órbitas ↗'
+      : 'Fonte dos planetas ↗';
+    $('galaxy-system-summary').textContent = sample?.components
+      ? Object.values(sample.components)
+          .map((star) => star.name)
+          .join(' · ') +
+        ' · Período A+B de ' +
+        number(sample.inner_ab.period_years, 2) +
+        ' anos.' +
+        sample.planets.map((p) => ' ' + p.name + ' (' + number(p.period_days, 2) + ' d).').join('')
+      : sample
+        ? sample.planets.map((p) => `${p.name} (${number(p.period_days, 2)} d)`).join(' · ') +
+          '. ' +
+          sample.note +
+          ' Raios ou massas ausentes são estimados. Cores, fases, planos orbitais e ambientes são ilustrativos.'
+        : '';
     $('galaxy-system-source').href = sample?.source_url || '#';
     $('galaxy-research-links').replaceChildren();
     for (const [i, url] of (sample?.source_urls || []).entries()) {
@@ -101,6 +119,7 @@ export function createGalaxyPanel({
       $('galaxy-research-links').append(row);
     }
   }
+  const multiplicity = $('galaxy-multiplicity');
   const spectrum = $('galaxy-spectrum');
   const count = $('galaxy-planet-count');
   const type = $('galaxy-planet-type');
@@ -127,7 +146,12 @@ export function createGalaxyPanel({
       exoplanetSystem,
       getLab()?.giant,
     );
-    const filters = { spectrum: spectrum.value, count: count.value, type: type.value };
+    const filters = {
+      multiplicity: multiplicity.value,
+      spectrum: spectrum.value,
+      count: count.value,
+      type: type.value,
+    };
     const active = Object.values(filters).filter(Boolean).length;
     $('galaxy-filter-title').textContent = active ? `Filtros (${active})` : 'Filtros';
     const { pages, currentPage, total, rows } = searchCatalog(
@@ -147,8 +171,14 @@ export function createGalaxyPanel({
       const name = document.createElement('span');
       name.className = 'name';
       const triple = star.centauriComponent === 'C';
-      name.textContent = triple ? 'Alfa Centauri' : star.name;
-      if (star.centauriComponent) {
+      const grouped = filters.multiplicity === 'triple';
+      const displayName = triple
+        ? 'Alfa Centauri'
+        : grouped
+          ? (exoplanetSystem(star.id)?.name ?? star.name)
+          : star.name;
+      name.textContent = displayName;
+      if (star.centauriComponent && !grouped) {
         const component = document.createElement('small');
         component.className = 'system-badge';
         component.textContent = triple
@@ -156,16 +186,36 @@ export function createGalaxyPanel({
           : 'Alfa Centauri ' + star.centauriComponent + ' · Triplo';
         name.append(component);
       }
+      if (star.multiplicity && !star.centauriComponent && !planets.count) {
+        const badge = document.createElement('small');
+        badge.className = 'system-badge';
+        badge.textContent =
+          star.multiplicity === 'binary'
+            ? 'Sistema duplo · Explorável'
+            : 'Sistema trino · Explorável';
+        name.append(badge);
+        button.setAttribute('aria-label', 'Localizar ' + star.name + ', ' + badge.textContent);
+      }
       if (planets.count) {
         const badge = document.createElement('small');
         badge.className = 'system-badge';
         badge.textContent =
-          '◉ Explorável · ' + planets.count + (planets.count === 1 ? ' planeta' : ' planetas');
+          (star.multiplicity === 'binary'
+            ? 'Duplo · '
+            : star.multiplicity === 'triple' && (grouped || !star.centauriComponent)
+              ? 'Trino · '
+              : '◉ Explorável · ') +
+          planets.count +
+          (planets.count === 1 ? ' planeta' : ' planetas');
         name.append(badge);
         button.setAttribute(
           'aria-label',
           'Localizar ' +
-            (triple ? 'Alfa Centauri, sistema triplo, Próxima' : star.name) +
+            (grouped
+              ? displayName + ', sistema trino'
+              : triple
+                ? 'Alfa Centauri, sistema triplo, Próxima'
+                : star.name) +
             ', sistema explorável',
         );
       }
@@ -182,7 +232,8 @@ export function createGalaxyPanel({
     $('galaxy-catalog-count').textContent =
       galaxyRenderer.catalog.length +
       ' estrelas · ' +
-      systems.length +
+      (systems.length +
+        (getStarCatalog().multiple_systems?.filter((system) => !system.planet_host).length ?? 0)) +
       ' sistemas extrasolares · ' +
       systems.reduce((n, s) => n + s.planets.length, 0) +
       ' planetas extrasolares · ' +
@@ -222,9 +273,10 @@ export function createGalaxyPanel({
     $('galaxy-star-list').scrollTop = 0;
   }
   $('galaxy-search').oninput = refreshResults;
-  for (const control of [spectrum, count, type]) control.onchange = refreshResults;
+  for (const control of [multiplicity, spectrum, count, type]) control.onchange = refreshResults;
   $('galaxy-clear').onclick = () => {
-    for (const control of [$('galaxy-search'), spectrum, count, type]) control.value = '';
+    for (const control of [$('galaxy-search'), multiplicity, spectrum, count, type])
+      control.value = '';
     refreshResults();
   };
   return { buildGalaxyList, updateGalaxyInspector };

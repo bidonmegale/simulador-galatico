@@ -1,9 +1,17 @@
 // O cinema e a bancada compartilham o relógio de apresentação. A câmera e
 // o replay nunca enviam um segundo comando para o motor da simulação.
-export function createStellarPlayer({ $, state, sceneState, genesis, renderer, refresh }) {
+export function createStellarPlayer({
+  $,
+  state,
+  isPrimary,
+  sceneState,
+  genesis,
+  renderer,
+  refresh,
+}) {
   const field = (name) => $('nova-' + name);
   function showActions() {
-    const kind = state()?.bodies.find((body) => body.id === 'sun')?.kind;
+    const kind = isPrimary() && state()?.bodies.find((body) => body.id === 'sun')?.kind;
     const playing = sceneState.stellarShot?.sequence;
     $('stellar-settings').hidden = !!playing;
     $('binary-action').hidden = !!playing || !kind;

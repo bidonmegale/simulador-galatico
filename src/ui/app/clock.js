@@ -1,6 +1,6 @@
 /** @import {TimeJump, Evolve} from '../../types/commands' */
 import { pairMagnification } from './stellar-views.js';
-import { isCentauri, stellarViewSystem } from './centauri.js';
+import { stellarViewSystem } from './centauri.js';
 import { orbitalReference } from '../../domain/stars/stellar-pair.js';
 import {
   createLocalSimulation,
@@ -9,7 +9,8 @@ import {
   getTimeWorker,
 } from '../../infrastructure/browser/services.js';
 import { sceneFlows } from './feeding-scene.js';
-import { G } from '../../core/physics/units.js';
+import { speedPercent } from './numeric-controls.js';
+import { G, SECONDS_PER_DAY } from '../../core/physics/units.js';
 const minimumOrbitSeconds = 24;
 
 export function createClockController({
@@ -110,7 +111,7 @@ export function createClockController({
       !focus &&
       !sceneState.stellarPreview &&
       navigationState.stellarView === 'all' &&
-      isCentauri(snapshot);
+      system.tertiaryHost;
     // Na bancada a distância da câmera do horizonte não indica o tamanho
     // do par. Proteger também a queda radial e a cauda após uma ruptura.
     if (snapshot.bodies.some((b) => b.kind === 'black_hole')) {
@@ -219,6 +220,26 @@ export function createClockController({
       );
     return simulationSession.effectivePlaybackSpeed;
   };
+  function updateSpeedSlider(actual, formatted) {
+    const slider = $('speed');
+    const adaptive = simulationSession.adaptiveTime;
+    if (slider.disabled !== adaptive) {
+      slider.disabled = adaptive;
+      slider.step = adaptive ? 'any' : '1';
+    }
+    if (adaptive) {
+      // A escala manual começa em 0,1 dia/s. O logaritmo em segundos
+      // mantém visíveis as velocidades menores e inclui zero na escala.
+      const maximum = simulationSession.snapshot.speed;
+      slider.value =
+        (100 * Math.log1p(actual * SECONDS_PER_DAY)) / Math.log1p(maximum * SECONDS_PER_DAY);
+      slider.ariaValueText = formatted;
+    } else {
+      slider.ariaValueText = null;
+      if (document.activeElement !== slider) slider.value = speedPercent(actual);
+    }
+  }
+
   function updateAdaptiveTime() {
     if (!simulationSession.snapshot) return;
     const limit = adaptiveSpeedLimit(simulationSession.snapshot);
@@ -234,6 +255,7 @@ export function createClockController({
         : actual < 1
           ? `${number(actual * 24, 1)} h/s`
           : `${number(actual, 1)} dias/s`;
+    updateSpeedSlider(actual, formatted);
     $('adaptive-time').checked = simulationSession.adaptiveTime;
     $('effective-speed').textContent = simulationSession.snapshot.paused
       ? 'Pausado'

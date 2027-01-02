@@ -1,4 +1,10 @@
 import { clamp, TAU } from './coordinates.js';
+// Deixe uma margem de um raio do marcador solar. No mapa distante, o Sol
+// cruza o eixo do foco a cada volta sem precisar trocar o nome de lado.
+export function solarLabelAbove(sunY, height) {
+  return sunY > 225 && sunY < height * 0.44 - 12;
+}
+
 export function drawGalaxyLabels(
   context,
   { width, height, selected, distance, sun, blackHole, labels, visible, hits },
@@ -27,7 +33,7 @@ export function drawGalaxyLabels(
       h: blackHole.r * 2,
     });
   if (sun && sun.y >= 90 && sun.y <= height - 180) {
-    const above = sun.y < height * 0.44 && sun.y > 225;
+    const above = solarLabelAbove(sun.y, height);
     reserved.push({ x: sun.x - 84, y: sun.y - (above ? 72 : 13), w: 168, h: 86 });
   }
   const clear = (box) =>
@@ -44,6 +50,46 @@ export function drawGalaxyLabels(
     );
   const chosen = (s) => Number(s.star.id === selected);
   const showNames = labels && !(blackHole && distance < 100);
+  // Reserve os nomes do sistema em foco antes dos marcadores de outras estrelas.
+  // A e B têm a mesma posição arredondada no HYG. Separar os alvos
+  // dos nomes mantém a posição física do catálogo intacta.
+  const centauriFocused =
+    showNames &&
+    !overview &&
+    visible.some(({ star }) => star.centauriComponent && star.id === selected);
+  if (centauriFocused) {
+    context.font = '12px system-ui';
+    for (const { star, p } of visible) {
+      if (!['A', 'B'].includes(star.centauriComponent)) continue;
+      const label = star.centauriComponent + ' · ' + star.name;
+      const w = (context.measureText(label)?.width ?? label.length * 7) + 18;
+      const h = 24;
+      const x = clamp(p.x - w - 18, left, right - w);
+      // A distância entre linhas é exatamente a altura mais a margem.
+      // Alinhe a origem ao pixel para evitar colisões por erro de arredondamento.
+      const rowOrigin = Math.round(p.y);
+      for (const offset of [-14, 16, -44, 46, -74, 76]) {
+        const box = { x, y: rowOrigin + offset - h / 2, w, h };
+        if (!clear(box)) continue;
+        reserved.push(box);
+        context.fillStyle = star.id === selected ? '#364460' : '#101b2df5';
+        context.fillRect(x, box.y, w, h);
+        context.fillStyle = '#ffdfad';
+        context.fillText(label, x + 9, box.y + 16);
+        hits.push({
+          id: star.id,
+          x: x + w / 2,
+          y: box.y + h / 2,
+          w,
+          h,
+          r: 10,
+          priority: 2,
+          depth: p.depth,
+        });
+        break;
+      }
+    }
+  }
   const explorers = showNames
     ? visible
         .filter((s) => s.star.explorable)
@@ -122,44 +168,10 @@ export function drawGalaxyLabels(
   }
   if (showNames) {
     context.font = '12px system-ui';
-    // A e B têm a mesma posição arredondada no HYG. Separar os alvos
-    // dos nomes mantém a posição física do catálogo intacta.
-    const centauriFocused = visible.some(
-      ({ star }) => star.centauriComponent && star.id === selected,
-    );
-    if (centauriFocused && !overview) {
-      for (const { star, p } of visible) {
-        if (!['A', 'B'].includes(star.centauriComponent)) continue;
-        const label = star.centauriComponent + ' · ' + star.name;
-        const w = (context.measureText(label)?.width ?? label.length * 7) + 18;
-        const h = 24;
-        const x = clamp(p.x - w - 18, left, right - w);
-        for (const offset of [-14, 16, -44, 46, -74, 76]) {
-          const box = { x, y: p.y + offset - h / 2, w, h };
-          if (!clear(box)) continue;
-          reserved.push(box);
-          context.fillStyle = star.id === selected ? '#364460' : '#101b2df5';
-          context.fillRect(x, box.y, w, h);
-          context.fillStyle = '#ffdfad';
-          context.fillText(label, x + 9, box.y + 16);
-          hits.push({
-            id: star.id,
-            x: x + w / 2,
-            y: box.y + h / 2,
-            w,
-            h,
-            r: 10,
-            priority: 2,
-            depth: p.depth,
-          });
-          break;
-        }
-      }
-    }
     const named = visible.filter(
       (s) =>
         !s.star.explorable &&
-        !(centauriFocused && !overview && s.star.centauriComponent) &&
+        !(centauriFocused && s.star.centauriComponent) &&
         (chosen(s) || (s.star.catalog && distance < 2500)),
     );
     named.sort(

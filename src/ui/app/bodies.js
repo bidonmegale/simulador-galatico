@@ -195,7 +195,7 @@ export function createBodiesController({
     )
       return;
     let radius = projection.lunarRadius ?? bodyVisualRadius(body, projection);
-    if (!framed && body.id === 'sun' && sceneState.stellarPreview) {
+    if (!framed && body.id === sceneState.stellarPreview?.body.id) {
       // Limitar a ampliação da prévia mantém os controles utilizáveis durante
       // a expansão. O raio físico e os vetores orbitais só mudam ao aplicar.
       const frame = (stellarDistance(body) * projection.scale) / 6.5;
@@ -284,11 +284,11 @@ export function createBodiesController({
           planetRenderer.drawOverview(ctx, body, projection.x, projection.y, radius, options, tile);
           return true;
         },
-        body.id !== 'sun'
-          ? null
-          : sceneState.stellarPreview
-            ? sceneState.stellarPreview.activity
-            : simulationSession.snapshot.stellar_experiment?.activity,
+        body.id === sceneState.stellarPreview?.body.id
+          ? sceneState.stellarPreview.activity
+          : body.id === (simulationSession.snapshot.stellar_experiment?.target ?? 'sun')
+            ? simulationSession.snapshot.stellar_experiment?.activity
+            : null,
         sceneState.compactAnimationTime,
       );
     }
@@ -401,7 +401,7 @@ export function createBodiesController({
     }
     // O painel já identifica o objeto. A marca de seleção atravessaria o disco.
     const framingHole =
-      body.id === 'sun' && body.kind === 'black_hole' && sceneState.stellarPreview;
+      body.id === sceneState.stellarPreview?.body.id && body.kind === 'black_hole';
     if (!framingHole && body.id === navigationState.selected) {
       ctx.strokeStyle = '#d2c3ffa0';
       ctx.lineWidth = 1;

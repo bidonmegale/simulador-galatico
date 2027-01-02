@@ -5,8 +5,11 @@ let state = {},
   clockNow = 1000;
 const elements = new Map(),
   frames = [];
+let companionDisks;
 let streamParticles = 0;
 let clipCount = 0;
+let dashedOrbitPoints;
+let drawingOrbit = false;
 const context = new Proxy(
   {},
   {
@@ -14,6 +17,10 @@ const context = new Proxy(
       if (p === 'measureText') return (label) => ({ width: String(label).length * 7 });
       if (p.startsWith('create')) return () => ({ addColorStop() {} });
       return (...args) => {
+        if (p === 'setLineDash') drawingOrbit = args[0].join() === '2,4';
+        if (drawingOrbit && (p === 'moveTo' || p === 'lineTo')) dashedOrbitPoints?.push(args);
+        if (p === 'arc' && t.fillStyle === '#ffad82' && t.globalCompositeOperation === 'screen')
+          companionDisks?.push(args);
         if (p === 'clip') clipCount++;
         if (p === 'arc' && ['#fffbea', '#ffb475'].includes(t.fillStyle)) streamParticles++;
         for (const a of args)
@@ -226,7 +233,12 @@ module.exports = (async () => {
   // Galactic view is decorative: it changes neither the simulation nor the solar camera.
   const beforeGalaxy = vm.runInContext('JSON.stringify(localSimulation.state)', sandbox);
   const cameraBeforeGalaxy = vm.runInContext('JSON.stringify([yaw,pitch,targetDistance])', sandbox);
-  for (const id of ['galaxy-spectrum', 'galaxy-planet-count', 'galaxy-planet-type'])
+  for (const id of [
+    'galaxy-multiplicity',
+    'galaxy-spectrum',
+    'galaxy-planet-count',
+    'galaxy-planet-type',
+  ])
     element(id).value = '';
   element('galaxy-search').value = '';
   element('open-galaxy').onclick();
@@ -295,13 +307,33 @@ module.exports = (async () => {
   element('galaxy-clear').onclick();
   assert.equal(element('galaxy-star-list').children.length, 81);
   assert.equal(element('galaxy-filter-title').textContent, 'Filtros');
-  element('galaxy-search').value = 'sirius';
+  element('galaxy-multiplicity').value = 'triple';
+  element('galaxy-multiplicity').onchange();
+  assert.deepEqual(
+    element('galaxy-star-list')
+      .children.map((row) => row.children[1].textContent)
+      .sort(),
+    ['Alfa Centauri', 'Gliese 667'],
+  );
+  assert.match(element('galaxy-catalog-count').textContent, /· 2 resultados ·/);
+  element('galaxy-search').value = 'Alfa Centauri';
+  element('galaxy-search').oninput();
+  assert.equal(element('galaxy-star-list').children.length, 1);
+  element('galaxy-star-list').children[0].onclick();
+  assert.equal(element('centauri-enter').hidden, false);
+  element('galaxy-multiplicity').value = 'binary';
+  element('galaxy-multiplicity').onchange();
+  assert.match(element('galaxy-star-list').children[0].textContent, /Nenhum resultado/);
+  element('galaxy-search').value = 'Sírius B';
   element('galaxy-search').oninput();
   assert.equal(element('galaxy-star-list').children.length, 1);
   element('galaxy-star-list').children[0].onclick();
   assert.equal(element('galaxy-object-name').textContent, 'Sirius');
   assert.equal(element('galaxy-inspector').hidden, false);
-  assert.equal(element('galaxy-enter-system').hidden, true);
+  assert.equal(element('galaxy-enter-system').hidden, false);
+  assert.match(element('galaxy-object-kind').textContent, /Sistema duplo/);
+  element('galaxy-clear').onclick();
+  assert.equal(element('galaxy-multiplicity').value, '');
   assert(element('galaxy-object-kind').textContent.includes('HYG'));
   assert(element('galaxy-object-distance').textContent.includes('anos-luz'));
   assert.equal(vm.runInContext('galaxyRenderer.camera.anchor', sandbox), 'hyg-named-0');
@@ -1146,32 +1178,115 @@ module.exports = (async () => {
   await vm.runInContext("api('lab-step',{days:10})", sandbox);
   const solarOriginal = vm.runInContext('JSON.stringify(state.bodies)', sandbox);
   element('open-galaxy').onclick();
+  vm.runInContext("selectGalaxyStar('hyg-named-0')", sandbox);
+  await element('galaxy-enter-system').onclick();
+  assert.equal(
+    vm.runInContext('state.bodies.map(b=>b.name).join(",")', sandbox),
+    'Sirius A,Sirius B',
+  );
+  assert.equal(vm.runInContext('state.bodies[1].binary_companion', sandbox), true);
+  await new Promise(setImmediate);
+  assert.equal(vm.runInContext('state.speed', sandbox), 400);
+  frames.shift()(8900);
+  assert.equal(vm.runInContext('adaptiveSpeedLimit(state)', sandbox), 400);
+  assert.equal(vm.runInContext('hits.length', sandbox), 2);
+  await vm.runInContext("api('lab-step',{days:10})", sandbox);
+  const siriusAfterStep = vm.runInContext('JSON.stringify(state.bodies)', sandbox);
+  element('open-galaxy').onclick();
+  await element('galaxy-sun').onclick();
+  element('open-galaxy').onclick();
+  vm.runInContext("selectGalaxyStar('hyg-named-0')", sandbox);
+  await element('galaxy-enter-system').onclick();
+  await new Promise(setImmediate);
+  assert.equal(vm.runInContext('state.speed', sandbox), 400);
+  assert.equal(vm.runInContext('JSON.stringify(state.bodies)', sandbox), siriusAfterStep);
+  element('open-galaxy').onclick();
+  element('galaxy-search').value = 'Gamma Cephei';
+  element('galaxy-multiplicity').value = 'binary';
+  element('galaxy-planet-count').value = '1';
+  element('galaxy-search').oninput();
+  assert.equal(element('galaxy-star-list').children.length, 1);
+  element('galaxy-star-list').children[0].onclick();
+  assert.match(element('galaxy-system-summary').textContent, /gam Cep b/);
+  await element('galaxy-enter-system').onclick();
+  await new Promise(setImmediate);
+  assert.equal(vm.runInContext('state.speed', sandbox), 400);
+  assert.equal(
+    vm.runInContext('state.bodies.map(b=>b.name).join(",")', sandbox),
+    'Gamma Cephei A,gam Cep b,Gamma Cephei B',
+  );
+  vm.runInContext('selectBody(state.bodies[1].id)', sandbox);
+  const skyCanvas = element('surface-canvas');
+  const oldSize = [skyCanvas.width, skyCanvas.height];
+  for (const [width, height] of [
+    [1440, 900],
+    [390, 844],
+  ]) {
+    skyCanvas.width = sandbox.window.innerWidth = width;
+    skyCanvas.height = sandbox.window.innerHeight = height;
+    companionDisks = [];
+    await element('surface-view').onclick();
+    vm.runInContext('renderSurface(8950)', sandbox);
+    const { cx, cy, radius } = vm.runInContext(
+      `observatoryFrame(state.bodies[1],${width},${height},1)`,
+      sandbox,
+    );
+    assert(
+      companionDisks.some(
+        ([x, y, r]) =>
+          x > r &&
+          y > r &&
+          x < width - r &&
+          y < height - r &&
+          Math.hypot(cx - x, cy - y) > radius + r,
+      ),
+      JSON.stringify({ width, height, cx, cy, radius, companionDisks }),
+    );
+    companionDisks = undefined;
+    element('surface-dialog').close();
+    await new Promise(setImmediate);
+  }
+  [skyCanvas.width, skyCanvas.height] = oldSize;
+  sandbox.window.innerWidth = 1440;
+  sandbox.window.innerHeight = 900;
+  element('open-galaxy').onclick();
+  element('galaxy-clear').onclick();
+  element('galaxy-search').value = 'Gliese 667';
+  element('galaxy-multiplicity').value = 'triple';
+  element('galaxy-planet-count').value = '2';
+  element('galaxy-search').oninput();
+  assert.equal(element('galaxy-star-list').children.length, 1);
+  element('galaxy-star-list').children[0].onclick();
+  assert.match(element('galaxy-system-summary').textContent, /GJ 667 C b.*GJ 667 C c/);
+  element('galaxy-clear').onclick();
   element('galaxy-search').value = 'explorável';
   element('galaxy-search').oninput();
   assert.equal(element('galaxy-star-list').children.length, 81);
   const sample = JSON.parse(
     vm.runInContext(
-      'JSON.stringify(window.ORBITA_STAR_CATALOG.planetary_systems.filter(s=>!s.import_batch||["Kepler-22","K2-18","HR 8799"].includes(s.host)))',
+      'JSON.stringify(window.ORBITA_STAR_CATALOG.planetary_systems.filter(s=>!s.import_batch||["GJ 667 C","Kepler-22","K2-18","HR 8799"].includes(s.host)))',
       sandbox,
     ),
   );
   for (const system of sample) {
     if (vm.runInContext('viewMode', sandbox) !== 'galaxy') element('open-galaxy').onclick();
     vm.runInContext('selectGalaxyStar(' + JSON.stringify(system.star_id) + ')', sandbox);
-    const triple = system.star_id === 'simbad-proxima-centauri';
-    const title = triple ? 'Alfa Centauri' : system.name;
-    const enter = element(triple ? 'centauri-enter' : 'galaxy-enter-system');
+    const centauri = system.star_id === 'simbad-proxima-centauri';
+    const triple = centauri || system.host === 'GJ 667 C';
+    const title = centauri ? 'Alfa Centauri' : triple ? 'Gliese 667' : system.name;
+    const enter = element(centauri ? 'centauri-enter' : 'galaxy-enter-system');
     assert.equal(enter.hidden, false);
     assert.equal(element('galaxy-system-details').hidden, false);
     const phaseBefore = vm.runInContext('galaxyDays()', sandbox);
     if (triple) {
       element('real-scale').onchange({ target: { checked: false } });
-      vm.runInContext("selectGalaxyStar('hyg-named-3')", sandbox);
+      if (centauri) vm.runInContext("selectGalaxyStar('hyg-named-3')", sandbox);
       assert.equal(enter.hidden, false);
     }
     await enter.onclick();
     if (triple) {
       frames.shift()(9000);
+      assert.equal(vm.runInContext('state.speed', sandbox), 400);
       assert.equal(element('stellar-view').hidden, false);
       const markers = JSON.parse(vm.runInContext('JSON.stringify(hits)', sandbox));
       assert.equal(markers.length, 3);
@@ -1184,18 +1299,28 @@ module.exports = (async () => {
           ),
         );
       }
-      const proxima = markers.find((m) => m.id === 'stellar-companion-2');
+      const tertiary = markers.find((m) => m.id === 'stellar-companion-2');
       element('universe').listeners.wheel[0]({
         deltaY: -50,
-        clientX: proxima.x,
-        clientY: proxima.y,
+        clientX: tertiary.x,
+        clientY: tertiary.y,
         preventDefault() {},
       });
       frames.shift()(9050);
-      assert.equal(element('stellar-view').value, proxima.id);
+      assert.equal(element('stellar-view').value, tertiary.id);
       assert(vm.runInContext('adaptiveSpeedLimit(state)<1', sandbox));
       const local = JSON.parse(vm.runInContext('JSON.stringify(hits)', sandbox));
       assert.equal(local.length, 5);
+      assert.deepEqual(
+        new Set(local.map((point) => point.id)),
+        new Set([
+          'sun',
+          'stellar-companion-1',
+          'stellar-companion-2',
+          system.star_id + '-planet-0',
+          system.star_id + '-planet-1',
+        ]),
+      );
       assert(
         local.every(
           (point) =>
@@ -1212,15 +1337,13 @@ module.exports = (async () => {
       assert.equal(element('explore-planets').hidden, false);
       element('explore-planets').onclick();
       frames.shift()(9080);
-      assert.equal(element('stellar-view').value, proxima.id);
+      assert.equal(element('stellar-view').value, tertiary.id);
       for (const mode of ['pair', 'stellar-companion-2', 'all']) {
         element('stellar-view').value = mode;
         element('stellar-view').onchange();
         frames.shift()(9100);
         if (mode === 'stellar-companion-2')
-          assert(
-            vm.runInContext("hits.some(h=>h.id==='simbad-proxima-centauri-planet-0')", sandbox),
-          );
+          assert(vm.runInContext("hits.some(h=>h.id===state.system_id+'-planet-0')", sandbox));
       }
     }
     assert(
@@ -1346,6 +1469,39 @@ module.exports = (async () => {
     if (paused) assert.equal(advanced, 0);
     else assert(Math.abs(advanced - 2 * overviewLimit) < 1e-6, String(advanced));
     element('adaptive-time').onchange({ target: { checked: false } });
+    if (!paused) {
+      element('stellar-view').value = 'stellar-companion-2';
+      element('stellar-view').onchange();
+      await new Promise(setImmediate);
+      function captureOrbits() {
+        dashedOrbitPoints = [];
+        frames.shift()(clockNow + 2000);
+        const points = dashedOrbitPoints;
+        dashedOrbitPoints = undefined;
+        assert.equal(points.length, 2 * 241);
+        return points;
+      }
+      for (const speed of [500, 1000]) {
+        await vm.runInContext(`api('control',{speed:${speed}})`, sandbox);
+        const start = captureOrbits();
+        const time = vm.runInContext('state.time', sandbox);
+        clockNow += 100;
+        await vm.runInContext("api('state')", sandbox);
+        const end = captureOrbits();
+        assert(
+          Math.abs(vm.runInContext('state.time', sandbox) - time - speed / 10) < 1e-6,
+          String(vm.runInContext('state.time', sandbox) - time),
+        );
+        const drift = Math.max(
+          ...start.map(([x, y], i) => Math.hypot(x - end[i][0], y - end[i][1])),
+        );
+        assert(drift < 0.01, `Órbitas de Próxima a ${speed} dias/s deslocaram ${drift} px`);
+      }
+      element('stellar-view').value = 'all';
+      element('stellar-view').onchange();
+      await new Promise(setImmediate);
+      await vm.runInContext("api('control',{speed:400})", sandbox);
+    }
     assert.equal(vm.runInContext('adaptiveSpeedLimit(state)', sandbox), 400);
     element('adaptive-time').onchange({ target: { checked: true } });
     vm.runInContext('selectBody(state.bodies.find(b=>b.kind==="planet").id)', sandbox);
@@ -1501,6 +1657,13 @@ module.exports = (async () => {
     ),
   );
   assert(element('effective-speed').textContent.includes('min/s'));
+  const speedSlider = element('speed');
+  assert.equal(speedSlider.disabled, true);
+  const slowPosition = Number(speedSlider.value);
+  assert(slowPosition > 0 && slowPosition < 100);
+  const ceilingLabel = element('speed-value').textContent;
+  speedSlider.oninput({ target: { value: '100' } });
+  assert.equal(element('speed-value').textContent, ceilingLabel);
   // Recovery follows the visible camera, not an unfulfilled zoom-out command.
   evaluate('targetDistance*=1000');
   assert(evaluate('adaptiveSpeedLimit(state)') <= effective * 1.001);
@@ -1509,6 +1672,8 @@ module.exports = (async () => {
   await evaluate("api('state')");
   const recovering = evaluate('effectivePlaybackSpeed');
   assert(recovering > effective);
+  assert(Number(speedSlider.value) > slowPosition);
+  assert.equal(evaluate('state.speed'), 2);
   assert(recovering < evaluate('adaptiveSpeedLimit(state)'));
   for (let i = 0; i < 100; i++) evaluate('localSimulation.playbackSpeed(state,.1)');
   assert(evaluate('effectivePlaybackSpeed') > evaluate('adaptiveSpeedLimit(state)') * 0.99);
@@ -1522,6 +1687,9 @@ module.exports = (async () => {
   assert.equal(evaluate('state.paused'), true);
   assert.equal(element('effective-speed').textContent, 'Pausado');
   element('adaptive-time').onchange({ target: { checked: false } });
+  assert.equal(speedSlider.disabled, false);
+  assert.equal(speedSlider.step, '1');
+  assert(Math.abs(Number(speedSlider.value) - 25 * Math.log10(20)) < 1e-9);
   assert.equal(evaluate('adaptiveSpeedLimit(state)'), 2);
   await evaluate("api('control',{paused:false})");
   clockNow += 100;
@@ -2509,4 +2677,50 @@ module.exports = Promise.resolve(module.exports).then(async () => {
   evaluate('distance=targetDistance=.15;cameraTransition=null');
   checkFrame('Retorno à órbita');
   await evaluate("api('reset')");
+});
+
+module.exports = Promise.resolve(module.exports).then(async () => {
+  const evaluate = (code) => vm.runInContext(code, sandbox);
+  evaluate("home();enterGalaxy();selectGalaxyStar('simbad-proxima-centauri')");
+  await element('centauri-enter').onclick();
+  await evaluate("api('control',{paused:true})");
+  const masses = () =>
+    Array.from(evaluate("state.bodies.filter(b=>b.kind==='star').map(b=>b.mass)"));
+  const before = masses();
+  for (const [index, name] of [
+    [2, 'Proxima Centauri'],
+    [1, 'Toliman'],
+    [0, 'Rigil Kentaurus'],
+  ]) {
+    const id = index ? 'stellar-companion-' + index : 'sun';
+    evaluate("selectBody('" + id + "')");
+    element('explore-close').onclick();
+    evaluate('render(performance.now()+900)');
+    await new Promise(setImmediate);
+    assert.equal(evaluate('selected'), id);
+    assert.equal(evaluate('labUI.target'), id);
+    assert.equal(element('stellar-workspace').hidden, true);
+    assert.equal(element('binary-action').open, false);
+    for (const hidden of [false, true, false]) {
+      element('stellar-tab').onclick();
+      assert.equal(element('stellar-workspace').hidden, hidden);
+      assert(
+        element('stellar-host').textContent.startsWith(name),
+        element('stellar-host').textContent,
+      );
+    }
+    assert.equal(Number(element('stellar-mass').value), before[index]);
+    element('stellar-mass').value = String(before[index] * 1.1);
+    element('stellar-fields').oninput({ target: element('stellar-mass') });
+    await element('stellar-apply').onclick();
+    const expected = [...before];
+    expected[index] *= 1.1;
+    assert.deepEqual(masses(), expected, element('stellar-warning').textContent);
+    await element('stellar-undo').onclick();
+    assert.deepEqual(masses(), before);
+    element('lab-dialog').close();
+  }
+  console.log(
+    'Alpha Centauri lab OK: selection, experiment tab, individual mass edits and undo for A, B and C.',
+  );
 });

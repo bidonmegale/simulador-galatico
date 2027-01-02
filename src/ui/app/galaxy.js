@@ -155,6 +155,8 @@ export function createGalaxyController({
             ? 'Alfa Centauri · Desative a escala real para distinguir o par na visão geral.'
             : 'Alfa Centauri · Par A+B ampliado. Aproxime sobre Próxima para ver os planetas.',
         );
+      } else if (sample?.components) {
+        toast(sample.name + ' · ' + sample.note);
       } else if (sample) {
         navigationState.targetDistance =
           Math.max(
@@ -313,25 +315,20 @@ export function createGalaxyController({
     updateInspector();
   };
   $('explore-close').onclick = () => {
-    let body = simulationSession.snapshot?.bodies.find((b) => b.id === navigationState.selected);
-    // Todas as companheiras abrem a mesma bancada e o mesmo histórico.
-    if (body?.binary_companion) {
-      body = simulationSession.snapshot.bodies.find((b) => b.id === 'sun');
-      if (!body) return;
-      navigationState.selected = body.id;
-      buildList();
-    }
+    const body = simulationSession.snapshot?.bodies.find((b) => b.id === navigationState.selected);
     if (
       navigationState.viewMode !== 'solar' ||
       !body ||
-      (body.id !== 'sun' && !['planet', 'moon'].includes(body.kind))
+      (body.id !== 'sun' && !body.binary_companion && !['planet', 'moon'].includes(body.kind))
     )
       return;
     // Re-arm proximity controls after a manual dismissal; they open on arrival.
     labUI.navigation(null, false, true);
     navigationState.following = true;
     navigationState.targetDistance =
-      body.id === 'sun' ? stellarDistance(body) : Math.max(0.000002, (body.radius / AU) * 4);
+      body.id === 'sun' || body.binary_companion
+        ? stellarDistance(body)
+        : Math.max(0.000002, (body.radius / AU) * 4);
     beginCameraTransition(body.position, navigationState.yaw, navigationState.pitch);
     updateInspector();
   };
@@ -375,6 +372,7 @@ export function createGalaxyController({
   };
 
   $('speed').oninput = (e) => {
+    if (simulationSession.adaptiveTime) return;
     const speed = speedFromPercent(Number(e.target.value));
     $('speed-value').textContent = `${number(speed, 1)} dias / s`;
     clearTimeout(simulationSession.speedTimer);
@@ -457,7 +455,11 @@ export function createGalaxyController({
         if (
           data.exploration.version !== 1 ||
           !Array.isArray(data.exploration.systems) ||
-          data.exploration.systems.length > getStarCatalog().planetary_systems.length + 1
+          data.exploration.systems.length >
+            getStarCatalog().planetary_systems.length +
+              (getStarCatalog().multiple_systems?.filter((system) => !system.planet_host).length ??
+                0) +
+              1
         )
           throw new Error('Arquivo de exploração inválido.');
         for (const entry of data.exploration.systems) {

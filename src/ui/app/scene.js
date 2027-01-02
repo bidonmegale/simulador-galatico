@@ -1,3 +1,4 @@
+import { solarLabelAbove } from '../../rendering/galaxy/labels.js';
 import {
   companionDirection,
   companionView,
@@ -6,7 +7,7 @@ import {
   separation,
 } from './stellar-views.js';
 import { drawSkyStars, skyMarkers } from '../../rendering/planets/stellar-sky.js';
-import { isCentauri, stellarViewSystem, systemNavigationSpeed } from './centauri.js';
+import { stellarViewSystem, systemNavigationSpeed } from './centauri.js';
 import { sceneFlows, feedingFrame } from './feeding-scene.js';
 import { stellarDistance } from './stellar-lab.js';
 import { binaryTracks, markBarycenter, systemSpan } from './binary-view.js';
@@ -196,7 +197,7 @@ export function createSceneController({
           sun.y < 90 ||
           sun.y > sceneState.height - 180;
         if (!entry.hidden) {
-          entry.classList.toggle('above', sun.y < sceneState.height * 0.44 && sun.y > 225);
+          entry.classList.toggle('above', solarLabelAbove(sun.y, sceneState.height));
           entry.style.transform = `translate3d(${Math.round(sun.x)}px,${Math.round(sun.y)}px,0) translate(-50%,-12px)`;
         }
       }
@@ -289,14 +290,16 @@ export function createSceneController({
           (navigationState.targetDistance - navigationState.distance) * damping;
       }
       const labRange =
-        labFocus?.id === 'sun'
+        labFocus?.id === 'sun' || labFocus?.binary_companion
           ? stellarDistance(labFocus) * 1.45
           : labFocus
             ? Math.max(0.000008, (labFocus.radius / AU) * 8)
             : 0;
       const labEligible =
         labFocus &&
-        (labFocus.id === 'sun' || ['planet', 'moon'].includes(labFocus.kind)) &&
+        (labFocus.id === 'sun' ||
+          labFocus.binary_companion ||
+          ['planet', 'moon'].includes(labFocus.kind)) &&
         !$('surface-dialog').open;
       labUI.navigation(
         labEligible ? labFocus.id : null,
@@ -426,16 +429,27 @@ export function createSceneController({
             const sun = simulationSession.snapshot.bodies.find((x) => x.id === 'sun');
             sceneState.orbitCache = orbitBodies
               .filter((b) => b !== sun && !system?.stars.includes(b))
-              .map((b) => ({
-                id: b.id,
-                color: b.color,
-                points: orbitPoints(b, system ? orbitalReference(system, b) : sun),
-              }));
+              .map((body) => {
+                const reference = system ? orbitalReference(system, body) : sun;
+                // A forma da órbita pode esperar 900 ms. A estrela se desloca
+                // a cada quadro, então guardar a curva em coordenadas locais.
+                const hostId = system?.stars.includes(reference) ? reference.id : null;
+                return {
+                  id: body.id,
+                  color: body.color,
+                  hostId,
+                  points: orbitPoints(body, reference, hostId ? [0, 0, 0] : undefined),
+                };
+              });
             sceneState.orbitStamp = now;
           }
           ctx.setLineDash([2, 4]);
-          for (const o of sceneState.orbitCache)
-            line(o.points, rgba(o.color, o.id === navigationState.selected ? 0.65 : 0.32), 0.9);
+          for (const orbit of sceneState.orbitCache) {
+            const host = orbit.hostId && system?.stars.find((star) => star.id === orbit.hostId);
+            if (orbit.hostId && !host) continue;
+            const opacity = orbit.id === navigationState.selected ? 0.65 : 0.32;
+            line(orbit.points, rgba(orbit.color, opacity), 0.9, host?.position);
+          }
           ctx.setLineDash([]);
           if (system && !distant.length) {
             for (const track of system.orbits.flatMap(binaryTracks)) {
@@ -746,7 +760,7 @@ export function createSceneController({
         navigationState.targetDistance,
         systemSpan(system) * 3.8,
       );
-    const triple = system && isCentauri(simulationSession.snapshot);
+    const triple = system?.tertiaryHost;
     beginCameraTransition(system?.center.position ?? sceneOrigin(), triple ? 2.65 : 0.35, 0.66);
     sceneState.orbitStamp = -Infinity;
     sceneState.trails.clear();

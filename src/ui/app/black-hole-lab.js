@@ -47,7 +47,7 @@ export function setupBlackHoleLab({
   const center = () => state().bodies.find((body) => body.id === 'sun');
   function inventory(body) {
     const collapse = field('collapse');
-    collapse.hidden = body.kind !== 'black_hole' || center().kind !== 'star';
+    collapse.hidden = body.id !== 'sun' || body.kind !== 'black_hole' || center().kind !== 'star';
     collapse.disabled = $('stellar-apply').disabled;
     $('stellar-apply').textContent = collapse.hidden
       ? 'Aplicar experimento'

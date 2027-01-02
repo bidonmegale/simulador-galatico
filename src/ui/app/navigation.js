@@ -107,7 +107,9 @@ export function createNavigationController({
     );
     $('system-nav').hidden = false;
     $('fit-moons').hidden = !root;
-    const triple = isCentauri(simulationSession.snapshot);
+    const triple =
+      isCentauri(simulationSession.snapshot) ||
+      exoplanetSystem(simulationSession.snapshot.system_id)?.planet_host === 'C';
     const selector = $('stellar-view');
     const system = stellarSystem(simulationSession.snapshot.bodies);
     const views = planetaryViews(system, simulationSession.snapshot.bodies);
@@ -146,11 +148,14 @@ export function createNavigationController({
         : simulationSession.snapshot.bodies.some((b) => b.id === 'sun')
           ? 'Sistema Solar'
           : 'Cenário sem Sol';
-    $('scene-subtitle').textContent = currentSystemName()
-      ? 'Exoplanetas reais · aparência e ambiente ilustrativos'
-      : simulationSession.snapshot.bodies.some((b) => b.id === 'sun')
-        ? 'Um sistema. Infinitas possibilidades.'
-        : 'Sem Sol · gravidade apenas dos corpos restantes';
+    const multiple = exoplanetSystem(simulationSession.snapshot.system_id)?.components;
+    $('scene-subtitle').textContent = multiple
+      ? (multiple.C ? 'Sistema trino' : 'Sistema duplo') + ' · Órbitas estelares'
+      : currentSystemName()
+        ? 'Exoplanetas reais · aparência e ambiente ilustrativos'
+        : simulationSession.snapshot.bodies.some((b) => b.id === 'sun')
+          ? 'Um sistema. Infinitas possibilidades.'
+          : 'Sem Sol · gravidade apenas dos corpos restantes';
     $('back-solar').textContent = !root
       ? '← Galáxia'
       : currentSystemName()

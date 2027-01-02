@@ -41,7 +41,7 @@ export function createLabUI({
   let returnFocus = null;
   scene.showScene = () => {
     returnFocus = document.activeElement;
-    const stellar = labSession.target === 'sun';
+    const stellar = labSession.stellar;
     scene.classList.toggle('stellar-active', stellar);
     overview.setAttribute(
       'aria-label',
@@ -60,7 +60,7 @@ export function createLabUI({
       // Limpar a telemetria e as ações do último planeta antes de trocar a bancada.
       updatePlanet();
       $('lab-name').textContent = 'Laboratório Estelar';
-      stellarLab.open(renderOverview);
+      stellarLab.open(renderOverview, labSession.target);
     }
     document.body.classList.toggle('lab-active', true);
   };
@@ -263,7 +263,7 @@ export function createLabUI({
 
   sidebar.append($('stellar-controls'));
   function update() {
-    if (scene.open && labSession.target === 'sun') {
+    if (scene.open && labSession.stellar) {
       // A estrela não tem o painel de superfície que habilita o avanço
       // dos planetas. O formulário usa diretamente o relógio do sistema.
       evolveButton.disabled = labSession.busy || labSession.timeJumpBusy || !stellarLab.canAdvance;

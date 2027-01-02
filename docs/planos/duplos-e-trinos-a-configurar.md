@@ -1,0 +1,438 @@
+# Sistemas duplos e trinos a configurar
+
+## Duplos
+
+- [ ] 2MASS J0249-0557 A
+- [ ] 2MASS J01033563-5515561 A
+- [ ] 2MASS J19383260+4603591
+- [ ] 11 Com
+- [ ] 18 Del
+- [ ] 55 Cancri / 55 Cnc B
+- [ ] 75 Cet
+- [ ] Achernar
+- [ ] Adhara
+- [ ] Algenib
+- [ ] Algieba
+- [ ] Alhena
+- [ ] Alphecca
+- [ ] Alpheratz
+- [ ] Ankaa
+- [ ] Antares
+- [ ] Avior
+- [ ] b Cen A
+- [ ] BEBOP-3
+- [ ] bet Cnc
+- [ ] Betelgeuse
+- [ ] CoRoT-2
+- [ ] CoRoT-9
+- [ ] DMPP-3 A
+- [ ] DP Leo
+- [ ] DS Tuc A
+- [ ] Dschubba
+- [ ] EPIC 246851721
+- [ ] Gienah
+- [ ] GJ 15 A
+- [ ] GJ 86
+- [ ] GJ 338 B
+- [ ] GJ 414 A
+- [ ] GJ 676 A
+- [ ] GJ 680
+- [ ] GJ 720 A
+- [ ] GJ 896 A
+- [ ] GJ 3021
+- [ ] GJ 3222
+- [ ] GJ 3473
+- [ ] Gl 49
+- [ ] Gl 725 A / Gl 725 B
+- [ ] HAT-P-1
+- [ ] HAT-P-3
+- [ ] HAT-P-4
+- [ ] HAT-P-14
+- [ ] HAT-P-22
+- [ ] HAT-P-24
+- [ ] HAT-P-27
+- [ ] HAT-P-29
+- [ ] HAT-P-30
+- [ ] HAT-P-32
+- [ ] HAT-P-33
+- [ ] HAT-P-39
+- [ ] HAT-P-41
+- [ ] HAT-P-67
+- [ ] HATS-30
+- [ ] HATS-37 A
+- [ ] HATS-48 A
+- [ ] HATS-58 A
+- [ ] HATS-65
+- [ ] HATS-74 A
+- [ ] HD 142
+- [ ] HD 715
+- [ ] HD 4732
+- [ ] HD 5608
+- [ ] HD 6061
+- [ ] HD 7449
+- [ ] HD 8535
+- [ ] HD 8673
+- [ ] HD 11964
+- [ ] HD 16417
+- [ ] HD 20781 / HD 20782
+- [ ] HD 23596
+- [ ] HD 25171
+- [ ] HD 27442
+- [ ] HD 28254
+- [ ] HD 30856
+- [ ] HD 33283
+- [ ] HD 38529
+- [ ] HD 46375
+- [ ] HD 59686 A
+- [ ] HD 75289
+- [ ] HD 79498
+- [ ] HD 80606
+- [ ] HD 86081
+- [ ] HD 89744
+- [ ] HD 93963 A
+- [ ] HD 96167
+- [ ] HD 98736
+- [ ] HD 99492
+- [ ] HD 100655
+- [ ] HD 101930
+- [ ] HD 102956
+- [ ] HD 103774
+- [ ] HD 106515 A
+- [ ] HD 107148
+- [ ] HD 108341
+- [ ] HD 110082
+- [ ] HD 113996
+- [ ] HD 114729
+- [ ] HD 115404 A
+- [ ] HD 116029
+- [ ] HD 125612
+- [ ] HD 133131 A / HD 133131 B
+- [ ] HD 135344 A
+- [ ] HD 142022 A
+- [ ] HD 143811 A
+- [ ] HD 147379
+- [ ] HD 147873
+- [ ] HD 156846
+- [ ] HD 164509
+- [ ] HD 164595
+- [ ] HD 170469
+- [ ] HD 177830
+- [ ] HD 180617
+- [ ] HD 180902
+- [ ] HD 188015
+- [ ] HD 189733
+- [ ] HD 190360
+- [ ] HD 195019
+- [ ] HD 196885 A
+- [ ] HD 197037
+- [ ] HD 202772 A
+- [ ] HD 204941
+- [ ] HD 212301
+- [ ] HD 213240
+- [ ] HD 214823
+- [ ] HD 217786
+- [ ] HD 220842
+- [ ] HD 233832
+- [ ] HD 284149 A
+- [ ] HIP 65 A
+- [ ] HIP 8541
+- [ ] HIP 19976
+- [ ] HIP 21152
+- [ ] HIP 38594
+- [ ] HIP 70849
+- [ ] HIP 79098 AB
+- [ ] HIP 81991
+- [ ] HIP 94235
+- [ ] HIP 109600
+- [ ] HIP 116454
+- [ ] HR 858
+- [ ] HR 5183
+- [ ] IRAS 04125+2902
+- [ ] K2-22
+- [ ] K2-29
+- [ ] K2-31
+- [ ] K2-32
+- [ ] K2-122
+- [ ] K2-136
+- [ ] K2-148
+- [ ] K2-151
+- [ ] K2-265
+- [ ] K2-266
+- [ ] K2-288 B
+- [ ] K2-419 A
+- [ ] Kaus Australis
+- [ ] Kaus Media
+- [ ] KELT-2 A
+- [ ] KELT-3
+- [ ] KELT-9
+- [ ] KELT-15
+- [ ] KELT-16
+- [ ] KELT-18
+- [ ] KELT-19 A
+- [ ] KELT-23 A
+- [ ] KELT-24
+- [ ] Kepler-14
+- [ ] Kepler-16
+- [ ] Kepler-20
+- [ ] Kepler-21
+- [ ] Kepler-25
+- [ ] Kepler-34
+- [ ] Kepler-35
+- [ ] Kepler-38
+- [ ] Kepler-47
+- [ ] Kepler-68
+- [ ] Kepler-78
+- [ ] Kepler-83
+- [ ] Kepler-99
+- [ ] Kepler-104
+- [ ] Kepler-108
+- [ ] Kepler-130
+- [ ] Kepler-132
+- [ ] Kepler-136
+- [ ] Kepler-167
+- [ ] Kepler-197
+- [ ] Kepler-296
+- [ ] Kepler-333
+- [ ] Kepler-353
+- [ ] Kepler-390
+- [ ] Kepler-410 A
+- [ ] Kepler-411
+- [ ] Kepler-413
+- [ ] Kepler-432
+- [ ] Kepler-453
+- [ ] Kepler-454
+- [ ] Kepler-477
+- [ ] Kepler-504
+- [ ] Kepler-514
+- [ ] Kepler-515
+- [ ] Kepler-517
+- [ ] Kepler-519
+- [ ] Kepler-530
+- [ ] Kepler-538
+- [ ] Kepler-560
+- [ ] Kepler-636
+- [ ] Kepler-693
+- [ ] Kepler-743
+- [ ] Kepler-755
+- [ ] Kepler-779
+- [ ] Kepler-795
+- [ ] Kepler-951
+- [ ] Kepler-970
+- [ ] Kepler-1008
+- [ ] Kepler-1027
+- [ ] Kepler-1063
+- [ ] Kepler-1086
+- [ ] Kepler-1130
+- [ ] Kepler-1150
+- [ ] Kepler-1319
+- [ ] Kepler-1341
+- [ ] Kepler-1480
+- [ ] Kepler-1540
+- [ ] Kepler-1651
+- [ ] Kepler-1660 A
+- [ ] Kepler-1661
+- [ ] KMT-2016-BLG-1337L
+- [ ] KOI-94
+- [ ] KOI-1257
+- [ ] KOI-7913 A
+- [ ] Kornephoros
+- [ ] Larawag
+- [ ] LHS 1678
+- [ ] LTT 3780
+- [ ] Mahasim
+- [ ] Markeb
+- [ ] MASCARA-4
+- [ ] NGTS-3 A
+- [ ] NGTS-10
+- [ ] NGTS-14 A
+- [ ] Nunki
+- [ ] OGLE-2006-BLG-284L A
+- [ ] OGLE-2007-BLG-349L A
+- [ ] OGLE-2008-BLG-092L
+- [ ] OGLE-2013-BLG-0341L B
+- [ ] OGLE-2016-BLG-0613L AB
+- [ ] OGLE-2018-BLG-1700L
+- [ ] OGLE-2019-BLG-0304L
+- [ ] OGLE-2019-BLG-1470L A
+- [ ] OGLE-2023-BLG-0836L
+- [ ] ome Ser
+- [ ] omi UMa
+- [ ] Peacock
+- [ ] Phecda
+- [ ] Porrima
+- [ ] Pr0211
+- [ ] Procyon
+- [ ] Qatar-6
+- [ ] Rasalhague
+- [ ] Rastaban
+- [ ] Ross 458
+- [ ] ROXs 12
+- [ ] Ruchbah
+- [ ] Sabik
+- [ ] Sargas
+- [ ] Sheratan
+- [ ] tau Boo
+- [ ] TIC 46432937
+- [ ] TIC 172900988 Aa
+- [ ] TIC 241249530
+- [ ] TIC 393818343
+- [ ] TOI-159
+- [ ] TOI-421
+- [ ] TOI-451
+- [ ] TOI-762 A
+- [ ] TOI-815
+- [ ] TOI-858 B
+- [ ] TOI-1173
+- [ ] TOI-1201
+- [ ] TOI-1259 A
+- [ ] TOI-1333
+- [ ] TOI-1338 A
+- [ ] TOI-1450 A
+- [ ] TOI-1452
+- [ ] TOI-1453
+- [ ] TOI-1634
+- [ ] TOI-1710
+- [ ] TOI-1801
+- [ ] TOI-1937 A
+- [ ] TOI-2031 A
+- [ ] TOI-2084
+- [ ] TOI-2169 A
+- [ ] TOI-2193 A
+- [ ] TOI-2267 A / TOI-2267 B
+- [ ] TOI-2374
+- [ ] TOI-2384
+- [ ] TOI-2583 A
+- [ ] TOI-2587 A
+- [ ] TOI-2803 A
+- [ ] TOI-3160 A
+- [ ] TOI-3288
+- [ ] TOI-3331 A
+- [ ] TOI-3688 A
+- [ ] TOI-3714
+- [ ] TOI-3976 A
+- [ ] TOI-3984 A
+- [ ] TOI-4145 A
+- [ ] TOI-4463 A
+- [ ] TOI-4487 A
+- [ ] TOI-4633
+- [ ] TOI-5076
+- [ ] TOI-5181 A
+- [ ] TOI-5217
+- [ ] TOI-5292 A
+- [ ] TOI-5293 A
+- [ ] TOI-5386 A
+- [ ] TOI-5628 A
+- [ ] TOI-5634 A
+- [ ] TOI-5688 A
+- [ ] TOI-5786
+- [ ] TOI-5806
+- [ ] TOI-5817
+- [ ] TOI-6034
+- [ ] TOI-6038 A
+- [ ] TOI-6383 A
+- [ ] TOI-6478
+- [ ] TOI-6842
+- [ ] TOI-7265 B
+- [ ] TOI-7394 B
+- [ ] TrES-1
+- [ ] TrES-2
+- [ ] TrES-4
+- [ ] ups And
+- [ ] VHS J125601.92-125723.9
+- [ ] WASP-1
+- [ ] WASP-2
+- [ ] WASP-8
+- [ ] WASP-18
+- [ ] WASP-20
+- [ ] WASP-26
+- [ ] WASP-36
+- [ ] WASP-45
+- [ ] WASP-49
+- [ ] WASP-54
+- [ ] WASP-55
+- [ ] WASP-56
+- [ ] WASP-58
+- [ ] WASP-64
+- [ ] WASP-68
+- [ ] WASP-70 A
+- [ ] WASP-75
+- [ ] WASP-76
+- [ ] WASP-77 A
+- [ ] WASP-85 A
+- [ ] WASP-87
+- [ ] WASP-94 A / WASP-94 B
+- [ ] WASP-98
+- [ ] WASP-100
+- [ ] WASP-104
+- [ ] WASP-114
+- [ ] WASP-123
+- [ ] WASP-127
+- [ ] WASP-129
+- [ ] WASP-139
+- [ ] WASP-140
+- [ ] WASP-145 A
+- [ ] WASP-160 B
+- [ ] WASP-168
+- [ ] WASP-173 A
+- [ ] WASP-180 A
+- [ ] WASP-193
+- [ ] WISPIT 1
+- [ ] XO-2 N / XO-2 S
+
+## Trinos
+
+- [ ] 16 Cyg B
+- [ ] 91 Aqr
+- [ ] Algol
+- [ ] Aljanah
+- [ ] Alnitak
+- [ ] Alsephina
+- [ ] Ascella
+- [ ] Athebyne
+- [ ] BD-14 3065 A
+- [ ] eps Ind A
+- [ ] Fomalhaut
+- [ ] GJ 900 A
+- [ ] Hadar
+- [ ] HAT-P-8
+- [ ] HAT-P-35
+- [ ] HAT-P-57
+- [ ] HD 2638
+- [ ] HD 4113
+- [ ] HD 40979
+- [ ] HD 43691
+- [ ] HD 65216
+- [ ] HD 87646
+- [ ] HD 110067
+- [ ] HD 113337
+- [ ] HD 126614
+- [ ] HD 132563
+- [ ] HD 142245
+- [ ] HD 178911 B
+- [ ] HD 185269
+- [ ] HD 196050
+- [ ] HD 207832
+- [ ] HIP 81208 C
+- [ ] Izar
+- [ ] K2-27
+- [ ] K2-290
+- [ ] KELT-4 A
+- [ ] Kepler-444
+- [ ] Kepler-908
+- [ ] KOI-13
+- [ ] LTT 1445 A
+- [ ] Menkalinan
+- [ ] Mimosa
+- [ ] Polaris
+- [ ] psi1 Dra B
+- [ ] Rasalgethi
+- [ ] Shaula
+- [ ] Spica
+- [ ] TOI-2152
+- [ ] TOI-3523 A
+- [ ] TOI-4336 A
+- [ ] TOI-5811 B
+- [ ] V1298 Tau
+- [ ] WASP-12
+- [ ] WASP-24
+- [ ] WD 1856+534

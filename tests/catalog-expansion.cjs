@@ -26,7 +26,17 @@ for (const s of c.planetary_systems.filter((s) => s.import_batch)) {
   const scenario = exo.create(s.star_id, '2026-11-16T00:00:00Z'),
     sim = new Sim();
   sim.load(scenario);
-  assert.equal(sim.state.bodies.length, s.planets.length + 1);
+  const group = c.multiple_systems.find((group) => group.star_id === s.star_id);
+  const stars = sim.state.bodies.filter((body) => body.kind === 'star');
+  const worlds = sim.state.bodies.filter((body) => body.kind === 'planet');
+  assert.equal(stars.length, group ? Object.keys(group.components).length : 1);
+  assert.equal(worlds.length, s.planets.length);
+  if (group)
+    assert.deepEqual(
+      Array.from(stars, (star) => star.name),
+      Array.from(Object.values(group.components), (star) => star.name),
+    );
+  const sun = group?.planet_host === 'C' ? stars[2] : stars[0];
   for (const [i, p] of s.planets.entries()) {
     assert(!names.has(p.name));
     names.add(p.name);
@@ -35,8 +45,7 @@ for (const s of c.planetary_systems.filter((s) => s.import_batch)) {
     assert(p.mass_earth > 0 && p.radius_earth > 0);
     if (p.source_parameters.pl_bmasselim) assert.equal(p.mass_kind, 'estimated');
     if (p.source_parameters.pl_radelim) assert.equal(p.radius_kind, 'estimated');
-    const b = sim.state.bodies[i + 1],
-      sun = sim.state.bodies[0];
+    const b = worlds[i];
     const { total, climate } = env.window.OrbitaLab.stellarReading(b, sim.state);
     assert(climate.supported && Number.isFinite(climate.temperature_k), p.name);
     assert(total > 0 && total === climate.flux, p.name);

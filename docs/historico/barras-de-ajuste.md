@@ -16,3 +16,12 @@ Concluído em 01/01/2027. Nenhuma etapa pendente.
 O [teste dos controles](../../tests/numeric-controls.cjs) simula eventos em Node e lê os campos de [static/index.html](../../static/index.html). A regra de compensação é uma escolha de jogabilidade descrita no [guia técnico](../tecnica/arquitetura.md#barras-de-ajuste). O [manual](../manual/README.md#barras-de-ajuste) apresenta os controles. Não houve teste em navegador.
 
 A montagem com `node build_offline.cjs` foi conferida por `node tests/run.cjs`. As 59 suítes passaram, incluindo a comparação da versão portátil com os arquivos locais. Também passaram `npm run typecheck`, `npm run lint` e a verificação do Prettier 3 nos arquivos editados.
+
+## Barra de tempo adaptativo em 02/01/2027
+
+Objetivo concluído. A barra da vista orbital indica a velocidade efetiva sem aceitar ajustes enquanto o modo adaptativo está ligado. Nenhuma etapa pendente.
+
+- [x] Mostrar a frenagem e a recuperação mesmo abaixo do mínimo manual de 0,1 dia/s. A escala logarítmica vai de zero ao teto atual.
+- [x] Restaurar o ajuste manual ao desligar a adaptação, preservando o teto e a pausa.
+
+A verificação em `tests/ui-earth.cjs` passou com a interface simulada em Node. Veja [Navegação e tempo](../manual/README.md#navegação-e-tempo).

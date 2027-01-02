@@ -231,7 +231,11 @@ export function parseScenario(data, { collisions, lab, expeditions }) {
         throw new Error('Sistema estelar anterior inválido.');
       beforeBinaryImpact = { ...prior, version: 1, paused: checkpoint.paused };
     }
+    const target = experiment.target ?? 'sun';
+    if (target !== 'sun' && !bodies.some((body) => body.id === target && body.binary_companion))
+      throw new Error('Estrela do experimento inválida.');
     stellar_experiment = {
+      target,
       before: { ...restored, version: 1, paused: before.paused },
       beforeBinaryImpact,
       progress:

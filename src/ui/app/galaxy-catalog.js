@@ -32,7 +32,11 @@ export function indexCatalog(catalog, blackHole, exoplanetSystem, isGiant = unde
           ? 'sun'
           : star.centauriComponent === 'C'
             ? 'sistema trino sistema triplo alphacentauri alfacentauri alphacentauro alfacentauro'
-            : '';
+            : star.multiplicity === 'binary'
+              ? 'sistema duplo sistema binário'
+              : star.multiplicity === 'triple' && !star.centauriComponent
+                ? 'sistema trino sistema triplo'
+                : '';
       const sample = exoplanetSystem(star.id);
       return {
         star,
@@ -45,9 +49,10 @@ export function indexCatalog(catalog, blackHole, exoplanetSystem, isGiant = unde
     });
 }
 function matchesCatalogFilters(
-  { spectralClass, planets },
-  { spectrum = '', count = '', type = '' },
+  { star, spectralClass, planets },
+  { multiplicity = '', spectrum = '', count = '', type = '' },
 ) {
+  if (multiplicity && star.multiplicity !== multiplicity) return false;
   if (spectrum && spectralClass !== spectrum) return false;
   if (count) {
     if (!spectralClass) return false;
@@ -60,9 +65,25 @@ function matchesCatalogFilters(
 
 export function searchCatalog(entries, value, page, filters = {}) {
   const query = normalize(value.trim());
-  const matches = entries.filter(
-    (entry) => entry.search.includes(query) && matchesCatalogFilters(entry, filters),
-  );
+  // Alfa Centauri tem três marcadores no mapa. No filtro de trios, C representa
+  // o destino e fornece os planetas, mas a busca e a classe podem identificar A ou B.
+  const centauri =
+    filters.multiplicity === 'triple'
+      ? entries.filter((entry) => entry.star.centauriComponent)
+      : null;
+  const matches = entries.filter((entry) => {
+    if (centauri && entry.star.centauriComponent) {
+      return (
+        entry.star.centauriComponent === 'C' &&
+        centauri.some(
+          (component) =>
+            component.search.includes(query) &&
+            matchesCatalogFilters({ ...component, planets: entry.planets }, filters),
+        )
+      );
+    }
+    return entry.search.includes(query) && matchesCatalogFilters(entry, filters);
+  });
   const pageSize = 80;
   const pages = Math.max(1, Math.ceil(matches.length / pageSize));
   const currentPage = Math.max(0, Math.min(page, pages - 1));

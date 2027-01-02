@@ -317,7 +317,9 @@ export function drawBinaryView(
       renderer,
       rgba,
       [width, height],
-      star === stars[0] ? state.stellar_experiment?.activity : null,
+      star.id === (state.stellar_experiment?.target ?? 'sun')
+        ? state.stellar_experiment?.activity
+        : null,
     );
   markBarycenter(ctx, sx, sy);
   if (scene.showLabels)

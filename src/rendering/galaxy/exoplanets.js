@@ -1,5 +1,11 @@
 import { exoplanetProperties } from '../../domain/planets/exoplanet.js';
-import { G, SOLAR_RADIUS_KM } from '../../core/physics/units.js';
+import { multipleBodies } from '../../domain/stars/centauri.js';
+import {
+  DAYS_PER_JULIAN_YEAR,
+  MILLISECONDS_PER_DAY,
+  G,
+  SOLAR_RADIUS_KM,
+} from '../../core/physics/units.js';
 import { getLab, getStarCatalog } from '../../infrastructure/browser/services.js';
 import { stellarColor } from './coordinates.js';
 
@@ -35,19 +41,31 @@ const exoplanets = {
     };
   },
   get(id) {
-    const source = getStarCatalog().planetary_systems;
+    const source = getStarCatalog();
     if (this.systemSource !== source) {
       this.systemSource = source;
-      this.systemIndex = new Map((source || []).map((s) => [s.star_id, s]));
+      this.systemIndex = new Map((source.planetary_systems || []).map((s) => [s.star_id, s]));
+      for (const system of source.multiple_systems ?? []) {
+        const host = this.systemIndex.get(system.star_id);
+        this.systemIndex.set(system.star_id, { planets: [], ...host, ...system });
+      }
     }
     return this.systemIndex.get(id);
   },
   create(id, epoch) {
     const system = this.get(id);
     if (!system) throw new Error('Sistema não disponível.');
+    const year = system.components
+      ? 2000 +
+        (Date.parse(epoch) - Date.UTC(2000, 0, 1, 12)) /
+          (MILLISECONDS_PER_DAY * DAYS_PER_JULIAN_YEAR)
+      : 0;
+    if (system.components && !system.planet_host) {
+      return createScenario(id, epoch, multipleBodies(system, year));
+    }
     const star = {
       id: 'sun',
-      name: system.name,
+      name: system.components?.[system.planet_host]?.name ?? system.name,
       kind: 'star',
       mass: system.stellar_mass_solar,
       radius: system.stellar_radius_solar * SOLAR_RADIUS_KM,
@@ -88,23 +106,31 @@ const exoplanets = {
       body.position = body.position.map((v, k) => v - center[k]);
       body.velocity = body.velocity.map((v, k) => v - velocity[k]);
     }
-    const scenario = {
-      version: 1,
-      clock_version: 2,
-      system_id: id,
+    return createScenario(
+      id,
       epoch,
-      time: 0,
-      speed: 0.1,
-      paused: true,
-      collisions: true,
-      bodies,
-      events: [],
-      collision_count: 0,
-      revision: 0,
-    };
-    for (const body of bodies) getLab()?.ensure(body, scenario);
-    return scenario;
+      system.planet_host ? multipleBodies(system, year, bodies) : bodies,
+    );
   },
 };
+
+function createScenario(id, epoch, bodies) {
+  const scenario = {
+    version: 1,
+    clock_version: 2,
+    system_id: id,
+    epoch,
+    time: 0,
+    speed: 0.1,
+    paused: true,
+    collisions: true,
+    bodies,
+    events: [],
+    collision_count: 0,
+    revision: 0,
+  };
+  for (const body of bodies) getLab()?.ensure(body, scenario);
+  return scenario;
+}
 
 export { exoplanets };

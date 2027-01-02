@@ -428,6 +428,9 @@ input[type='range'] {
   height: 3px;
   cursor: pointer;
 }
+#speed:disabled {
+  cursor: default;
+}
 .timeline .icon-button {
   border: 0;
   font-size: 24px;

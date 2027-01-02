@@ -13,6 +13,48 @@
     0,
     17
   ],
+  "multiple_systems": [
+    {
+      "star_id": "nasa-71ab412502952756",
+      "name": "Gliese 667",
+      "planet_host": "C",
+      "source_url": "https://doi.org/10.1088/0004-6256/146/4/99",
+      "note": "Aproxime sobre GJ 667 C para ver os planetas b e c com A e B ao fundo. Par interno ampliado na visão geral. Órbita externa ilustrativa.",
+      "epoch_year": 2000,
+      "components": {
+        "A": { "name": "GJ 667 A", "mass_solar": 0.73, "radius_solar": 0.76, "luminosity_solar": 0.25, "color": "#ffcf96" },
+        "B": { "name": "GJ 667 B", "mass_solar": 0.69, "radius_solar": 0.7, "luminosity_solar": 0.17, "color": "#ffb579" },
+        "C": { "name": "GJ 667 C", "mass_solar": 0.33, "radius_solar": 0.41191836205567484, "luminosity_solar": 0.013708817661648536, "color": "#ffad82" }
+      },
+      "inner_ab": { "period_years": 42.15, "eccentricity": 0.58, "periastron_year": 1975.9, "inclination_deg": 128, "node_deg": 313, "argument_deg": 247 },
+      "outer_ab_c": { "period_years": 2636.77, "eccentricity": 0, "periastron_year": 2000, "inclination_deg": 0, "node_deg": 0, "argument_deg": 0 }
+    },
+    {
+      "star_id": "nasa-f598f91a1253fee2",
+      "name": "Gamma Cephei",
+      "planet_host": "A",
+      "source_url": "https://arxiv.org/abs/2608.30030",
+      "note": "O planeta gam Cep b orbita Gamma Cephei A. Abra o Observatório no planeta para ver a anã vermelha B ao fundo.",
+      "epoch_year": 2000,
+      "components": {
+        "A": { "name": "Gamma Cephei A", "mass_solar": 1.26, "radius_solar": 4.74, "luminosity_solar": 11.830415557251646, "color": "#ffd49b" },
+        "B": { "name": "Gamma Cephei B", "mass_solar": 0.396, "radius_solar": 0.4, "luminosity_solar": 0.023, "color": "#ffad82" }
+      },
+      "inner_ab": { "period_years": 69.9, "eccentricity": 0.422, "periastron_year": 2061.01848, "inclination_deg": 119.8, "node_deg": 17.2, "argument_deg": 341.9 }
+    },
+    {
+      "star_id": "hyg-named-0",
+      "name": "Sirius",
+      "source_url": "https://arxiv.org/abs/1703.10625",
+      "note": "Sirius A e a anã branca Sirius B orbitam o centro de massa comum. A separação varia de cerca de 8 a 31 UA.",
+      "epoch_year": 2000,
+      "components": {
+        "A": { "name": "Sirius A", "mass_solar": 2.063, "radius_solar": 1.7144, "luminosity_solar": 24.74, "color": "#e2ebff" },
+        "B": { "name": "Sirius B", "mass_solar": 1.018, "radius_solar": 0.008098, "luminosity_solar": 0.02448, "color": "#b7d5ff" }
+      },
+      "inner_ab": { "period_years": 50.1284, "eccentricity": 0.59142, "periastron_year": 1994.5715, "inclination_deg": 136.336, "node_deg": 45.4, "argument_deg": 149.161 }
+    }
+  ],
   "alpha_centauri": {
     "source_url": "https://arxiv.org/abs/2104.10086",
     "epoch_year": 2019.5,
@@ -6641,7 +6683,12 @@
       "source_note": "Posição de referência ICRS; movimento galáctico ilustrativo, sem movimentos próprios individuais.",
       "explorable": true,
       "aliases": [
-        "GJ 667 C"
+        "GJ 667 C",
+        "Gliese 667 A",
+        "Gliese 667 B",
+        "Gliese 667 C",
+        "GJ667",
+        "Gliese667"
       ]
     },
     {
@@ -106350,7 +106397,7 @@
     },
     {
       "id": "nasa-f598f91a1253fee2",
-      "name": "gam Cep",
+      "name": "Gamma Cephei",
       "equatorial_pc": [
         3.0080659018694664,
         -0.2718592264321331,
@@ -106367,7 +106414,10 @@
       "source_note": "Posição de referência ICRS; movimento galáctico ilustrativo, sem movimentos próprios individuais.",
       "explorable": true,
       "aliases": [
-        "gam Cep"
+        "gam Cep",
+        "Gama Cephei",
+        "γ Cep",
+        "Gamma Cephei b"
       ]
     },
     {
@@ -122164,7 +122214,7 @@
       "stellar_radius_solar": 0.41191836205567484,
       "luminosity_solar": 0.013708817661648536,
       "source_url": "https://exoplanetarchive.ipac.caltech.edu/overview/GJ%20667%20C",
-      "note": "NASA Exoplanet Archive, pscomppars. Massas mínimas usadas como massas dinâmicas. Planos, fases e ambientes ilustrativos. Apenas uma estrela central é simulada, inclusive em sistemas múltiplos. raio estelar estimado pela massa.",
+      "note": "NASA Exoplanet Archive, pscomppars. Planetas de C com massas mínimas, fases e planos ilustrativos. Raio da estrela estimado pela massa.",
       "planets": [
         {
           "name": "GJ 667 C b",
@@ -413546,7 +413596,7 @@
       "stellar_radius_solar": 4.74,
       "luminosity_solar": 11.830415557251646,
       "source_url": "https://exoplanetarchive.ipac.caltech.edu/overview/gam%20Cep",
-      "note": "NASA Exoplanet Archive, pscomppars. Massas mínimas usadas como massas dinâmicas. Planos, fases e ambientes ilustrativos. Apenas uma estrela central é simulada, inclusive em sistemas múltiplos.",
+      "note": "NASA Exoplanet Archive, pscomppars. O planeta orbita A no par Gamma Cephei. Fase e plano planetários ilustrativos.",
       "planets": [
         {
           "name": "gam Cep b",

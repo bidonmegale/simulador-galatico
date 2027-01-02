@@ -1,6 +1,8 @@
 // Bundle imports before reading any of the scripts embedded by the offline app.
 const buildBrowserSources = require('./tools/browser-sources.cjs');
 async function buildOffline() {
+  const catalog = require('./data/star_catalog.json');
+  require('./tools/validar-multiplos.cjs')(catalog);
   await buildBrowserSources();
   const fs = require('node:fs');
   const path = require('node:path');
@@ -9,12 +11,7 @@ async function buildOffline() {
   const staticDir = path.join(root, 'static');
   const read = (name) => fs.readFileSync(path.join(root, name), 'utf8');
   const write = (name, text) => fs.writeFileSync(path.join(staticDir, name), text);
-  write(
-    'star-catalog.js',
-    'window.ORBITA_STAR_CATALOG = ' +
-      JSON.stringify(JSON.parse(read('data/star_catalog.json'))) +
-      ';\n',
-  );
+  write('star-catalog.js', 'window.ORBITA_STAR_CATALOG = ' + JSON.stringify(catalog) + ';\n');
   const profiles = JSON.parse(read('data/lab_profiles.json')).profiles;
   const initial = JSON.parse(read('data/initial-state.json'));
   initial.clock_version = 2;

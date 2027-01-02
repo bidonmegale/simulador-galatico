@@ -58,6 +58,9 @@
   // See docs/tecnica/unidades.md for reference values and compatibility rounding.
   const G = 0.0002959122082855911; // AU³ / (solar mass × day²)
   const EARTH_MASS_IN_SOLAR_MASSES = 3.0034896e-6;
+  const SECONDS_PER_DAY = 86400;
+  const MILLISECONDS_PER_DAY = SECONDS_PER_DAY * 1000;
+  const DAYS_PER_JULIAN_YEAR = 365.25;
   const LIGHT_YEARS_PER_PARSEC = 3.26156;
 
   const EARTH_RADIUS_KM = 6371;
@@ -647,6 +650,12 @@
     g.globalAlpha = 1;
   }
 
+  // Deixe uma margem de um raio do marcador solar. No mapa distante, o Sol
+  // cruza o eixo do foco a cada volta sem precisar trocar o nome de lado.
+  function solarLabelAbove(sunY, height) {
+    return sunY > 225 && sunY < height * 0.44 - 12;
+  }
+
   function drawGalaxyLabels(
     context,
     { width, height, selected, distance, sun, blackHole, labels, visible, hits },
@@ -675,7 +684,7 @@
         h: blackHole.r * 2,
       });
     if (sun && sun.y >= 90 && sun.y <= height - 180) {
-      const above = sun.y < height * 0.44 && sun.y > 225;
+      const above = solarLabelAbove(sun.y, height);
       reserved.push({ x: sun.x - 84, y: sun.y - (above ? 72 : 13), w: 168, h: 86 });
     }
     const clear = (box) =>
@@ -692,6 +701,46 @@
       );
     const chosen = (s) => Number(s.star.id === selected);
     const showNames = labels && !(blackHole && distance < 100);
+    // Reserve os nomes do sistema em foco antes dos marcadores de outras estrelas.
+    // A e B têm a mesma posição arredondada no HYG. Separar os alvos
+    // dos nomes mantém a posição física do catálogo intacta.
+    const centauriFocused =
+      showNames &&
+      !overview &&
+      visible.some(({ star }) => star.centauriComponent && star.id === selected);
+    if (centauriFocused) {
+      context.font = '12px system-ui';
+      for (const { star, p } of visible) {
+        if (!['A', 'B'].includes(star.centauriComponent)) continue;
+        const label = star.centauriComponent + ' · ' + star.name;
+        const w = (context.measureText(label)?.width ?? label.length * 7) + 18;
+        const h = 24;
+        const x = clamp(p.x - w - 18, left, right - w);
+        // A distância entre linhas é exatamente a altura mais a margem.
+        // Alinhe a origem ao pixel para evitar colisões por erro de arredondamento.
+        const rowOrigin = Math.round(p.y);
+        for (const offset of [-14, 16, -44, 46, -74, 76]) {
+          const box = { x, y: rowOrigin + offset - h / 2, w, h };
+          if (!clear(box)) continue;
+          reserved.push(box);
+          context.fillStyle = star.id === selected ? '#364460' : '#101b2df5';
+          context.fillRect(x, box.y, w, h);
+          context.fillStyle = '#ffdfad';
+          context.fillText(label, x + 9, box.y + 16);
+          hits.push({
+            id: star.id,
+            x: x + w / 2,
+            y: box.y + h / 2,
+            w,
+            h,
+            r: 10,
+            priority: 2,
+            depth: p.depth,
+          });
+          break;
+        }
+      }
+    }
     const explorers = showNames
       ? visible
           .filter((s) => s.star.explorable)
@@ -770,44 +819,10 @@
     }
     if (showNames) {
       context.font = '12px system-ui';
-      // A e B têm a mesma posição arredondada no HYG. Separar os alvos
-      // dos nomes mantém a posição física do catálogo intacta.
-      const centauriFocused = visible.some(
-        ({ star }) => star.centauriComponent && star.id === selected,
-      );
-      if (centauriFocused && !overview) {
-        for (const { star, p } of visible) {
-          if (!['A', 'B'].includes(star.centauriComponent)) continue;
-          const label = star.centauriComponent + ' · ' + star.name;
-          const w = (context.measureText(label)?.width ?? label.length * 7) + 18;
-          const h = 24;
-          const x = clamp(p.x - w - 18, left, right - w);
-          for (const offset of [-14, 16, -44, 46, -74, 76]) {
-            const box = { x, y: p.y + offset - h / 2, w, h };
-            if (!clear(box)) continue;
-            reserved.push(box);
-            context.fillStyle = star.id === selected ? '#364460' : '#101b2df5';
-            context.fillRect(x, box.y, w, h);
-            context.fillStyle = '#ffdfad';
-            context.fillText(label, x + 9, box.y + 16);
-            hits.push({
-              id: star.id,
-              x: x + w / 2,
-              y: box.y + h / 2,
-              w,
-              h,
-              r: 10,
-              priority: 2,
-              depth: p.depth,
-            });
-            break;
-          }
-        }
-      }
       const named = visible.filter(
         (s) =>
           !s.star.explorable &&
-          !(centauriFocused && !overview && s.star.centauriComponent) &&
+          !(centauriFocused && s.star.centauriComponent) &&
           (chosen(s) || (s.star.catalog && distance < 2500)),
       );
       named.sort(
@@ -837,6 +852,9 @@
   function makeCatalog(source) {
     const sun = source?.sun_galactocentric_pc || [-8200, 0, 17];
     const hosts = new Map((source?.planetary_systems || []).map((s) => [s.star_id, s]));
+    const multiples = new Map(
+      (source?.multiple_systems ?? []).map((system) => [system.star_id, system]),
+    );
     const centauri = new Map(
       Object.entries(source?.alpha_centauri?.components ?? {}).map(([letter, star]) => [
         star.id,
@@ -857,6 +875,7 @@
         position: [...sun],
       },
       ...(source?.stars || []).map((s) => {
+        const multiple = multiples.get(s.id);
         const component = centauri.get(s.id);
         const host = hosts.get(s.id);
         const color = stellarColor(
@@ -867,7 +886,17 @@
         );
         return {
           ...s,
+          ...(multiple && {
+            multiplicity: multiple.components.C ? 'triple' : 'binary',
+            explorable: true,
+            aliases: [
+              ...(s.aliases ?? []),
+              multiple.name,
+              ...Object.values(multiple.components).map((component) => component.name),
+            ],
+          }),
           ...(component && {
+            multiplicity: 'triple',
             centauriComponent: component,
             aliases: [
               ...(s.aliases || []),
@@ -1449,6 +1478,139 @@ void main() {
     return body;
   }
 
+  // Condições iniciais em coordenadas de Jacobi. A integração usa a gravidade mútua.
+  // O período observado fixa o semieixo sem arredondá-lo a milhares de UA.
+  function centauriOrbit(system, inner, hostMass = 0) {
+    const { A, B, C } = system.components;
+    const elements = inner ? system.inner_ab : system.outer_ab_c;
+    const primaryMass = inner ? hostMass || A.mass_solar : A.mass_solar + B.mass_solar;
+    const companionMass = inner ? B.mass_solar : C.mass_solar;
+    const totalMass = primaryMass + companionMass;
+    const periodYears = elements.period_years;
+    const meanMotion = (2 * Math.PI) / (periodYears * DAYS_PER_JULIAN_YEAR);
+    const axisAu = Math.cbrt((G * totalMass) / meanMotion ** 2);
+    const eccentricity = elements.eccentricity;
+    const minorAu = axisAu * Math.sqrt(1 - eccentricity ** 2);
+    const fraction = companionMass / totalMass;
+    const initialCycles = (system.epoch_year - elements.periastron_year) / periodYears;
+
+    function stateAt(elapsedYears) {
+      const mean = 2 * Math.PI * ((initialCycles + elapsedYears / periodYears) % 1);
+      // Para órbitas muito excêntricas, iniciar longe da derivada quase nula no periastro.
+      let anomaly = eccentricity < 0.8 ? mean : Math.sign(mean) * Math.PI;
+      for (let i = 0; i < 40; i++) {
+        const delta =
+          (anomaly - eccentricity * Math.sin(anomaly) - mean) /
+          (1 - eccentricity * Math.cos(anomaly));
+        anomaly -= delta;
+        if (Math.abs(delta) < 1e-13) break;
+      }
+      const cos = Math.cos(anomaly);
+      const sin = Math.sin(anomaly);
+      const rate = meanMotion / (1 - eccentricity * cos);
+      const x = axisAu * (cos - eccentricity);
+      const y = minorAu * sin;
+      function body(factor) {
+        return {
+          position: [factor * x, factor * y, 0],
+          velocity: [-factor * axisAu * sin * rate, factor * minorAu * cos * rate, 0],
+        };
+      }
+      return {
+        primary: body(-fraction),
+        companion: body(1 - fraction),
+        distanceAu: Math.hypot(x, y),
+      };
+    }
+    return { axisAu, minorAu, eccentricity, fraction, periodYears, stateAt };
+  }
+
+  function orient([x, y], elements) {
+    const argument = degreesToRadians(elements.argument_deg);
+    const node = degreesToRadians(elements.node_deg);
+    const inclination = degreesToRadians(elements.inclination_deg);
+    const along = x * Math.cos(argument) - y * Math.sin(argument);
+    const across = x * Math.sin(argument) + y * Math.cos(argument);
+    return [
+      along * Math.cos(node) - across * Math.sin(node) * Math.cos(inclination),
+      along * Math.sin(node) + across * Math.cos(node) * Math.cos(inclination),
+      across * Math.sin(inclination),
+    ];
+  }
+
+  // Um registro do mapa pode representar o grupo inteiro. Alfa Centauri conserva
+  // as três entradas históricas e o cenário planetário no baricentro de C.
+  function multipleBodies(system, year, localBodies = undefined, catalog = undefined) {
+    const elapsed = year - system.epoch_year;
+    // Em um par com planetas, a órbita de B é relativa ao baricentro de A e seus planetas.
+    const localMass =
+      system.planet_host === 'A' ? localBodies.reduce((sum, body) => sum + body.mass, 0) : 0;
+    const inner = centauriOrbit(system, true, localMass).stateAt(elapsed);
+
+    function member(component, orbit, id) {
+      const entry = component.name ? component : catalog.find((star) => star.id === component.id);
+      return {
+        id,
+        name: entry.name,
+        kind: 'star',
+        mass: component.mass_solar,
+        radius: component.radius_solar * SOLAR_RADIUS_KM,
+        luminosity_solar: component.luminosity_solar,
+        color: entry.color,
+        ...(id === 'sun' ? {} : { binary_companion: true }),
+        position: orient(orbit.position, system.inner_ab),
+        velocity: orient(orbit.velocity, system.inner_ab),
+      };
+    }
+    const pair = [
+      member(system.components.A, inner.primary, 'sun'),
+      member(system.components.B, inner.companion, 'stellar-companion-1'),
+    ];
+    if (system.planet_host === 'A') {
+      // O plano planetário é ilustrativo e coplanar com o par. Rotacionar também
+      // a velocidade preserva o semieixo e a excentricidade do catálogo.
+      const [primary, companion] = pair;
+      const neighborhood = localBodies.map((body) => {
+        const member = body.id === 'sun' ? primary : { ...body };
+        for (const key of ['position', 'velocity']) {
+          const origin = inner.primary[key];
+          member[key] = orient(
+            body[key].map((value, k) => value + origin[k]),
+            system.inner_ab,
+          );
+        }
+        return member;
+      });
+      return [...neighborhood, companion];
+    }
+    if (!system.components.C) return pair;
+    const outer = centauriOrbit(system, false).stateAt(elapsed);
+    const [host, ...planets] = localBodies ?? [
+      member(system.components.C, { position: [0, 0], velocity: [0, 0] }, 'stellar-companion-2'),
+    ];
+    const tertiary = {
+      ...host,
+      ...(system.planet_host === 'C' && { color: system.components.C.color }),
+      id: 'stellar-companion-2',
+      binary_companion: true,
+    };
+    const neighborhood = [tertiary, ...planets];
+    const bodies = [...pair, ...neighborhood];
+    const total = bodies.reduce((sum, body) => sum + body.mass, 0);
+    for (const key of ['position', 'velocity']) {
+      const offset = orient(
+        outer.companion[key].map((value, k) => value - outer.primary[key][k]),
+        system.outer_ab_c,
+      );
+      for (const body of neighborhood) body[key] = body[key].map((value, k) => value + offset[k]);
+      const center = offset.map(
+        (_, k) => bodies.reduce((sum, body) => sum + body.mass * body[key][k], 0) / total,
+      );
+      for (const body of bodies) body[key] = body[key].map((value, k) => value - center[k]);
+    }
+    return bodies;
+  }
+
   /* Build editable local scenarios from the documented exoplanet sample. */
   const exoplanets = {
     stellarInfo(body) {
@@ -1481,19 +1643,31 @@ void main() {
       };
     },
     get(id) {
-      const source = getStarCatalog().planetary_systems;
+      const source = getStarCatalog();
       if (this.systemSource !== source) {
         this.systemSource = source;
-        this.systemIndex = new Map((source || []).map((s) => [s.star_id, s]));
+        this.systemIndex = new Map((source.planetary_systems || []).map((s) => [s.star_id, s]));
+        for (const system of source.multiple_systems ?? []) {
+          const host = this.systemIndex.get(system.star_id);
+          this.systemIndex.set(system.star_id, { planets: [], ...host, ...system });
+        }
       }
       return this.systemIndex.get(id);
     },
     create(id, epoch) {
       const system = this.get(id);
       if (!system) throw new Error('Sistema não disponível.');
+      const year = system.components
+        ? 2000 +
+          (Date.parse(epoch) - Date.UTC(2000, 0, 1, 12)) /
+            (MILLISECONDS_PER_DAY * DAYS_PER_JULIAN_YEAR)
+        : 0;
+      if (system.components && !system.planet_host) {
+        return createScenario(id, epoch, multipleBodies(system, year));
+      }
       const star = {
         id: 'sun',
-        name: system.name,
+        name: system.components?.[system.planet_host]?.name ?? system.name,
         kind: 'star',
         mass: system.stellar_mass_solar,
         radius: system.stellar_radius_solar * SOLAR_RADIUS_KM,
@@ -1534,24 +1708,32 @@ void main() {
         body.position = body.position.map((v, k) => v - center[k]);
         body.velocity = body.velocity.map((v, k) => v - velocity[k]);
       }
-      const scenario = {
-        version: 1,
-        clock_version: 2,
-        system_id: id,
+      return createScenario(
+        id,
         epoch,
-        time: 0,
-        speed: 0.1,
-        paused: true,
-        collisions: true,
-        bodies,
-        events: [],
-        collision_count: 0,
-        revision: 0,
-      };
-      for (const body of bodies) getLab()?.ensure(body, scenario);
-      return scenario;
+        system.planet_host ? multipleBodies(system, year, bodies) : bodies,
+      );
     },
   };
+
+  function createScenario(id, epoch, bodies) {
+    const scenario = {
+      version: 1,
+      clock_version: 2,
+      system_id: id,
+      epoch,
+      time: 0,
+      speed: 0.1,
+      paused: true,
+      collisions: true,
+      bodies,
+      events: [],
+      collision_count: 0,
+      revision: 0,
+    };
+    for (const body of bodies) getLab()?.ensure(body, scenario);
+    return scenario;
+  }
 
   /* Object-based galactic scene. Coordinates are parsecs; perspective matches the solar view. */
 

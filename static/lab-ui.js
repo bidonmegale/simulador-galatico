@@ -14,6 +14,7 @@
     return {
       labSession: {
         target: null,
+        stellar: false,
         undo: [],
         busy: false,
         timeJumpBusy: false,
@@ -477,7 +478,8 @@
       selectPage('');
       const planet = body();
       if (!planet) return;
-      if (id === 'sun') {
+      labSession.stellar = id === 'sun' || !!planet.binary_companion;
+      if (labSession.stellar) {
         scene.showScene();
         return;
       }
@@ -1574,7 +1576,7 @@
         return;
       }
       if (labSession.timeJumpBusy || labSession.busy) return;
-      if (scene.open && labSession.target !== 'sun')
+      if (scene.open && !labSession.stellar)
         return experiment({ action: 'game_evolve', years, replaySeconds }, 'evoluir civilização');
       labSession.timeJumpBusy = true;
       $('game-evolve-submit').disabled = true;
@@ -1922,7 +1924,7 @@
     let returnFocus = null;
     scene.showScene = () => {
       returnFocus = document.activeElement;
-      const stellar = labSession.target === 'sun';
+      const stellar = labSession.stellar;
       scene.classList.toggle('stellar-active', stellar);
       overview.setAttribute(
         'aria-label',
@@ -1941,7 +1943,7 @@
         // Limpar a telemetria e as ações do último planeta antes de trocar a bancada.
         updatePlanet();
         $('lab-name').textContent = 'Laboratório Estelar';
-        stellarLab.open(renderOverview);
+        stellarLab.open(renderOverview, labSession.target);
       }
       document.body.classList.toggle('lab-active', true);
     };
@@ -2144,7 +2146,7 @@
 
     sidebar.append($('stellar-controls'));
     function update() {
-      if (scene.open && labSession.target === 'sun') {
+      if (scene.open && labSession.stellar) {
         // A estrela não tem o painel de superfície que habilita o avanço
         // dos planetas. O formulário usa diretamente o relógio do sistema.
         evolveButton.disabled = labSession.busy || labSession.timeJumpBusy || !stellarLab.canAdvance;
