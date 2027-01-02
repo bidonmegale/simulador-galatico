@@ -85,7 +85,7 @@ vec4 stellarSurface(vec2 q) {
   }
   if (r > 1.) {
     float h = r - 1.;
-    if (h >= .38)
+    if (h >= .58)
       return vec4(0.);
     float field = plasmaNoise(origin * (9. - 5. * giant) + time * .024);
     vec3 foot = origin + (.018 * field + .19 * h) * sin(point.zxy * 9. + time * .07);
@@ -129,8 +129,11 @@ vec4 stellarSurface(vec2 q) {
     arc *= (1. - smoothstep(.009, .057, pixel)) * activityScale *
            (1. + 1.7 * dwarf - .78 * blue - .55 * giant);
     ejecta *= (1. + .48 * dwarf - .42 * giant) * (1. - smoothstep(.013, .036, pixel));
+    // The front rises by .24 radii on top of a .269-radius loop.
+    // Fade the quiet corona separately so the front can finish its rise.
     float emission = 1.65 * arc + 2.6 * ejecta;
-    float alpha = (1. - exp(-corona - emission)) * (1. - smoothstep(.265, .38, h));
+    corona *= 1. - smoothstep(.265, .38, h);
+    float alpha = (1. - exp(-corona - emission)) * (1. - smoothstep(.51, .58, h));
     vec3 plasma = mix(ember, tint, smoothstep(0., 1.1, corona + emission));
     return vec4(mix(plasma, hot, smoothstep(.7, 3.4, corona + emission)), alpha);
   }

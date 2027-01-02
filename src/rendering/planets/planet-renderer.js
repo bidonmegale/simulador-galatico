@@ -24,7 +24,7 @@ import {
 } from './dust.js';
 import { lunarCrust, drawLunarMineral, drawLunarContact, drawMagmaRain } from './lunar-surface.js';
 import { drawDebris } from './debris-layer.js';
-import { renderGlobe } from './globe.js';
+import { copyGlobe, renderGlobe } from './globe.js';
 import { prepareOverview } from './overview.js';
 import { tidalResponse, mergingFrame, impactStrain } from './tides.js';
 import { contactView } from './contact.js';
@@ -388,18 +388,7 @@ class PlanetRenderer {
   drawOverview(target, body, x, y, radius, options, tile) {
     if (!tile) return this.draw(target, body, x, y, radius, options);
     const { left, bottom, size, span } = tile;
-    const atlas = this.overviewCanvas;
-    target.drawImage(
-      atlas,
-      left,
-      atlas.height - bottom - size,
-      size,
-      size,
-      x - span / 2,
-      y - span / 2,
-      span,
-      span,
-    );
+    copyGlobe(target, this.overviewCanvas, left, bottom, size, x, y, span, body, options);
     this.drawOrbitalMirrors(target, body, x, y, radius, options);
     this.drawOrbitalSunshade(target, body, x, y, radius, options);
     this.drawInfrastructure(target, body, x, y, radius, options);

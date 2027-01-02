@@ -30,7 +30,7 @@ export function createObservatoryController({
   // Input and rendering share this radius, including on high-density displays.
   function observatoryFrame(body, w, h, dpr) {
     const surfaceProfile = getPlanetRenderer().profile(body);
-    const outer = surfaceProfile.type === 9 ? 1.34 : ringExtent(surfaceProfile);
+    const outer = surfaceProfile.type === 9 ? 1.58 : ringExtent(surfaceProfile);
     if (surfaceState.impactRotation != null) {
       const narrow = w / dpr <= 760 && h >= w;
       const radius = Math.min(h * (narrow ? 0.24 : 0.39), w * (narrow ? 0.44 : 0.31));

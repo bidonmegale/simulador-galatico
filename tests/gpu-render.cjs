@@ -257,14 +257,14 @@ function checkStars(images) {
     for (let x = 0; x < firstSun.size; x++) {
       const at = (y * firstSun.size + x) * 4,
         r = Math.hypot(
-          (((x + 0.5) / firstSun.size) * 2 - 1) * 1.4,
-          (((y + 0.5) / firstSun.size) * 2 - 1) * 1.4,
+          (((x + 0.5) / firstSun.size) * 2 - 1) * 1.6,
+          (((y + 0.5) / firstSun.size) * 2 - 1) * 1.6,
         );
       if (r < 0.9 && Math.abs(firstSun.pixels[at + 1] - laterSun.pixels[at + 1]) > 3) activity++;
       if (r > 1.03 && r < 1.25 && firstSun.pixels[at + 3] > 8) corona++;
-      if (r > 1.22 && r < 1.36 && Math.abs(firstSun.pixels[at + 3] - laterSun.pixels[at + 3]) > 32)
+      if (r > 1.4 && r < 1.58 && Math.abs(firstSun.pixels[at + 3] - laterSun.pixels[at + 3]) > 32)
         outerActivity++;
-      if (r > 1.39)
+      if (r > 1.59)
         assert.equal(
           firstSun.pixels[at + 3],
           0,
@@ -275,7 +275,7 @@ function checkStars(images) {
   assert(corona > firstSun.size ** 2 * 0.01, 'Stellar corona must extend beyond the photosphere');
   assert(
     outerActivity > firstSun.size ** 2 * 0.001,
-    'Eruptions must animate beyond the inner corona',
+    'Eruptions must animate beyond the former texture boundary',
   );
   // A quarter turn of the camera must rotate the plasma loops along with the disk.
   const rolled = images.get('Sol-girado'),
@@ -288,7 +288,7 @@ function checkStars(images) {
     samples = 0;
   for (let y = 0, n = firstSun.size; y < n; y++)
     for (let x = 0; x < n; x++) {
-      const r = (Math.hypot(x + 0.5 - n / 2, y + 0.5 - n / 2) * 2.8) / n,
+      const r = (Math.hypot(x + 0.5 - n / 2, y + 0.5 - n / 2) * 3.2) / n,
         at = (y * n + x) * 4;
       if (r > 1.02 && r < 1.35) {
         const rotated = ((n - 1 - x) * n + y) * 4;

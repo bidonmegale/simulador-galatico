@@ -10,12 +10,7 @@ function drawMatter(ctx, body, radius, seconds, view, renderer, rgba, width, hei
   const pitch = view.pitch;
   function surface() {
     if (!renderer.available) return false;
-    ctx.save();
-
-    ctx.beginPath();
-    ctx.arc(0, 0, radius * 1.35, 0, turn);
-    ctx.clip();
-    const drawn = renderer.draw(ctx, body, 0, 0, radius, {
+    return renderer.draw(ctx, body, 0, 0, radius, {
       yaw: view.yaw + seconds * 0.18,
       pitch,
       roll: 0,
@@ -25,8 +20,6 @@ function drawMatter(ctx, body, radius, seconds, view, renderer, rgba, width, hei
       cinematic: true,
       viewport: [width, height],
     });
-    ctx.restore();
-    return drawn;
   }
 
   drawStellarFrame(ctx, body, rgba, 0, 0, radius, [width, height], surface, null, seconds);

@@ -59,6 +59,8 @@ Verificação em 27/12/2026 — as 51 suítes de `node tests/run.cjs` passaram. 
 
 Verificado no Sistema Solar e em Proxima Centauri. Após 12 dias simulados, as posições e velocidades coincidiram com o controle de mesma massa. Com duas massas solares, as trajetórias mudaram. Os testes de [simulação](../../tests/stellar.cjs) e [navegador](../../tests/browser.cjs) também verificam a restauração do experimento.
 
+**Recorte das estrelas** — A textura reserva 1,6 raio estelar a partir do centro. As ejeções se dissipam independentemente da coroa de fundo. O [teste GLES](../../tests/gpu-render.cjs) confirmou movimento além do antigo limite de 1,4 raio e transparência antes da borda. O [teste de interface](../../tests/ui-earth.cjs) verificou o enquadramento a 1× e o desenho dos painéis de Dyson sem a máscara circular da estrela.
+
 ## Etapa 2 — Lançamentos e colisões estelares (concluída)
 
 - [x] Criar a ação **Lançar corpo contra a estrela**. Escolher um corpo existente ou criar um projétil para o experimento.

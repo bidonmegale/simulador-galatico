@@ -47,13 +47,7 @@ export function createSupernovaFrame(star, explosion, renderer, rgba, planets) {
       [width, height],
       () => {
         if (!renderer.available) return false;
-        // A textura WebGL pode manter pixels da resolução anterior nas
-        // bordas do recorte durante a contração rápida da estrela.
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(0, 0, radius * 1.32, 0, 2 * Math.PI);
-        ctx.clip();
-        const drawn = renderer.draw(ctx, star, 0, 0, radius, {
+        return renderer.draw(ctx, star, 0, 0, radius, {
           yaw,
           pitch,
           roll: 0,
@@ -63,8 +57,6 @@ export function createSupernovaFrame(star, explosion, renderer, rgba, planets) {
           cinematic: true,
           viewport: [width, height],
         });
-        ctx.restore();
-        return drawn;
       },
       'arc',
       seconds,

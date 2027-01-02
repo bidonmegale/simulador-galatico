@@ -281,13 +281,7 @@ export function createBodiesController({
         [sceneState.width, sceneState.height],
         () => {
           if (!options) return false;
-          // Evitar amostrar a borda do quadro WebGL fora da coroa.
-          ctx.save();
-          ctx.beginPath();
-          ctx.arc(projection.x, projection.y, radius * 1.39, 0, Math.PI * 2);
-          ctx.clip();
           planetRenderer.drawOverview(ctx, body, projection.x, projection.y, radius, options, tile);
-          ctx.restore();
           return true;
         },
         body.id !== 'sun'

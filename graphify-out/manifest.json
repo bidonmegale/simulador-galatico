@@ -540,9 +540,9 @@
     "semantic_hash": "fc2836c64e004541721e256be8584873"
   },
   "src/rendering/planets/globe.js": {
-    "mtime": 1798823103.0496924,
-    "seen": 1798823115.7962887,
-    "ast_hash": "fb03a01d529f21a9cf933c42b0922864",
+    "mtime": 1798850820.4018605,
+    "seen": 1798850916.0325296,
+    "ast_hash": "54c8963efa1368667c37cee2a693ab03",
     "semantic_hash": ""
   },
   "src/rendering/planets/impact-overlay.js": {
@@ -594,9 +594,9 @@
     "semantic_hash": ""
   },
   "src/rendering/planets/planet-renderer.js": {
-    "mtime": 1798827089.323802,
-    "seen": 1798827175.1852355,
-    "ast_hash": "5ebc46212b413a538f734d80ade49e21",
+    "mtime": 1798850819.831856,
+    "seen": 1798850916.032547,
+    "ast_hash": "bc317ced9d0a3254e47d23b7260c4c11",
     "semantic_hash": ""
   },
   "src/rendering/planets/profiles.js": {
@@ -654,9 +654,9 @@
     "semantic_hash": ""
   },
   "src/rendering/planets/shader-stellar-surface.js": {
-    "mtime": 1798114552.448543,
-    "seen": 1798635453.1260314,
-    "ast_hash": "c0fdae4fc2d01da1fde555f3e19e83f2",
+    "mtime": 1798850819.831856,
+    "seen": 1798850916.032559,
+    "ast_hash": "395fc92c05a49cabff49d8606a40a4a7",
     "semantic_hash": ""
   },
   "src/rendering/planets/shader-surface-finish.js": {
@@ -750,9 +750,9 @@
     "semantic_hash": ""
   },
   "src/ui/app/bodies.js": {
-    "mtime": 1798849647.5222614,
-    "seen": 1798849804.69892,
-    "ast_hash": "f1f1b47ba4089b79787302f413db7ebd",
+    "mtime": 1798850819.8298562,
+    "seen": 1798850916.032586,
+    "ast_hash": "ba0830cc0369b4d2468944d3136af3f3",
     "semantic_hash": ""
   },
   "src/ui/app/body-labels.js": {
@@ -840,9 +840,9 @@
     "semantic_hash": ""
   },
   "src/ui/app/observatory.js": {
-    "mtime": 1798827106.1191802,
-    "seen": 1798827175.1853292,
-    "ast_hash": "ca11ec16f2cba17425c340b04cba72df",
+    "mtime": 1798850819.8448563,
+    "seen": 1798850916.032611,
+    "ast_hash": "5e8a88edea78fc6485d9f0ca522a0102",
     "semantic_hash": ""
   },
   "src/ui/app/projection.js": {
@@ -1158,10 +1158,10 @@
     "semantic_hash": "20f5b6b7af697152d05f587edd323929"
   },
   "tests/gpu-render.cjs": {
-    "mtime": 1798114468.6059716,
-    "seen": 1798420624.998685,
-    "ast_hash": "ece4a91c323fa3b7c7c26a8fd5fda053",
-    "semantic_hash": "ece4a91c323fa3b7c7c26a8fd5fda053"
+    "mtime": 1798850900.532494,
+    "seen": 1798850916.0326862,
+    "ast_hash": "b5754539f8f8f3a6596b763d64384ff3",
+    "semantic_hash": ""
   },
   "tests/gpu-render.sh": {
     "mtime": 1793731435.6199293,
@@ -1356,9 +1356,9 @@
     "semantic_hash": "f865fbc9185be224e685dc897fa80dc7"
   },
   "tests/ui-earth.cjs": {
-    "mtime": 1798850374.102253,
-    "seen": 1798850398.7431705,
-    "ast_hash": "a9f949e483c8599de8bc94736bf2c5fe",
+    "mtime": 1798850901.0794985,
+    "seen": 1798850916.0327396,
+    "ast_hash": "216b0721d4d46596ae6f58216e54ff57",
     "semantic_hash": ""
   },
   "tests/units.cjs": {
@@ -1554,9 +1554,9 @@
     "semantic_hash": ""
   },
   "src/ui/app/supernova-frame.js": {
-    "mtime": 1798460355.7846267,
-    "seen": 1798460468.2700014,
-    "ast_hash": "71d0b19a85530e8b738ee1bd70f4ec60",
+    "mtime": 1798850820.728863,
+    "seen": 1798850916.032629,
+    "ast_hash": "c41b7577acca46c9d7d6b23d5bdd569d",
     "semantic_hash": ""
   },
   "src/ui/app/supernova.js": {
@@ -1602,9 +1602,9 @@
     "semantic_hash": ""
   },
   "src/ui/app/black-hole-cinema.js": {
-    "mtime": 1798830480.225134,
-    "seen": 1798830630.4166925,
-    "ast_hash": "df84f7531a020341d3034e26b63d6ae4",
+    "mtime": 1798850820.5808618,
+    "seen": 1798850916.032582,
+    "ast_hash": "b6044f7c581869c4d64403587745ec35",
     "semantic_hash": ""
   },
   "src/ui/app/black-hole-lab.js": {
@@ -1764,9 +1764,9 @@
     "semantic_hash": ""
   },
   "src/ui/app/binary-view.js": {
-    "mtime": 1798849760.3313894,
-    "seen": 1798849804.698915,
-    "ast_hash": "b60fab6cce936d987573f21dfb722046",
+    "mtime": 1798850819.8298562,
+    "seen": 1798850916.0325806,
+    "ast_hash": "21d7345ee0e5ee26daf88f892872f4f8",
     "semantic_hash": ""
   },
   "src/ui/app/stellar-binary.js": {

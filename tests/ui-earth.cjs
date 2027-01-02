@@ -6,6 +6,7 @@ let state = {},
 const elements = new Map(),
   frames = [];
 let streamParticles = 0;
+let clipCount = 0;
 const context = new Proxy(
   {},
   {
@@ -13,6 +14,7 @@ const context = new Proxy(
       if (p === 'measureText') return (label) => ({ width: String(label).length * 7 });
       if (p.startsWith('create')) return () => ({ addColorStop() {} });
       return (...args) => {
+        if (p === 'clip') clipCount++;
         if (p === 'arc' && ['#fffbea', '#ffb475'].includes(t.fillStyle)) streamParticles++;
         for (const a of args)
           if (typeof a === 'number') assert(Number.isFinite(a), `Invalid canvas value in ${p}`);
@@ -160,6 +162,30 @@ module.exports = (async () => {
   assert.equal(element('webgl-required').hidden, true);
   vm.runInContext('planetRenderer.available=true;updateGraphicsStatus()', sandbox);
   assert.equal(element('webgl-required').hidden, true);
+  // Use the real atlas path for the panels, with a stand-in for the GPU tile.
+  const beforeStar = clipCount;
+  vm.runInContext(
+    `(() => {
+    const renderer = planetRenderer;
+    const { draw, overviewCanvas } = renderer;
+    const count = hits.length;
+    try {
+      renderer.overviewCanvas = { height: 128 };
+      renderer.draw = (g, body, x, y, radius, options) => {
+        options.spaceProjects = { dyson: 1 };
+        return renderer.drawOverview(g, body, x, y, radius, options,
+          { left: 0, bottom: 0, size: 128, span: radius * 3.2 });
+      };
+      drawBody(state.bodies.find(body => body.id === 'sun'),
+        { x: 220, y: 180, scale: 100 }, null, performance.now(), []);
+    } finally {
+      hits.length = count;
+      Object.assign(renderer, { draw, overviewCanvas });
+    }
+  })()`,
+    sandbox,
+  );
+  assert.equal(clipCount, beforeStar, 'The stellar texture must not clip the Dyson panels');
   vm.runInContext('galaxyRenderer.starLayer={available:false};updateGraphicsStatus()', sandbox);
   assert.equal(element('webgl-required').hidden, false);
   vm.runInContext('galaxyRenderer.starLayer.available=true;updateGraphicsStatus()', sandbox);
@@ -2203,7 +2229,7 @@ module.exports = Promise.resolve(module.exports).then(() => {
     [1920, 1080, 1.5],
   ]) {
     for (const [name, outer] of [
-      ['Sol', 1.38],
+      ['Sol', 1.58],
       ['Terra', 1],
       ['Saturno', 2.34],
       ['Urano', 1.82],

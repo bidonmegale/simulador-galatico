@@ -2167,10 +2167,6 @@
     }
     function surface() {
       if (renderer.available) {
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(x, y, radius * 1.38, 0, 2 * Math.PI);
-        ctx.clip();
         const drawn = renderer.draw(ctx, star, x, y, radius, {
           time,
           now: time * 1000,
@@ -2182,7 +2178,6 @@
           viewport,
           pixelRatio: Math.min(1.6, 160 / radius),
         });
-        ctx.restore();
         if (drawn) return true;
       }
       // Alternativa em Canvas 2D para a bancada sem WebGL.
@@ -3249,13 +3244,7 @@
         [width, height],
         () => {
           if (!renderer.available) return false;
-          // A textura WebGL pode manter pixels da resolução anterior nas
-          // bordas do recorte durante a contração rápida da estrela.
-          ctx.save();
-          ctx.beginPath();
-          ctx.arc(0, 0, radius * 1.32, 0, 2 * Math.PI);
-          ctx.clip();
-          const drawn = renderer.draw(ctx, star, 0, 0, radius, {
+          return renderer.draw(ctx, star, 0, 0, radius, {
             yaw,
             pitch,
             roll: 0,
@@ -3265,8 +3254,6 @@
             cinematic: true,
             viewport: [width, height],
           });
-          ctx.restore();
-          return drawn;
         },
         'arc',
         seconds,
@@ -4133,12 +4120,7 @@
     const pitch = view.pitch;
     function surface() {
       if (!renderer.available) return false;
-      ctx.save();
-
-      ctx.beginPath();
-      ctx.arc(0, 0, radius * 1.35, 0, turn$2);
-      ctx.clip();
-      const drawn = renderer.draw(ctx, body, 0, 0, radius, {
+      return renderer.draw(ctx, body, 0, 0, radius, {
         yaw: view.yaw + seconds * 0.18,
         pitch,
         roll: 0,
@@ -4148,8 +4130,6 @@
         cinematic: true,
         viewport: [width, height],
       });
-      ctx.restore();
-      return drawn;
     }
 
     drawStellarFrame(ctx, body, rgba, 0, 0, radius, [width, height], surface, null, seconds);
@@ -8400,7 +8380,7 @@
     // Input and rendering share this radius, including on high-density displays.
     function observatoryFrame(body, w, h, dpr) {
       const surfaceProfile = getPlanetRenderer().profile(body);
-      const outer = surfaceProfile.type === 9 ? 1.34 : ringExtent(surfaceProfile);
+      const outer = surfaceProfile.type === 9 ? 1.58 : ringExtent(surfaceProfile);
       if (surfaceState.impactRotation != null) {
         const narrow = w / dpr <= 760 && h >= w;
         const radius = Math.min(h * (narrow ? 0.24 : 0.39), w * (narrow ? 0.44 : 0.31));
@@ -9164,13 +9144,7 @@
           [sceneState.width, sceneState.height],
           () => {
             if (!options) return false;
-            // Evitar amostrar a borda do quadro WebGL fora da coroa.
-            ctx.save();
-            ctx.beginPath();
-            ctx.arc(projection.x, projection.y, radius * 1.39, 0, Math.PI * 2);
-            ctx.clip();
             planetRenderer.drawOverview(ctx, body, projection.x, projection.y, radius, options, tile);
-            ctx.restore();
             return true;
           },
           body.id !== 'sun'

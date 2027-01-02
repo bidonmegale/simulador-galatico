@@ -15,13 +15,34 @@ import { beginImpactSurface, bindImpactSurface } from './impact-target.js';
 import { requestDetail, useGlobeProgram } from './webgl.js';
 import { drawStellarSurface } from './stellar-canvas.js';
 
+// WebGL conta as linhas a partir de baixo. Em Canvas, a origem fica no topo.
+// Na margem transparente da estrela, amostre até o centro do último texel
+// para não misturar o quadro anterior ou a estrela vizinha no atlas.
+// O recorte vale só para a textura, sem limitar as estruturas orbitais.
+export function copyGlobe(target, canvas, left, bottom, size, x, y, side, body, options) {
+  const inset = body.kind === 'star' && !(options.zoom > 1) ? 0.5 : 0;
+  const span = size - 2 * inset;
+  const width = (side * span) / size;
+  target.drawImage(
+    canvas,
+    left + inset,
+    canvas.height - bottom - size + inset,
+    span,
+    span,
+    x - width / 2,
+    y - width / 2,
+    width,
+    width,
+  );
+}
+
 export function globeExtent(surfaceProfile) {
   return (
     surfaceProfile.extent ||
     (surfaceProfile.type === 4 || surfaceProfile.type === 7
       ? 2.55
       : surfaceProfile.type === 9
-        ? 1.4
+        ? 1.6
         : 1.12)
   );
 }
@@ -611,18 +632,7 @@ function renderGlobe(renderer, target, body, x, y, radius, options, tile = null)
     tile.span = side;
     return true;
   }
-  // WebGL's viewport starts at the bottom left; Canvas source rectangles at the top.
-  target.drawImage(
-    renderer.canvas,
-    0,
-    renderer.canvas.height - resolution,
-    resolution,
-    resolution,
-    drawX - side / 2,
-    drawY - side / 2,
-    side,
-    side,
-  );
+  copyGlobe(target, renderer.canvas, 0, 0, resolution, drawX, drawY, side, body, options);
   if (tide?.shedding > 0) {
     const cameraMatrix = viewMatrix(options.yaw || 0, options.pitch || 0, options.roll || 0);
     const scale = radius * (options.zoom || 1);

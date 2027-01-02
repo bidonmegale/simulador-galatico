@@ -96,10 +96,6 @@ export function drawStellarComponent(
   }
   function surface() {
     if (renderer.available) {
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(x, y, radius * 1.38, 0, 2 * Math.PI);
-      ctx.clip();
       const drawn = renderer.draw(ctx, star, x, y, radius, {
         time,
         now: time * 1000,
@@ -111,7 +107,6 @@ export function drawStellarComponent(
         viewport,
         pixelRatio: Math.min(1.6, 160 / radius),
       });
-      ctx.restore();
       if (drawn) return true;
     }
     // Alternativa em Canvas 2D para a bancada sem WebGL.

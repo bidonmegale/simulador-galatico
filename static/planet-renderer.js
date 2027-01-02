@@ -3391,7 +3391,7 @@ vec4 stellarSurface(vec2 q) {
   }
   if (r > 1.) {
     float h = r - 1.;
-    if (h >= .38)
+    if (h >= .58)
       return vec4(0.);
     float field = plasmaNoise(origin * (9. - 5. * giant) + time * .024);
     vec3 foot = origin + (.018 * field + .19 * h) * sin(point.zxy * 9. + time * .07);
@@ -3435,8 +3435,11 @@ vec4 stellarSurface(vec2 q) {
     arc *= (1. - smoothstep(.009, .057, pixel)) * activityScale *
            (1. + 1.7 * dwarf - .78 * blue - .55 * giant);
     ejecta *= (1. + .48 * dwarf - .42 * giant) * (1. - smoothstep(.013, .036, pixel));
+    // The front rises by .24 radii on top of a .269-radius loop.
+    // Fade the quiet corona separately so the front can finish its rise.
     float emission = 1.65 * arc + 2.6 * ejecta;
-    float alpha = (1. - exp(-corona - emission)) * (1. - smoothstep(.265, .38, h));
+    corona *= 1. - smoothstep(.265, .38, h);
+    float alpha = (1. - exp(-corona - emission)) * (1. - smoothstep(.51, .58, h));
     vec3 plasma = mix(ember, tint, smoothstep(0., 1.1, corona + emission));
     return vec4(mix(plasma, hot, smoothstep(.7, 3.4, corona + emission)), alpha);
   }
@@ -8698,13 +8701,34 @@ uniform float uSceneSize;
     target.restore();
   }
 
+  // WebGL conta as linhas a partir de baixo. Em Canvas, a origem fica no topo.
+  // Na margem transparente da estrela, amostre até o centro do último texel
+  // para não misturar o quadro anterior ou a estrela vizinha no atlas.
+  // O recorte vale só para a textura, sem limitar as estruturas orbitais.
+  function copyGlobe(target, canvas, left, bottom, size, x, y, side, body, options) {
+    const inset = body.kind === 'star' && !(options.zoom > 1) ? 0.5 : 0;
+    const span = size - 2 * inset;
+    const width = (side * span) / size;
+    target.drawImage(
+      canvas,
+      left + inset,
+      canvas.height - bottom - size + inset,
+      span,
+      span,
+      x - width / 2,
+      y - width / 2,
+      width,
+      width,
+    );
+  }
+
   function globeExtent(surfaceProfile) {
     return (
       surfaceProfile.extent ||
       (surfaceProfile.type === 4 || surfaceProfile.type === 7
         ? 2.55
         : surfaceProfile.type === 9
-          ? 1.4
+          ? 1.6
           : 1.12)
     );
   }
@@ -9294,18 +9318,7 @@ uniform float uSceneSize;
       tile.span = side;
       return true;
     }
-    // WebGL's viewport starts at the bottom left; Canvas source rectangles at the top.
-    target.drawImage(
-      renderer.canvas,
-      0,
-      renderer.canvas.height - resolution,
-      resolution,
-      resolution,
-      drawX - side / 2,
-      drawY - side / 2,
-      side,
-      side,
-    );
+    copyGlobe(target, renderer.canvas, 0, 0, resolution, drawX, drawY, side, body, options);
     if (tide?.shedding > 0) {
       const cameraMatrix = viewMatrix(options.yaw || 0, options.pitch || 0, options.roll || 0);
       const scale = radius * (options.zoom || 1);
@@ -10243,18 +10256,7 @@ uniform float uSceneSize;
     drawOverview(target, body, x, y, radius, options, tile) {
       if (!tile) return this.draw(target, body, x, y, radius, options);
       const { left, bottom, size, span } = tile;
-      const atlas = this.overviewCanvas;
-      target.drawImage(
-        atlas,
-        left,
-        atlas.height - bottom - size,
-        size,
-        size,
-        x - span / 2,
-        y - span / 2,
-        span,
-        span,
-      );
+      copyGlobe(target, this.overviewCanvas, left, bottom, size, x, y, span, body, options);
       this.drawOrbitalMirrors(target, body, x, y, radius, options);
       this.drawOrbitalSunshade(target, body, x, y, radius, options);
       this.drawInfrastructure(target, body, x, y, radius, options);
