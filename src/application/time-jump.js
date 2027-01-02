@@ -134,7 +134,7 @@ export function jumpOrbits(simulation, days, landings) {
     b.velocity = mapVector(b.velocity, (v, k) => v + host.velocity[k] - oldVelocity[k]);
   }
   simulation.state.time += days;
-  advanceStellarFeeding(bodies, simulation.state.time, days);
+  advanceStellarFeeding(bodies, simulation.state.time, days, simulation.state.collisions);
   advanceAccretion(bodies, simulation.state.time);
   simulation.updateCatalog(landings);
   const overrides = Object.create(null);

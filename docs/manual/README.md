@@ -522,6 +522,14 @@ No modo livre, a intensidade expulsa 20%, 50% ou 80% da massa central. Se houver
 
 ### Buracos negros e captura de matéria
 
+Use **Abrir** para carregar o [cenário da Terra em órbita circular](../../data/terra-buraco-negro.json). Ele começa pausado e contém apenas a Terra e o buraco negro. Na vista orbital, aproxime a câmera até separar os dois corpos e gire para olhar de frente o plano da órbita. A matéria arrancada acompanha a velocidade relativa. Com pouca velocidade lateral, o fluxo cai quase em linha reta. Com mais velocidade, pode contornar o buraco negro e formar uma espiral. O sentido se inverte quando a órbita se inverte. A pausa congela as partículas.
+
+Durante a transferência, o Laboratório Estelar enquadra a corrente e o buraco negro juntos. O vento estelar aparece como partículas mais dispersas. Para acompanhar uma passagem rápida, mantenha o **tempo adaptativo** ligado e aproxime a câmera. Depois da ruptura por maré, a trilha se apaga em até três períodos orbitais locais. O disco continua visível enquanto houver matéria suficiente. Um salto que ultrapasse essa fase pode mostrar diretamente o disco.
+
+![Três correntes de maré com velocidade lateral crescente](../images/correntes-de-mare.png)
+
+O diagrama usa os traçados do jogo com marcadores simplificados para a Terra e um buraco negro de 500 M☉ a 0,04 UA. Da esquerda para a direita, a velocidade lateral vale 0,009, 0,65 e 1 vez a circular. Planetas e luas perdem massa e encolhem durante o transbordamento. A cor sugere aquecimento. A [espiral e a cauda externa](../tecnica/arquitetura.md#encontros-e-acreção) são ilustrativas.
+
 Para comparar as órbitas, abra **Dados e ajustes da estrela → Corpo central → Buraco negro**. Sem alterar a massa, experimente **Aplicar instantaneamente** ou [**Assistir ao colapso**](../images/colapso-estelar.png). A sequência de oito segundos mostra a contração, a rotação do plasma e a distorção da luz. As duas opções dão o mesmo resultado físico. Selecione **Ver órbitas** e avance alguns dias. Depois desfaça, digite 2 M☉ no campo de massa e repita.
 
 Para acompanhar uma captura, mantenha o Sol como estrela e abra [Sistema binário e múltiplo](#sistema-binário). Em **Companheira**, escolha **Buraco negro**. Com 5 M☉ e separação de 0,12 UA, compare a previsão enquanto altera **Velocidade · × circular**.

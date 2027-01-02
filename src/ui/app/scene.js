@@ -1,3 +1,4 @@
+import { sceneFlows, feedingFrame } from './feeding-scene.js';
 import { stellarDistance } from './stellar-lab.js';
 import { binaryTracks, markBarycenter, systemSpan } from './binary-view.js';
 import { stellarSystem, orbitalReference } from '../../domain/stars/stellar-pair.js';
@@ -309,7 +310,10 @@ export function createSceneController({
           camera.focal = Math.min(camera.focal, gap * 1.98);
         }
       }
-      if (sceneState.stellarShot && sceneState.stellarPreview) {
+      // O último par pode ter se fundido entre duas leituras do painel.
+      // Desenhar o remanescente já neste quadro, sem esperar a próxima leitura.
+      const shot = sceneState.stellarShot;
+      if (shot && sceneState.stellarPreview && (!shot.binary || shot.draft || system)) {
         sceneState.stellarShot.render(ctx, sceneState.width, sceneState.height, now, null, {
           ...camera,
           ...sceneState.stellarShot.view,
@@ -329,7 +333,10 @@ export function createSceneController({
         return;
       }
       still = null;
-      if (sceneState.showOrbits) {
+      const preview = sceneState.stellarPreview;
+      const flows = preview?.editing ? [] : sceneFlows(simulationSession.snapshot);
+      const frame = preview && feedingFrame(flows, camera, navigationState, sceneState);
+      if (!frame && sceneState.showOrbits) {
         const orbitBodies = viewBodies().filter(showsOrbitalTrack);
         if (root) {
           for (const b of orbitBodies.filter((b) => b.parent === root.id)) {
@@ -375,15 +382,15 @@ export function createSceneController({
           }
         }
       }
-      drawOrbitComparison();
+      if (!frame) drawOrbitComparison();
       const solarBody = simulationSession.snapshot.bodies.find((b) => b.id === 'sun');
-      const sunScreen = solarBody ? project(solarBody.position) : null;
-      const visible = viewBodies()
-        .map((b) => ({ b, s: projectSceneBody(b, now) }))
+      const sunScreen = solarBody ? (frame?.project ?? project)(solarBody.position) : null;
+      const visible = (frame?.bodies ?? viewBodies())
+        .map((b) => ({ b, s: frame ? frame.project(b.position) : projectSceneBody(b, now) }))
         .filter((x) => x.s)
         .sort((a, b) => b.s.depth - a.s.depth);
       const labels = [];
-      drawBodies(visible, sunScreen, now, labels);
+      drawBodies(visible, sunScreen, now, labels, flows, frame);
       if (system && sceneState.showOrbits && !sceneState.stellarPreview) {
         const center = project(system.center.position);
         if (center && center.scale * systemSpan(system) > 60)

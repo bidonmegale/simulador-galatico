@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "reference_frame": null,
+  "collisions": true,
+  "collision_count": 0,
+  "events": [],
+  "epoch": "2000-01-01T12:00:00Z",
+  "time": 0,
+  "speed": 0.1,
+  "paused": true,
+  "revision": 0,
+  "engine": "N-corpos + luas keplerianas",
+  "energy_error": 0,
+  "bodies": [
+    {
+      "id": "sun",
+      "name": "Buraco negro",
+      "mass": 500,
+      "radius": 1476.6696910334392,
+      "color": "#ffcf70",
+      "kind": "black_hole",
+      "position": [
+        -2.4027916655664806e-10,
+        0,
+        0
+      ],
+      "velocity": [
+        0,
+        -1.155294151591183e-8,
+        0
+      ],
+      "luminosity_solar": 0
+    },
+    {
+      "id": "2c5b5799-79ce-46cc-b9e4-cba77d3d8a0a",
+      "name": "Terra",
+      "mass": 0.0000030034896,
+      "radius": 6371,
+      "color": "#5dacf7",
+      "kind": "planet",
+      "position": [
+        0.039999999759720836,
+        0,
+        0
+      ],
+      "velocity": [
+        0,
+        1.923253124617417,
+        0
+      ]
+    }
+  ],
+  "clock_version": 2
+}

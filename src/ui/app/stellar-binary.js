@@ -67,6 +67,7 @@ export function setupStellarBinary({
           renderer,
           rgba,
           sceneState,
+          shot.draft,
         );
     },
   };

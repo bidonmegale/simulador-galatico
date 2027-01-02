@@ -1771,7 +1771,7 @@
    * O contato e a ruptura completa continuam a cargo do motor de colisões.
    * @param {CelestialBody} donor
    * @param {CelestialBody} hole */
-  function feedingRate(donor, hole) {
+  function rocheContact(donor, hole) {
     const distanceAu = Math.hypot(...donor.position.map((x, k) => x - hole.position[k]));
     const { thresholdKm } = encounterLimits(hole, donor);
     if (distanceAu * KM_PER_AU <= thresholdKm) return null;
@@ -1779,6 +1779,15 @@
     const rocheFraction = (0.49 * root ** 2) / (0.6 * root ** 2 + Math.log1p(root));
     const onsetAu = donor.radius / KM_PER_AU / rocheFraction;
     const filling = onsetAu / distanceAu;
+    return { donor, hole, onsetAu, filling, distanceAu };
+  }
+
+  /** @param {CelestialBody} donor
+   * @param {CelestialBody} hole */
+  function feedingRate(donor, hole) {
+    const contact = rocheContact(donor, hole);
+    if (!contact) return null;
+    const { distanceAu, filling, onsetAu } = contact;
     // Vento isotrópico de referência. Só transportamos a fração interceptada,
     // limitada à oferta da doadora mesmo quando o raio de foco é grande.
     const orbitalSpeed = Math.hypot(...donor.velocity.map((v, k) => v - hole.velocity[k]));
@@ -1810,29 +1819,73 @@
     return flows;
   }
 
+  // Aproximação de mundo rochoso. A contração mais lenta que M^(1/3)
+  // permite que a perda se intensifique até o limite de ruptura do motor.
+  const planetExponent = 0.27;
+
+  /** @param {CelestialBody[]} bodies */
+  function planetaryFeeding(bodies) {
+    const holes = bodies.filter((b) => b.kind === 'black_hole' && b.mass > 0 && !b.catalog);
+    const flows = [];
+    for (const donor of bodies) {
+      if (
+        !['planet', 'moon'].includes(donor.kind) ||
+        donor.catalog ||
+        donor.debris ||
+        !(donor.mass > 0)
+      )
+        continue;
+      let strongest = null;
+      for (const hole of holes) {
+        if (hole.mass <= donor.mass) continue;
+        const contact = rocheContact(donor, hole);
+        if (!contact || contact.filling <= 1) continue;
+        // Taxa ilustrativa por tempo dinâmico local. Começa em zero no lóbulo.
+        const dynamicalDays = Math.sqrt(contact.distanceAu ** 3 / (G * hole.mass));
+        const rate = (donor.mass * (contact.filling - 1) ** 2) / dynamicalDays;
+        if (!strongest || rate > strongest.rate) strongest = { ...contact, rate, overflow: rate };
+      }
+      if (strongest) flows.push(strongest);
+    }
+    return flows;
+  }
+
   /** @param {CelestialBody[]} bodies
    * @param {number} time Fim do passo em dias
-   * @param {number} days */
-  function advanceStellarFeeding(bodies, time, days) {
+   * @param {number} days
+   * @param {boolean} [includePlanets] */
+  function advanceStellarFeeding(bodies, time, days, includePlanets = true) {
     if (!(days > 0) || !bodies.some((b) => b.kind === 'black_hole')) return;
     const stars = stellarMembers(bodies);
-    if (!stars) return;
-    for (const { donor, hole, rate, overflow, filling } of stellarFeeding(stars)) {
+    const flows = stars ? stellarFeeding(stars) : [];
+    if (includePlanets) flows.push(...planetaryFeeding(bodies));
+    for (const { donor, hole, rate, overflow, filling } of flows) {
+      const planet = donor.kind !== 'star';
+      const minimum = planet
+        ? donor.mass * Math.max(Number.EPSILON, (0.001 / donor.radius) ** (1 / planetExponent))
+        : 0.001;
+      const quantum = 2 ** (Math.floor(Math.log2(Math.max(hole.mass, donor.mass))) - 52);
+      // Reservar apenas incrementos representáveis. Sem este limite, uma
+      // lua menor que o último bit do receptor poderia abastecê-lo sem encolher.
+      const capacity =
+        Math.floor(Math.min(donor.mass - minimum, 600 - hole.mass) / quantum) * quantum;
       // Nos saltos, limitar a perda à contração necessária para encerrar o
       // transbordamento. A resposta R ∝ M^0,8 é apenas ilustrativa.
       const available = Math.min(
-        donor.mass - 0.001,
-        overflow ? donor.mass * (1 - filling ** (-1 / 0.8)) : donor.mass,
+        capacity,
+        !planet && overflow ? donor.mass * (1 - filling ** (-1 / 0.8)) : donor.mass,
       );
-      const supplied = Math.min(available, rate * days);
+      const supplied = Math.min(
+        available,
+        planet ? -donor.mass * Math.expm1((-rate * days) / donor.mass) : rate * days,
+      );
       if (!(supplied > 0)) continue;
       const gas = accretionAt(hole, time);
       // Em passos de minutos o vento pode ficar abaixo de um ulp de M☉.
       // Registrar o gás já no disco e acumular a fração até que a mesma
       // quantidade seja representável nas duas massas gravitacionais.
-      const quantum = 2 ** (Math.floor(Math.log2(Math.max(hole.mass, donor.mass))) - 52);
       const credit = supplied + (hole.accretion?.pending ?? 0);
-      const amount = Math.floor(Math.min(credit, donor.mass - 0.001) / quantum) * quantum;
+      const amount = Math.floor(Math.min(credit, capacity) / quantum) * quantum;
       if (amount > 0) {
         const ratio = (donor.mass - amount) / donor.mass;
         for (let k = 0; k < 3; k++)
@@ -1840,7 +1893,9 @@
             ((donor.velocity[k] - hole.velocity[k]) * amount) / (hole.mass + amount);
         hole.mass += amount;
         donor.mass -= amount;
-        if (overflow) {
+        if (planet) {
+          donor.radius = Math.max(0.001, donor.radius * ratio ** planetExponent);
+        } else if (overflow) {
           donor.radius = Math.max(0.001, donor.radius * ratio ** 0.8);
           donor.luminosity_solar = luminositySolar(donor) * ratio ** 1.6;
         }
@@ -2133,7 +2188,12 @@
         simulation.state.revision++;
         bodies = simulation.state.bodies.filter((b) => !b.catalog);
       }
-      advanceStellarFeeding(bodies, simulation.state.time + stepDays, stepDays);
+      advanceStellarFeeding(
+        bodies,
+        simulation.state.time + stepDays,
+        stepDays,
+        simulation.state.collisions,
+      );
       accelerations = binary && drift ? accelerationsFor(bodies, binary) : simulation.acceleration();
       for (let i = 0; i < bodies.length; i++)
         for (let k = 0; k < 3; k++) bodies[i].velocity[k] += 0.5 * stepDays * accelerations[i][k];
@@ -2275,7 +2335,7 @@
       b.velocity = mapVector(b.velocity, (v, k) => v + host.velocity[k] - oldVelocity[k]);
     }
     simulation.state.time += days;
-    advanceStellarFeeding(bodies, simulation.state.time, days);
+    advanceStellarFeeding(bodies, simulation.state.time, days, simulation.state.collisions);
     advanceAccretion(bodies, simulation.state.time);
     simulation.updateCatalog(landings);
     const overrides = Object.create(null);

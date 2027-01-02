@@ -211,6 +211,7 @@ export function setupStellarLab({
     }
     sceneState.stellarPreview = {
       body: preview,
+      editing,
       activity: invalid ? state().stellar_experiment?.activity : data.activity,
     };
     showValues(preview, captured, editing && !invalid, stage);

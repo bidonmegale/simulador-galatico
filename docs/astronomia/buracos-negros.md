@@ -19,6 +19,8 @@ Chamamos de periastro a menor distância entre os centros na trajetória que o p
 
 ## Alimentação contínua
 
+O momento angular da matéria transferida influencia o raio de circularização, como na [discussão de acreção em sistemas binários](https://ntrs.nasa.gov/api/citations/19980232021/downloads/19980232021.pdf#page=34). O jogo estende a estimativa do lóbulo a mundos rochosos e gasosos. Essa aproximação ignora a resistência das rochas e a estrutura interna. A [representação da corrente](../tecnica/arquitetura.md#encontros-e-acreção) ilustra a dissipação sem resolver choques, viscosidade, magnetismo ou temperatura do plasma.
+
 O jogo adota como referência um [vento solar](https://sites.astro.caltech.edu/~lah/review/winds-and-magnetospheres_owocki.pdf#page=10) de 400 km/s e 10⁻¹⁴ massas solares por ano, escalado pela massa da doadora. Só a parcela capturada entra no balanço. Quando a estrela preenche o [lóbulo de Roche pela aproximação de Eggleton](https://academic.oup.com/mnras/article/507/2/2659/6346551), o fluxo cresce com o quadrado do excesso relativo de raio. O limite de 0,1% da massa por dia e a contração da doadora são escolhas ilustrativas do jogo.
 
 ## Acreção e luz

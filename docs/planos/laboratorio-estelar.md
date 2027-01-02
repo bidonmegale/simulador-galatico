@@ -126,6 +126,10 @@ Verificação concluída com `node build_offline.cjs --portable`, `npm run typec
 
 ## Etapa 4 — Buracos negros e captura de matéria (concluída)
 
+A correção da troca de vistas unificou as correntes na bancada e na órbita. O [teste de interface em Node](../../tests/ui-earth.cjs) contou as partículas antes e depois de avançar 0,1 dia, entrar no laboratório e voltar. O [teste de reprodução](../../tests/time-playback.cjs) acompanhou o sentido da curva em 33 amostras. O [teste de ruptura](../../tests/black-hole.cjs) confirmou a cauda após 1,02 dia, a reabertura e a dissipação. As 59 suítes de `node tests/run.cjs`, a verificação de tipos, o ESLint e o Prettier passaram. A edição portátil foi reconstruída e seus scripts de desenho, simulação, reprodução e workers conferidos com os da edição local. Em 360 fases de uma órbita vista de perfil, a camada da corrente manteve as 395 partículas. Não houve teste no navegador.
+
+Em 01/01/2027, a revisão das [correntes de maré](../manual/README.md#buracos-negros-e-captura-de-matéria) integrou perda gradual de massa e projeção da trajetória na cena orbital e na bancada. O [teste em Node](../../tests/black-hole.cjs) verificou queda radial, inversão do sentido orbital, escape, pausa, transferência de massa e momento e reabertura com uma Terra a 0,04 UA de 500 M☉. O diagrama foi gerado fora do navegador com os traçados da camada de partículas. Passaram a reconstrução offline, a verificação de tipos, o ESLint e o Prettier nos arquivos alterados e as 59 suítes de `node tests/run.cjs`. O [cenário de exemplo](../../data/terra-buraco-negro.json) abriu pausado e foi reaberto após 0,01 dia simulado. A próxima tarefa da etapa 6 permanece a mesma.
+
 - [x] Manter a transformação instantânea da etapa 1 e oferecer uma sequência de colapso com contração, rotação do plasma, distorção visual da luz e surgimento do buraco negro.
 - [x] Representar o disco de acreção conforme o material disponível e mostrar o que foi capturado.
 - [x] Variar a massa e acompanhar mudanças de órbita, passagens próximas, fragmentação por marés, captura e ejeção em encontros gravitacionais.

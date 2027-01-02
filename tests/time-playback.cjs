@@ -111,3 +111,20 @@ for (let i = 1; i <= 4000; i++) {
   angle = next;
 }
 assert(Math.abs(total / (2 * Math.PI) - 1000) < 1e-7);
+
+// A direção da corrente depende da velocidade relativa no quadro exibido.
+const pair = require('../data/terra-buraco-negro.json');
+const { sceneFlows } = require('../src/ui/app/feeding-scene.js');
+const { streamOrbit } = require('../src/domain/stars/stream-orbit.js');
+const end = clone(pair);
+end.time = (2 * Math.PI * 0.04) / (pair.bodies[1].velocity[1] - pair.bodies[0].velocity[1]);
+const orbitFilm = new Playback(pair, end.time / year, 1, () => ({ period: 1 }));
+orbitFilm.begin(end, 0, 1000);
+for (let i = 0; i <= 32; i++) {
+  const frame = orbitFilm.sample((i * 1000) / 32);
+  const [flow] = sceneFlows(frame);
+  const [a, b] = streamOrbit(flow);
+  const [x, y] = flow.hole.position;
+  assert((a.position[0] - x) * (b.position[1] - y) > (a.position[1] - y) * (b.position[0] - x));
+  assert(streamOrbit(flow).at(-1).radius < 0.1);
+}

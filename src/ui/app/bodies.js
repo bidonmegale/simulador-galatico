@@ -1,3 +1,4 @@
+import { drawFeeding } from './feeding-view.js';
 import { stellarDistance } from './stellar-lab.js';
 import { drawStellarFrame } from './stellar-optics.js';
 import { isBodyVisible } from './body-visibility.js';
@@ -182,7 +183,7 @@ export function createBodiesController({
   function drawBodyLabels(items) {
     paintBodyLabels(ctx, items, sceneState, rgba, navigationState.selected);
   }
-  function planBody(body, projection, now) {
+  function planBody(body, projection, now, framed = false) {
     if (
       !isBodyVisible(
         body,
@@ -194,7 +195,7 @@ export function createBodiesController({
     )
       return;
     let radius = projection.lunarRadius ?? bodyVisualRadius(body, projection);
-    if (body.id === 'sun' && sceneState.stellarPreview) {
+    if (!framed && body.id === 'sun' && sceneState.stellarPreview) {
       // Limitar a ampliação da prévia mantém os controles utilizáveis durante
       // a expansão. O raio físico e os vetores orbitais só mudam ao aplicar.
       const frame = (stellarDistance(body) * projection.scale) / 6.5;
@@ -251,9 +252,11 @@ export function createBodiesController({
     return { body, projection, radius, exotic, useDetail, incoming, options };
   }
 
-  function drawBodies(visible, sunScreen, now, labels) {
-    const items = visible.map(({ b, s }) => planBody(b, s, now)).filter(Boolean);
-    if (!sceneState.realScale && !sceneState.stellarPreview) separateStellarMarkers(items);
+  function drawBodies(visible, sunScreen, now, labels, flows = [], frame = null) {
+    const items = visible.map(({ b, s }) => planBody(b, s, now, !!frame)).filter(Boolean);
+    if (!sceneState.realScale && (!sceneState.stellarPreview || frame))
+      separateStellarMarkers(items);
+    drawFeeding(ctx, items, flows, simulationSession.snapshot.time, frame?.project ?? project);
     const tiles = planetRenderer.prepareOverview(items);
     for (const item of items) paintBody(item, sunScreen, now, labels, tiles?.get(item.body));
   }

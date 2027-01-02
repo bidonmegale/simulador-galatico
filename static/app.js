@@ -945,6 +945,189 @@
     a[0] * b[1] - a[1] * b[0],
   ];
 
+  // Trajetória instantânea de uma parcela no referencial do receptor.
+  // Unidades locais: separação, velocidade circular e tempo dinâmico.
+  // A trilha externa é apenas uma indicação da dispersão, sem massa extra.
+  function streamOrbit({ donor, hole }, outer = false) {
+    const offset = donor.position.map((x, k) => x - hole.position[k]);
+    const distance = Math.hypot(...offset);
+    if (!(distance > 0 && hole.mass > 0)) return [];
+    const radial = offset.map((x) => x / distance);
+    const circular = Math.sqrt((G * hole.mass) / distance);
+    const velocity = donor.velocity.map((v, k) => (v - hole.velocity[k]) / circular);
+    const radialSpeed = dot(velocity, radial);
+    const lateral = velocity.map((v, k) => v - radialSpeed * radial[k]);
+    const speed = Math.hypot(...lateral);
+    const tangent = lateral.map((v) => (speed > 1e-9 ? v / speed : 0));
+    const surface = Math.min(0.8, donor.radius / KM_PER_AU / distance);
+    const start = 1 + (outer ? surface : -surface);
+    const horizon = hole.radius / KM_PER_AU / distance;
+    const path = [];
+    function append(x, y) {
+      path.push({
+        position: hole.position.map((v, k) => v + distance * (x * radial[k] + y * tangent[k])),
+        radius: Math.hypot(x, y),
+      });
+    }
+    let x = start,
+      y = 0;
+    // A cauda distante marca o rastro atrás da doadora. Reconstruímos
+    // esse trecho para trás no tempo a partir da superfície externa.
+    let vx = outer ? -radialSpeed : radialSpeed,
+      vy = outer ? -speed : speed;
+    const bound = vx * vx + vy * vy < 2 / start;
+    append(x, y);
+    // Verlet com passo local limitado. Encerrar no primeiro periastro,
+    // no horizonte ou na saída de cena de uma parcela em escape.
+    // Suprimir a oscilação do sinal radial por arredondamento em órbitas circulares.
+    const nearlyCircular = Math.hypot(radialSpeed, start * speed ** 2 - 1) < 0.01;
+    let approaching = radialSpeed <= 0;
+    for (let i = 0; i < (outer ? 32 : 144); i++) {
+      const r = Math.hypot(x, y);
+      if (r <= Math.max(horizon, 0.0001) || r > 2.5) break;
+      const step = 0.05 * Math.min(r ** 1.5, r / Math.hypot(vx, vy));
+      vx -= (0.5 * step * x) / r ** 3;
+      vy -= (0.5 * step * y) / r ** 3;
+      x += step * vx;
+      y += step * vy;
+      const next = Math.hypot(x, y);
+      if (next <= horizon) break;
+      append(x, y);
+      vx -= (0.5 * step * x) / next ** 3;
+      vy -= (0.5 * step * y) / next ** 3;
+      if (next < r) approaching = true;
+      // O periastro não tem direção definida no limite circular. Usar
+      // meia volta para a transição evita saltos por ruído do integrador.
+      if (outer || !bound || (nearlyCircular ? i < 62 : !approaching || next < r)) continue;
+      // Dissipação ilustrativa após a primeira passagem. A escala do
+      // anel segue o momento angular específico (r_c = h²/GM).
+      const ring = (start * speed) ** 2;
+      if (ring <= 3 * horizon || speed < 1e-9) break;
+      const angle = Math.atan2(y, x);
+      for (let j = 1; j <= 180; j++) {
+        const turn = j * 0.1;
+        const radius =
+          (ring + (next - ring) * Math.exp(-turn)) * Math.exp(-0.23 * Math.max(0, turn - 4));
+        if (radius <= horizon) break;
+        append(radius * Math.cos(angle + turn), radius * Math.sin(angle + turn));
+      }
+      break;
+    }
+    return path;
+  }
+
+  function drawFilament(ctx, path, project, phase, width, intensity, outer, wind = false) {
+    const points = path.map((sample) => project(sample.position));
+    const count = points.length - 1;
+    if (count < 1) return;
+    // Um véu amplo e fios mais finos compartilham a mesma órbita. A cor
+    // acompanha a aproximação ao centro, inclusive nas passagens de escape.
+    for (let i = 1; !wind && i <= count; i++) {
+      const a = points[i - 1],
+        b = points[i];
+      if (!a || !b) continue;
+      const fraction = i / count;
+      const heat = Math.max(0, 1 - path[i].radius);
+      const color =
+        heat > 0.82 ? '#d6f5ff' : heat > 0.52 ? '#fff0bf' : heat > 0.18 ? '#ffac54' : '#ef6035';
+      const fade = Math.min(1, (1 - fraction) * 8) * (outer ? 0.45 * (1 - fraction) : 1);
+      const power = intensity * fade;
+      const thickness = width * (0.4 + 0.6 * path[i].radius);
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.strokeStyle = color;
+      ctx.globalAlpha = power * 0.08;
+      ctx.lineWidth = thickness * 3;
+      ctx.stroke();
+      ctx.globalAlpha = power * 0.34;
+      ctx.lineWidth = Math.max(0.65, thickness * 0.42);
+      ctx.stroke();
+    }
+    for (let i = 0; i < (wind ? 85 : outer ? 65 : 330); i++) {
+      const t = ((i * 0.61803398875 + phase) % 1) * count;
+      const index = Math.floor(t);
+      const a = points[index],
+        b = points[index + 1];
+      if (!a || !b) continue;
+      const u = t - index;
+      const r = path[index].radius;
+      const spread = width * (0.25 + 0.6 * r) * Math.sin(i * 41);
+      const x = a.x + (b.x - a.x) * u + spread * Math.cos(i * 7);
+      const y = a.y + (b.y - a.y) * u + spread * Math.sin(i * 7);
+      ctx.globalAlpha = intensity * (outer ? 0.38 : 0.72) * Math.min(1, (1 - t / count) * 6);
+      ctx.fillStyle = r < 0.42 ? '#fffbea' : '#ffb475';
+      ctx.beginPath();
+      ctx.arc(x, y, 0.48 + 0.64 * Math.cos(i) ** 2, 0, 2 * Math.PI);
+      ctx.fill();
+    }
+  }
+
+  function drawFeeding(ctx, items, flows, time, project) {
+    if (!flows.length) return;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round';
+    for (const flow of flows) {
+      const { donor, hole, overflow, filling } = flow;
+      const source = items.find(
+        (item) => item.body === donor || (donor.id && item.body.id === donor.id),
+      );
+      const target = items.find(
+        (item) => item.body === hole || (hole.id && item.body.id === hole.id),
+      );
+      if (!target && !source) continue;
+      // Mesmo em conjunção ou com a doadora fora do quadro, o arco
+      // projetado pode atravessar boa parte da tela.
+      const origin = target?.projection ?? project(hole.position);
+      const from = source?.projection ?? project(donor.position);
+      const distance = Math.hypot(...donor.position.map((x, k) => x - hole.position[k]));
+      const period = 2 * Math.PI * Math.sqrt(distance ** 3 / (G * hole.mass));
+      const phase = (time / period) % 1;
+      const separation = from && origin ? Math.hypot(from.x - origin.x, from.y - origin.y) : 0;
+      const span = Math.max(separation, distance * (origin?.scale ?? from?.scale ?? 0));
+      if (span < 3) continue;
+      const width = Math.max(1.4, Math.min(8, span * 0.024, (source?.radius ?? 12) * 0.45));
+      const age = flow.age ?? 0;
+      const intensity = Math.min(1, 0.32 + 3 * (filling - 1)) * (1 - age) ** 2;
+      const path = streamOrbit(flow);
+      if (!overflow) {
+        // O vento capturado continua difuso e segue a mesma órbita do gás.
+        drawFilament(
+          ctx,
+          path,
+          project,
+          phase,
+          width * 3,
+          Math.min(0.45, filling * 0.68),
+          false,
+          true,
+        );
+        continue;
+      }
+      if (filling > 1.1)
+        drawFilament(
+          ctx,
+          streamOrbit(flow, true),
+          project,
+          phase,
+          width,
+          Math.min(1, 5 * (filling - 1.1)) * (1 - age) ** 4,
+          true,
+        );
+      drawFilament(
+        ctx,
+        age ? path.slice(Math.floor(age * path.length)) : path,
+        project,
+        phase,
+        width,
+        intensity,
+        false,
+      );
+    }
+    ctx.restore();
+  }
+
   /** @import {CelestialBody, StellarExposure} from '../../types/simulation' */
 
   /** @param {CelestialBody} body */
@@ -1357,7 +1540,7 @@
    * O contato e a ruptura completa continuam a cargo do motor de colisões.
    * @param {CelestialBody} donor
    * @param {CelestialBody} hole */
-  function feedingRate(donor, hole) {
+  function rocheContact(donor, hole) {
     const distanceAu = Math.hypot(...donor.position.map((x, k) => x - hole.position[k]));
     const { thresholdKm } = encounterLimits(hole, donor);
     if (distanceAu * KM_PER_AU <= thresholdKm) return null;
@@ -1365,6 +1548,15 @@
     const rocheFraction = (0.49 * root ** 2) / (0.6 * root ** 2 + Math.log1p(root));
     const onsetAu = donor.radius / KM_PER_AU / rocheFraction;
     const filling = onsetAu / distanceAu;
+    return { donor, hole, onsetAu, filling, distanceAu };
+  }
+
+  /** @param {CelestialBody} donor
+   * @param {CelestialBody} hole */
+  function feedingRate(donor, hole) {
+    const contact = rocheContact(donor, hole);
+    if (!contact) return null;
+    const { distanceAu, filling, onsetAu } = contact;
     // Vento isotrópico de referência. Só transportamos a fração interceptada,
     // limitada à oferta da doadora mesmo quando o raio de foco é grande.
     const orbitalSpeed = Math.hypot(...donor.velocity.map((v, k) => v - hole.velocity[k]));
@@ -1394,6 +1586,127 @@
       if (strongest) flows.push(strongest);
     }
     return flows;
+  }
+
+  /** @param {CelestialBody[]} bodies */
+  function planetaryFeeding(bodies) {
+    const holes = bodies.filter((b) => b.kind === 'black_hole' && b.mass > 0 && !b.catalog);
+    const flows = [];
+    for (const donor of bodies) {
+      if (
+        !['planet', 'moon'].includes(donor.kind) ||
+        donor.catalog ||
+        donor.debris ||
+        !(donor.mass > 0)
+      )
+        continue;
+      let strongest = null;
+      for (const hole of holes) {
+        if (hole.mass <= donor.mass) continue;
+        const contact = rocheContact(donor, hole);
+        if (!contact || contact.filling <= 1) continue;
+        // Taxa ilustrativa por tempo dinâmico local. Começa em zero no lóbulo.
+        const dynamicalDays = Math.sqrt(contact.distanceAu ** 3 / (G * hole.mass));
+        const rate = (donor.mass * (contact.filling - 1) ** 2) / dynamicalDays;
+        if (!strongest || rate > strongest.rate) strongest = { ...contact, rate, overflow: rate };
+      }
+      if (strongest) flows.push(strongest);
+    }
+    return flows;
+  }
+
+  // Reconstruir a última corrente a partir do contato salvo. Ela se enrola
+  // e apaga em três voltas locais. O disco já recebeu a massa no motor.
+  function fadingStream(hole, event, time) {
+    const projectile = event.pre_contact?.projectile;
+    const target = event.pre_contact?.target;
+    if (
+      target?.kind !== 'black_hole' ||
+      !['planet', 'moon', 'star'].includes(projectile?.kind) ||
+      !event.normal ||
+      !event.incoming_kms ||
+      !(projectile.mass_solar > 0) ||
+      event.ejected_mass_solar >= projectile.mass_solar
+    )
+      return null;
+    const distanceAu =
+      (projectile.radius_km / KM_PER_AU) * Math.cbrt(target.mass_solar / projectile.mass_solar);
+    if (!(distanceAu > (target.radius_km + projectile.radius_km) / KM_PER_AU)) return null;
+    const period = 2 * Math.PI * Math.sqrt(distanceAu ** 3 / (G * hole.mass));
+    const age = (time - event.time) / (3 * period);
+    if (!(age >= 0 && age < 1)) return null;
+    const donor = {
+      mass: 0, // O material já faz parte da massa do receptor.
+      position: event.normal.map((v, k) => hole.position[k] + distanceAu * v),
+      velocity: event.incoming_kms.map((v, k) => hole.velocity[k] + kmPerSecondToAuPerDay(v)),
+      radius: projectile.radius_km,
+    };
+    return { hole, donor, overflow: true, filling: 2, age, distanceAu };
+  }
+
+  // A prévia hipotética só contém os componentes propostos. Nas vistas
+  // ao vivo a escolha do receptor considera o sistema inteiro, antes do corte.
+  function sceneFlows(snapshot, stars = null, draft = false) {
+    if (draft) return stellarFeeding(stars).map((flow) => ({ ...flow, age: null }));
+    const { bodies, time, events, collisions } = snapshot;
+    if (!bodies.some((b) => b.kind === 'black_hole')) return [];
+    const members = stellarMembers(bodies);
+    const flows = members ? stellarFeeding(members) : [];
+    if (collisions) flows.push(...planetaryFeeding(bodies));
+    const tails = [];
+    const visible = flows.filter(
+      ({ hole, donor }) =>
+        !stars ||
+        (stars.some((s) => s.id === hole.id) &&
+          (donor.kind !== 'star' || stars.some((s) => s.id === donor.id))),
+    );
+    for (const hole of stars ?? bodies) {
+      if (
+        hole.kind !== 'black_hole' ||
+        !hole.accretion ||
+        visible.some((flow) => flow.hole.id === hole.id && flow.overflow)
+      )
+        continue;
+      const event = events?.findLast(
+        (e) =>
+          e.survivor === hole.id && e.time <= time && e.pre_contact?.target.kind === 'black_hole',
+      );
+      const tail = event && fadingStream(hole, event, time);
+      if (tail) tails.push(tail);
+    }
+    return [...visible.map((flow) => ({ ...flow, age: null })), ...tails];
+  }
+
+  // A câmera de inspeção do horizonte é milhares de vezes mais próxima
+  // que a do par. Enquadrar a corrente sem mexer no zoom salvo da órbita.
+  function feedingFrame(flows, camera, navigation, scene) {
+    const main = flows.find((f) => f.hole.id === 'sun') ?? flows[0];
+    if (!main) return null;
+    const center = main.hole.position;
+    const bodies = [
+      ...new Set(flows.flatMap((flow) => (flow.age == null ? [flow.hole, flow.donor] : [flow.hole]))),
+    ];
+    const extent = Math.max(
+      ...flows.flatMap(({ donor, hole }) =>
+        [donor, hole].map((b) => Math.hypot(...b.position.map((v, k) => v - center[k]))),
+      ),
+    );
+    if (!(extent > 0)) return null;
+    const scale = Math.min(camera.focal * 0.19, scene.height * 0.21, scene.width * 0.32) / extent;
+    const { yaw, pitch, roll } = navigation;
+    function project(point) {
+      const [x, y, z] = point.map((v, k) => (v - center[k]) * scale);
+      const horizontal = x * Math.cos(yaw) - y * Math.sin(yaw);
+      const along = x * Math.sin(yaw) + y * Math.cos(yaw);
+      const vertical = z * Math.cos(pitch) - along * Math.sin(pitch);
+      return {
+        x: camera.sx + horizontal * Math.cos(roll) - vertical * Math.sin(roll),
+        y: camera.sy - horizontal * Math.sin(roll) - vertical * Math.cos(roll),
+        depth: -along * Math.cos(pitch) - z * Math.sin(pitch),
+        scale,
+      };
+    }
+    return { bodies, project };
   }
 
   /** @import {Vector3} from '../../types/simulation' */
@@ -1943,39 +2256,6 @@
     }
   }
 
-  // Ilustração do gás ligado. O vento é difuso e o transbordamento forma
-  // um filamento curvo. A posição das partículas segue o relógio simulado.
-  function drawFeeding(ctx, discs, flows, time) {
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    for (const { donor, hole, overflow, filling } of flows) {
-      const source = discs.find((item) => item.star === donor);
-      const target = discs.find((item) => item.star === hole);
-      const dx = target.point.x - source.point.x,
-        dy = target.point.y - source.point.y;
-      const separation = Math.hypot(dx, dy);
-      if (separation < source.radius + target.radius + 3) continue;
-      ctx.save();
-      ctx.translate(source.point.x, source.point.y);
-      ctx.rotate(Math.atan2(dy, dx));
-      const width = Math.min(separation * 0.13, source.radius);
-      const count = overflow ? 280 : 85;
-      for (let i = 0; i < count; i++) {
-        const phase = (i * 0.61803398875 + time * 3) % 1;
-        const x = source.radius + (separation - source.radius) * phase;
-        const spread = width * (overflow ? 0.085 : 0.75) * (1 - phase) * Math.sin(i * 41);
-        const y = spread + width * Math.sin(phase * Math.PI) * (overflow ? 1.15 : 0.5);
-        ctx.globalAlpha = (overflow ? 0.56 : Math.min(0.32, filling * 0.48)) * (0.5 + phase / 2);
-        ctx.fillStyle = phase > 0.72 ? '#fff4d5' : '#ffad61';
-        ctx.beginPath();
-        ctx.arc(x, y, overflow ? 1.6 : 1, 0, 2 * Math.PI);
-        ctx.fill();
-      }
-      ctx.restore();
-    }
-    ctx.restore();
-  }
-
   // A bancada mostra a órbita no plano da câmera em projeção ortográfica. Só o
   // diâmetro aparente é ampliado, sem alterar separações ou limites de contato.
   function drawBinaryView(
@@ -1989,6 +2269,7 @@
     renderer,
     rgba,
     scene,
+    draft = false,
   ) {
     const { sx, sy, yaw, pitch, zoom } = view;
     const portrait = width <= 760 && height > width;
@@ -1998,10 +2279,21 @@
         ? Math.min(width * 0.5, height)
         : view.focal / 1.98;
     const { stars, orbits, center } = system;
+    const flows = sceneFlows(state, stars, draft);
+    const worlds = flows.flatMap(({ donor }) =>
+      'kind' in donor && donor.kind !== 'star' ? [donor] : [],
+    );
     const outer = orbits.at(-1);
     const extent = Math.max(
       Math.max(outer.fraction, 1 - outer.fraction) * (outer.apoapsisAu ?? outer.distanceAu),
-      ...stars.map((star) => Math.hypot(...star.position.map((x, k) => x - center.position[k]))),
+      ...flows.map((flow) =>
+        flow.age == null
+          ? 0
+          : Math.hypot(...flow.donor.position.map((v, k) => v - center.position[k])),
+      ),
+      ...[...stars, ...worlds].map((star) =>
+        Math.hypot(...star.position.map((x, k) => x - center.position[k])),
+      ),
     );
     const span = Math.min(available * 0.355, height * (portrait ? 0.122 : 0.22));
     const scale = (span * zoom) / Math.max(1e-12, extent);
@@ -2016,6 +2308,7 @@
         x: sx + x * cos - y * sin,
         y: sy + along * tilt - z * depth,
         z: along * depth + z * tilt,
+        scale,
       };
     }
     const largest = Math.max(...stars.map((star) => star.radius));
@@ -2068,7 +2361,27 @@
       }
       ctx.setLineDash([]);
     }
-    drawFeeding(ctx, discs, stellarFeeding(system.stars), state.time);
+    const markers = worlds.map((body) => ({
+      body,
+      projection: project(body.position),
+      radius: Math.max(scene.realScale ? 0.5 : 4, (scale * body.radius) / KM_PER_AU),
+    }));
+    drawFeeding(
+      ctx,
+      [
+        ...discs.map(({ star, point, radius }) => ({ body: star, projection: point, radius })),
+        ...markers,
+      ],
+      flows,
+      state.time,
+      project,
+    );
+    for (const { body, projection, radius } of markers) {
+      ctx.fillStyle = body.color;
+      ctx.beginPath();
+      ctx.arc(projection.x, projection.y, radius, 0, 2 * Math.PI);
+      ctx.fill();
+    }
     for (const { star, point, radius } of discs.sort((a, b) => a.point.z - b.point.z))
       drawStellarComponent(
         ctx,
@@ -4856,6 +5169,7 @@
             renderer,
             rgba,
             sceneState,
+            shot.draft,
           );
       },
     };
@@ -6378,6 +6692,7 @@
       }
       sceneState.stellarPreview = {
         body: preview,
+        editing,
         activity: invalid ? state().stellar_experiment?.activity : data.activity,
       };
       showValues(preview, captured, editing && !invalid, stage);
@@ -6855,6 +7170,22 @@
       const focal = Math.max(1, Math.min(sceneState.width, sceneState.height)) * 1.16;
       const scale = focal / cameraDistance;
       let limit = stellarSpeedLimit(snapshot, center, scale, cameraDistance);
+      // Na bancada a distância da câmera do horizonte não indica o tamanho
+      // do par. Proteger também a queda radial e a cauda após uma ruptura.
+      if (snapshot.bodies.some((b) => b.kind === 'black_hole')) {
+        for (const { donor, hole, overflow } of sceneFlows(snapshot)) {
+          if (!overflow || (!sceneState.stellarPreview && center !== hole && center !== donor))
+            continue;
+          const distance = Math.hypot(...donor.position.map((x, k) => x - hole.position[k]));
+          const visibility = sceneState.stellarShot?.binary
+            ? 1
+            : smoothRange(4, 20, distance * scale);
+          if (!visibility) continue;
+          const period =
+            2 * Math.PI * Math.sqrt(distance ** 3 / (G * (hole.mass + (donor.mass ?? 0))));
+          limit = Math.min(limit, period / (minimumOrbitSeconds * visibility));
+        }
+      }
       if (center.kind === 'star' || (focus && ['planet', 'moon'].includes(focus.kind))) {
         // Stars also center the system without explicit tracking. Ignore the
         // enlarged map marker so distant stars never slow the overview.
@@ -8714,7 +9045,7 @@
     function drawBodyLabels(items) {
       paintBodyLabels(ctx, items, sceneState, rgba, navigationState.selected);
     }
-    function planBody(body, projection, now) {
+    function planBody(body, projection, now, framed = false) {
       if (
         !isBodyVisible(
           body,
@@ -8726,7 +9057,7 @@
       )
         return;
       let radius = projection.lunarRadius ?? bodyVisualRadius(body, projection);
-      if (body.id === 'sun' && sceneState.stellarPreview) {
+      if (!framed && body.id === 'sun' && sceneState.stellarPreview) {
         // Limitar a ampliação da prévia mantém os controles utilizáveis durante
         // a expansão. O raio físico e os vetores orbitais só mudam ao aplicar.
         const frame = (stellarDistance(body) * projection.scale) / 6.5;
@@ -8783,9 +9114,11 @@
       return { body, projection, radius, exotic, useDetail, incoming, options };
     }
 
-    function drawBodies(visible, sunScreen, now, labels) {
-      const items = visible.map(({ b, s }) => planBody(b, s, now)).filter(Boolean);
-      if (!sceneState.realScale && !sceneState.stellarPreview) separateStellarMarkers(items);
+    function drawBodies(visible, sunScreen, now, labels, flows = [], frame = null) {
+      const items = visible.map(({ b, s }) => planBody(b, s, now, !!frame)).filter(Boolean);
+      if (!sceneState.realScale && (!sceneState.stellarPreview || frame))
+        separateStellarMarkers(items);
+      drawFeeding(ctx, items, flows, simulationSession.snapshot.time, frame?.project ?? project);
       const tiles = planetRenderer.prepareOverview(items);
       for (const item of items) paintBody(item, sunScreen, now, labels, tiles?.get(item.body));
     }
@@ -9557,7 +9890,10 @@
             camera.focal = Math.min(camera.focal, gap * 1.98);
           }
         }
-        if (sceneState.stellarShot && sceneState.stellarPreview) {
+        // O último par pode ter se fundido entre duas leituras do painel.
+        // Desenhar o remanescente já neste quadro, sem esperar a próxima leitura.
+        const shot = sceneState.stellarShot;
+        if (shot && sceneState.stellarPreview && (!shot.binary || shot.draft || system)) {
           sceneState.stellarShot.render(ctx, sceneState.width, sceneState.height, now, null, {
             ...camera,
             ...sceneState.stellarShot.view,
@@ -9577,7 +9913,10 @@
           return;
         }
         still = null;
-        if (sceneState.showOrbits) {
+        const preview = sceneState.stellarPreview;
+        const flows = preview?.editing ? [] : sceneFlows(simulationSession.snapshot);
+        const frame = preview && feedingFrame(flows, camera, navigationState, sceneState);
+        if (!frame && sceneState.showOrbits) {
           const orbitBodies = viewBodies().filter(showsOrbitalTrack);
           if (root) {
             for (const b of orbitBodies.filter((b) => b.parent === root.id)) {
@@ -9623,15 +9962,15 @@
             }
           }
         }
-        drawOrbitComparison();
+        if (!frame) drawOrbitComparison();
         const solarBody = simulationSession.snapshot.bodies.find((b) => b.id === 'sun');
-        const sunScreen = solarBody ? project(solarBody.position) : null;
-        const visible = viewBodies()
-          .map((b) => ({ b, s: projectSceneBody(b, now) }))
+        const sunScreen = solarBody ? (frame?.project ?? project)(solarBody.position) : null;
+        const visible = (frame?.bodies ?? viewBodies())
+          .map((b) => ({ b, s: frame ? frame.project(b.position) : projectSceneBody(b, now) }))
           .filter((x) => x.s)
           .sort((a, b) => b.s.depth - a.s.depth);
         const labels = [];
-        drawBodies(visible, sunScreen, now, labels);
+        drawBodies(visible, sunScreen, now, labels, flows, frame);
         if (system && sceneState.showOrbits && !sceneState.stellarPreview) {
           const center = project(system.center.position);
           if (center && center.scale * systemSpan(system) > 60)

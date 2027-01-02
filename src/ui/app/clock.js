@@ -6,6 +6,8 @@ import {
   getPlanetRenderer,
   getTimeWorker,
 } from '../../infrastructure/browser/services.js';
+import { sceneFlows } from './feeding-scene.js';
+import { G } from '../../core/physics/units.js';
 const minimumOrbitSeconds = 24;
 
 export function createClockController({
@@ -76,6 +78,22 @@ export function createClockController({
     const focal = Math.max(1, Math.min(sceneState.width, sceneState.height)) * 1.16;
     const scale = focal / cameraDistance;
     let limit = stellarSpeedLimit(snapshot, center, scale, cameraDistance);
+    // Na bancada a distância da câmera do horizonte não indica o tamanho
+    // do par. Proteger também a queda radial e a cauda após uma ruptura.
+    if (snapshot.bodies.some((b) => b.kind === 'black_hole')) {
+      for (const { donor, hole, overflow } of sceneFlows(snapshot)) {
+        if (!overflow || (!sceneState.stellarPreview && center !== hole && center !== donor))
+          continue;
+        const distance = Math.hypot(...donor.position.map((x, k) => x - hole.position[k]));
+        const visibility = sceneState.stellarShot?.binary
+          ? 1
+          : smoothRange(4, 20, distance * scale);
+        if (!visibility) continue;
+        const period =
+          2 * Math.PI * Math.sqrt(distance ** 3 / (G * (hole.mass + (donor.mass ?? 0))));
+        limit = Math.min(limit, period / (minimumOrbitSeconds * visibility));
+      }
+    }
     if (center.kind === 'star' || (focus && ['planet', 'moon'].includes(focus.kind))) {
       // Stars also center the system without explicit tracking. Ignore the
       // enlarged map marker so distant stars never slow the overview.

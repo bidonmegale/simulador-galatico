@@ -5,12 +5,15 @@ let state = {},
   clockNow = 1000;
 const elements = new Map(),
   frames = [];
+let streamParticles = 0;
 const context = new Proxy(
   {},
   {
     get: (t, p) => {
+      if (p === 'measureText') return (label) => ({ width: String(label).length * 7 });
       if (p.startsWith('create')) return () => ({ addColorStop() {} });
       return (...args) => {
+        if (p === 'arc' && ['#fffbea', '#ffb475'].includes(t.fillStyle)) streamParticles++;
         for (const a of args)
           if (typeof a === 'number') assert(Number.isFinite(a), `Invalid canvas value in ${p}`);
       };
@@ -1622,6 +1625,9 @@ module.exports = Promise.resolve(module.exports)
         changeBinary('speed', '1');
         changeBinary('phase', '-15');
         await element('binary-create').onclick();
+        streamParticles = 0;
+        evaluate('render(performance.now()+900)');
+        assert(streamParticles >= 330, 'A bancada deve desenhar o transbordamento da estrela');
         const periodDays = 0.3162281423626555;
         evaluate('effectivePlaybackSpeed=null');
         const manualSpeed = evaluate('state.speed');
@@ -1740,6 +1746,7 @@ module.exports = Promise.resolve(module.exports)
         assert.deepEqual(readings(), solar);
         assert.equal(element('stellar-fields').hidden, false);
         assert.equal(element('stellar-warning').textContent, '');
+        evaluate('render(performance.now()+900)');
       }
       assert.equal(evaluate('JSON.stringify([yaw,pitch])'), orientation);
       assert.equal(
@@ -2285,4 +2292,34 @@ module.exports = module.exports.then(async () => {
   console.log(
     'Session isolation OK: camera, tides, replay cancellation, delayed frames and reset.',
   );
+});
+
+module.exports = Promise.resolve(module.exports).then(async () => {
+  const evaluate = (code) => vm.runInContext(code, sandbox);
+  const pair = fs.readFileSync('data/terra-buraco-negro.json', 'utf8');
+  await evaluate("api('load'," + pair + ')');
+  evaluate(
+    "viewMode='solar';systemRoot=null;selectBody('sun');following=true;distance=targetDistance=.15;cameraTransition=null;pitch=1;roll=0",
+  );
+  element('adaptive-time').onchange({ target: { checked: true } });
+  const checkFrame = (label) => {
+    streamParticles = 0;
+    evaluate('render(performance.now()+900)');
+    assert(streamParticles >= 330, label + ' · ' + streamParticles);
+  };
+  checkFrame('Corrente na órbita');
+  await evaluate("api('control',{paused:true,speed:35})");
+  assert(evaluate('adaptiveSpeedLimit(state)') < 0.01);
+  await evaluate("api('lab-step',{days:0.1})");
+  checkFrame('Corrente após acelerar');
+  element('binary-action').open = false;
+  element('explore-close').onclick();
+  evaluate('render(performance.now()+900)');
+  await new Promise(setImmediate);
+  assert.equal(evaluate('labUI.target'), 'sun');
+  checkFrame('Corrente no Laboratório Estelar');
+  element('lab-dialog').close();
+  evaluate('distance=targetDistance=.15;cameraTransition=null');
+  checkFrame('Retorno à órbita');
+  await evaluate("api('reset')");
 });

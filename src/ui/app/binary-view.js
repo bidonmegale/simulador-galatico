@@ -1,4 +1,5 @@
-import { stellarFeeding } from '../../domain/stars/stellar-feeding.js';
+import { drawFeeding } from './feeding-view.js';
+import { sceneFlows } from './feeding-scene.js';
 import { G, KM_PER_AU } from '../../core/physics/units.js';
 import { instantaneousOrbit } from '../../core/physics/conics.js';
 import { createCompactBodyPainter } from './compact-body.js';
@@ -184,39 +185,6 @@ function drawSystemLabels(ctx, discs, view, portrait, available, width, height, 
   }
 }
 
-// Ilustração do gás ligado. O vento é difuso e o transbordamento forma
-// um filamento curvo. A posição das partículas segue o relógio simulado.
-function drawFeeding(ctx, discs, flows, time) {
-  ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
-  for (const { donor, hole, overflow, filling } of flows) {
-    const source = discs.find((item) => item.star === donor);
-    const target = discs.find((item) => item.star === hole);
-    const dx = target.point.x - source.point.x,
-      dy = target.point.y - source.point.y;
-    const separation = Math.hypot(dx, dy);
-    if (separation < source.radius + target.radius + 3) continue;
-    ctx.save();
-    ctx.translate(source.point.x, source.point.y);
-    ctx.rotate(Math.atan2(dy, dx));
-    const width = Math.min(separation * 0.13, source.radius);
-    const count = overflow ? 280 : 85;
-    for (let i = 0; i < count; i++) {
-      const phase = (i * 0.61803398875 + time * 3) % 1;
-      const x = source.radius + (separation - source.radius) * phase;
-      const spread = width * (overflow ? 0.085 : 0.75) * (1 - phase) * Math.sin(i * 41);
-      const y = spread + width * Math.sin(phase * Math.PI) * (overflow ? 1.15 : 0.5);
-      ctx.globalAlpha = (overflow ? 0.56 : Math.min(0.32, filling * 0.48)) * (0.5 + phase / 2);
-      ctx.fillStyle = phase > 0.72 ? '#fff4d5' : '#ffad61';
-      ctx.beginPath();
-      ctx.arc(x, y, overflow ? 1.6 : 1, 0, 2 * Math.PI);
-      ctx.fill();
-    }
-    ctx.restore();
-  }
-  ctx.restore();
-}
-
 // A bancada mostra a órbita no plano da câmera em projeção ortográfica. Só o
 // diâmetro aparente é ampliado, sem alterar separações ou limites de contato.
 export function drawBinaryView(
@@ -230,6 +198,7 @@ export function drawBinaryView(
   renderer,
   rgba,
   scene,
+  draft = false,
 ) {
   const { sx, sy, yaw, pitch, zoom } = view;
   const portrait = width <= 760 && height > width;
@@ -239,10 +208,21 @@ export function drawBinaryView(
       ? Math.min(width * 0.5, height)
       : view.focal / 1.98;
   const { stars, orbits, center } = system;
+  const flows = sceneFlows(state, stars, draft);
+  const worlds = flows.flatMap(({ donor }) =>
+    'kind' in donor && donor.kind !== 'star' ? [donor] : [],
+  );
   const outer = orbits.at(-1);
   const extent = Math.max(
     Math.max(outer.fraction, 1 - outer.fraction) * (outer.apoapsisAu ?? outer.distanceAu),
-    ...stars.map((star) => Math.hypot(...star.position.map((x, k) => x - center.position[k]))),
+    ...flows.map((flow) =>
+      flow.age == null
+        ? 0
+        : Math.hypot(...flow.donor.position.map((v, k) => v - center.position[k])),
+    ),
+    ...[...stars, ...worlds].map((star) =>
+      Math.hypot(...star.position.map((x, k) => x - center.position[k])),
+    ),
   );
   const span = Math.min(available * 0.355, height * (portrait ? 0.122 : 0.22));
   const scale = (span * zoom) / Math.max(1e-12, extent);
@@ -257,6 +237,7 @@ export function drawBinaryView(
       x: sx + x * cos - y * sin,
       y: sy + along * tilt - z * depth,
       z: along * depth + z * tilt,
+      scale,
     };
   }
   const largest = Math.max(...stars.map((star) => star.radius));
@@ -309,7 +290,27 @@ export function drawBinaryView(
     }
     ctx.setLineDash([]);
   }
-  drawFeeding(ctx, discs, stellarFeeding(system.stars), state.time);
+  const markers = worlds.map((body) => ({
+    body,
+    projection: project(body.position),
+    radius: Math.max(scene.realScale ? 0.5 : 4, (scale * body.radius) / KM_PER_AU),
+  }));
+  drawFeeding(
+    ctx,
+    [
+      ...discs.map(({ star, point, radius }) => ({ body: star, projection: point, radius })),
+      ...markers,
+    ],
+    flows,
+    state.time,
+    project,
+  );
+  for (const { body, projection, radius } of markers) {
+    ctx.fillStyle = body.color;
+    ctx.beginPath();
+    ctx.arc(projection.x, projection.y, radius, 0, 2 * Math.PI);
+    ctx.fill();
+  }
   for (const { star, point, radius } of discs.sort((a, b) => a.point.z - b.point.z))
     drawStellarComponent(
       ctx,

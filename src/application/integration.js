@@ -208,7 +208,12 @@ export function integrate(simulation, days, lab, collisions) {
       simulation.state.revision++;
       bodies = simulation.state.bodies.filter((b) => !b.catalog);
     }
-    advanceStellarFeeding(bodies, simulation.state.time + stepDays, stepDays);
+    advanceStellarFeeding(
+      bodies,
+      simulation.state.time + stepDays,
+      stepDays,
+      simulation.state.collisions,
+    );
     accelerations = binary && drift ? accelerationsFor(bodies, binary) : simulation.acceleration();
     for (let i = 0; i < bodies.length; i++)
       for (let k = 0; k < 3; k++) bodies[i].velocity[k] += 0.5 * stepDays * accelerations[i][k];

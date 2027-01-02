@@ -151,18 +151,22 @@
               orbit?.period > 0
                 ? ((2 * Math.PI) / orbit.period) ** 2 * orbit.a ** 3
                 : G * (parent.mass + body.mass);
-            let at = arc(a, b, velocity);
+            // Amostrar o vetor completo na mesma fase. Manter a velocidade
+            // inicial enquanto a posição gira inverte a corrente a cada meia volta.
             if (solver && mu > 0 && !body.debris) {
-              at = (t) =>
-                t === 0 ? a : t === 1 ? b : solver.driftConic(a, velocity, mu, t * days).position;
-            }
-            this.paths.push({ body, parentId, at });
+              const orbitAt = (t) => solver.driftConic(a, velocity, mu, t * days);
+              this.paths.push({ body, parentId, orbitAt });
+            } else this.paths.push({ body, parentId, at: arc(a, b, velocity) });
           } else
             this.paths.push({
               body,
               at: (t) =>
                 body.position.map((_, k) => mix(before.get(body.id).position[k], end.position[k], t)),
             });
+        }
+        for (const path of this.paths) {
+          path.start = before.get(path.body.id);
+          path.end = after.get(path.body.id);
         }
         this.byPath = new Map(this.paths.map((p) => [p.body.id, p]));
         return this.sample(now);
@@ -180,8 +184,19 @@
           const parent = this.byPath.get(path.parentId);
           if (parent) place(parent);
           if (path.placeSatellite) path.placeSatellite(path.body, parent.body, this.display.time);
-          else {
+          else if (path.orbitAt) {
+            if (t === 0 || t === 1) {
+              const sample = t === 0 ? path.start : path.end;
+              path.body.position = [...sample.position];
+              path.body.velocity = [...sample.velocity];
+            } else {
+              const sample = path.orbitAt(t);
+              path.body.position = sample.position.map((v, k) => v + parent.body.position[k]);
+              path.body.velocity = sample.velocity.map((v, k) => v + parent.body.velocity[k]);
+            }
+          } else {
             const local = path.at(t);
+            path.body.velocity = path.start.velocity.map((v, k) => mix(v, path.end.velocity[k], t));
             path.body.position = local.map((v, k) => v + (parent?.body.position[k] || 0));
           }
           active.delete(path.body.id);
