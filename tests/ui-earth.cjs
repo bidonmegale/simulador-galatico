@@ -1289,6 +1289,35 @@ module.exports = (async () => {
   console.log(
     'Playback navigation OK: 35 days/s in stellar systems, 2 days/s on planets, preserved manual pause, and custom speed retained in the laboratory, surface, aiming and undo.',
   );
+  // At 365 days/s two polls can span most of Mercury's orbit.
+  const evaluate = (code) => vm.runInContext(code, sandbox);
+  await evaluate("api('reset')");
+  evaluate("viewMode='solar'; home(); showOrbits=true");
+  await new Promise(setImmediate);
+  element('adaptive-time').onchange({ target: { checked: false } });
+  await evaluate("api('control',{speed:365,paused:false})");
+  const solarStart = evaluate('state.time');
+  for (let i = 0; i < 4; i++) {
+    clockNow += 150;
+    await evaluate("api('state')");
+  }
+  assert(Math.abs(evaluate('state.time') - solarStart - 219) < 1e-8);
+  const mercuryTrail = evaluate("trails.get(state.bodies.find(b=>b.name==='Mercúrio').id)");
+  assert(mercuryTrail.length > 100 && mercuryTrail.length <= 180);
+  for (let i = 1; i < mercuryTrail.length; i++) {
+    const previous = mercuryTrail[i - 1];
+    const point = mercuryTrail[i];
+    assert(point.time > previous.time);
+    const chord = Math.hypot(...point.p.map((x, k) => x - previous.p[k]));
+    assert(chord < 0.06 * Math.hypot(...point.p));
+  }
+  assert(evaluate('[...trails.values()].every(points=>points.length<=180)'));
+  const frozenTrail = JSON.stringify(mercuryTrail);
+  await evaluate("api('control',{paused:true})");
+  clockNow += 150;
+  await evaluate("api('state')");
+  assert.equal(JSON.stringify(mercuryTrail), frozenTrail);
+  element('adaptive-time').onchange({ target: { checked: true } });
   // Adaptive playback shares one physical clock and never overwrites the manual ceiling.
   await vm.runInContext("api('reset')", sandbox);
   vm.runInContext(
@@ -1296,7 +1325,6 @@ module.exports = (async () => {
     sandbox,
   );
   await new Promise(setImmediate);
-  const evaluate = (code) => vm.runInContext(code, sandbox);
   evaluate('cameraTransition=null;distance=targetDistance');
   const earthWide = evaluate('adaptiveSpeedLimit(state)');
   evaluate('targetDistance=distance=state.bodies.find(b=>b.id===systemRoot).radius/AU*4');

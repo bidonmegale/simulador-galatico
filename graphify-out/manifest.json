@@ -78,9 +78,9 @@
     "semantic_hash": "8de76d65b6a9f4e140b129444d148b54"
   },
   "src/application/integration.js": {
-    "mtime": 1798847247.395155,
-    "seen": 1798847374.7783415,
-    "ast_hash": "1765f8b514a415c6c15a90c1e56ebf80",
+    "mtime": 1798850359.7182057,
+    "seen": 1798850398.7429416,
+    "ast_hash": "82aa77d5cb2c14ced21c642054a4ac6c",
     "semantic_hash": ""
   },
   "src/application/reference-step.js": {
@@ -90,9 +90,9 @@
     "semantic_hash": "25d6cbe4d664501c90ec5a69863766a2"
   },
   "src/application/simulation.js": {
-    "mtime": 1798739658.7669241,
-    "seen": 1798808147.4652925,
-    "ast_hash": "a6d3168459dcc8d3b1313b1e9e98dd4b",
+    "mtime": 1798850359.7172058,
+    "seen": 1798850398.742944,
+    "ast_hash": "09ad0b97d278efb27387279a5d1ae378",
     "semantic_hash": ""
   },
   "src/application/time-jump.js": {
@@ -846,10 +846,10 @@
     "semantic_hash": ""
   },
   "src/ui/app/projection.js": {
-    "mtime": 1798130139.8861778,
-    "seen": 1798420624.9985616,
-    "ast_hash": "f0bf3456014341b2a4312aca9baf9208",
-    "semantic_hash": "f0bf3456014341b2a4312aca9baf9208"
+    "mtime": 1798850373.8632522,
+    "seen": 1798850398.7430828,
+    "ast_hash": "342c3b7fa897c51b7f3327b1a542add0",
+    "semantic_hash": ""
   },
   "src/ui/app/scene.js": {
     "mtime": 1798849781.3391123,
@@ -864,9 +864,9 @@
     "semantic_hash": "18945a4ad6e3f1e3d705b9bddbb4ac3f"
   },
   "src/ui/app/simulation.js": {
-    "mtime": 1798739659.6319008,
-    "seen": 1798808147.465903,
-    "ast_hash": "0e1abf8630e3722dad004c9cd62beed6",
+    "mtime": 1798850373.9052525,
+    "seen": 1798850398.7430851,
+    "ast_hash": "58aa255fbd462dc7849c879905b7aac7",
     "semantic_hash": ""
   },
   "src/ui/app/state.js": {
@@ -1356,9 +1356,9 @@
     "semantic_hash": "f865fbc9185be224e685dc897fa80dc7"
   },
   "tests/ui-earth.cjs": {
-    "mtime": 1798849782.6600955,
-    "seen": 1798849804.6990774,
-    "ast_hash": "cfbae268b372c2cc6b256fff03388a66",
+    "mtime": 1798850374.102253,
+    "seen": 1798850398.7431705,
+    "ast_hash": "a9f949e483c8599de8bc94736bf2c5fe",
     "semantic_hash": ""
   },
   "tests/units.cjs": {

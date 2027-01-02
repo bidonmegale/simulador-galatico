@@ -1991,8 +1991,9 @@
    * @param {number} days
    * @param {typeof import('../domain/planets/lab.js').lab} lab
    * @param {typeof import('../domain/collisions/collisions.js').collisions} collisions
+   * @param {(bodies: CelestialBody[], timeDays: number) => void} [onStep]
    */
-  function integrate(simulation, days, lab, collisions) {
+  function integrate(simulation, days, lab, collisions, onStep) {
     let remaining = days;
     let steps = 0;
     let bodies = simulation.state.bodies.filter((b) => !b.catalog);
@@ -2208,6 +2209,8 @@
       advanceAccretion(bodies, simulation.state.time);
       remaining -= stepDays;
       steps++;
+      // O catálogo só é atualizado em sampleWorlds. Observar apenas os corpos integrados.
+      onStep?.(bodies, simulation.state.time);
       // Amostrar nos limites dos passos sem alterar a trajetória gravitacional.
       if (measuring && remaining > 1e-12 && simulation.state.time - labTime >= sampleDays)
         sampleWorlds();
@@ -3213,6 +3216,8 @@
         this.state;
         /** @type {(state: SimulationState, seconds:number) => number} */
         this.playbackSpeed;
+        /** @type {((bodies: SimulationState['bodies'], timeDays: number) => void) | undefined} */
+        this.onPlaybackStep = undefined;
         /** @type {(progress: TimeProgress) => void} */
         this.onTimeProgress;
         /** @type {((metric:string, milliseconds:number) => void) | undefined} */
@@ -3245,11 +3250,12 @@
         return accelerationsFor(this.state.bodies);
       }
 
-      /** @param {number} days */
-      advance(days) {
-        if (!this.recordTiming) return integrate(this, days, lab, collisions);
+      /** @param {number} days
+       * @param {LocalSimulation['onPlaybackStep']} [onStep] */
+      advance(days, onStep) {
+        if (!this.recordTiming) return integrate(this, days, lab, collisions, onStep);
         const start = nowMilliseconds();
-        const result = integrate(this, days, lab, collisions);
+        const result = integrate(this, days, lab, collisions, onStep);
         this.recordTiming('physics', nowMilliseconds() - start);
         return result;
       }
@@ -3379,7 +3385,7 @@
             const speed = Number.isFinite(requested)
               ? Math.max(0, Math.min(this.state.speed, requested))
               : this.state.speed;
-            if (!this.state.paused) this.advance(Math.max(0, elapsed) * speed);
+            if (!this.state.paused) this.advance(Math.max(0, elapsed) * speed, this.onPlaybackStep);
             break;
           }
           case 'control': {

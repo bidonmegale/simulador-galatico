@@ -4,6 +4,12 @@ O jogo é composto por módulos JavaScript. [O montador](../../tools/browser-sou
 
 O [guia de unidades](unidades.md) registra as conversões entre o estado orbital, os modelos em SI e a interface.
 
+## Rastros orbitais
+
+Durante a reprodução contínua, o [integrador](../../src/application/integration.js) expõe os corpos dinâmicos ao fim de cada passo. O [controlador](../../src/ui/app/simulation.js) copia a posição quando o deslocamento desde a última amostra alcança 2,5% da distância atual ao Sol. Em órbita circular, isso corresponde a cerca de 1,4° mais a fração percorrida até o fim do passo. O critério também registra deslocamentos radiais.
+
+A coleta adicional vale na vista geral com órbitas visíveis. A coleta periódica continua ativa para movimentos lentos e para as luas do catálogo, que recebem posições em outro ritmo. Ambas usam o mesmo histórico de até 180 pontos por corpo, fora do cenário salvo. Saltos de tempo e avanços da bancada dispensam o observador.
+
 ## Barras de ajuste
 
 O [controlador numérico](../../src/ui/app/numeric-controls.js) cria barras sem nome de formulário. Os campos originais continuam alimentando os comandos, a validação e as prévias. A escala usa os limites do campo ou do comando, com transformação logarítmica para intervalos amplos e seno hiperbólico inverso para coordenadas com sinal. Os limites acompanham as unidades das luas e da reprodução. A espessura da camada global usa a massa por metro calculada pelo laboratório.

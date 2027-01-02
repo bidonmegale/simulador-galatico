@@ -11,8 +11,9 @@ import { isKilonovaContact } from '../domain/stars/kilonova.js';
  * @param {number} days
  * @param {typeof import('../domain/planets/lab.js').lab} lab
  * @param {typeof import('../domain/collisions/collisions.js').collisions} collisions
+ * @param {(bodies: CelestialBody[], timeDays: number) => void} [onStep]
  */
-export function integrate(simulation, days, lab, collisions) {
+export function integrate(simulation, days, lab, collisions, onStep) {
   let remaining = days;
   let steps = 0;
   let bodies = simulation.state.bodies.filter((b) => !b.catalog);
@@ -228,6 +229,8 @@ export function integrate(simulation, days, lab, collisions) {
     advanceAccretion(bodies, simulation.state.time);
     remaining -= stepDays;
     steps++;
+    // O catálogo só é atualizado em sampleWorlds. Observar apenas os corpos integrados.
+    onStep?.(bodies, simulation.state.time);
     // Amostrar nos limites dos passos sem alterar a trajetória gravitacional.
     if (measuring && remaining > 1e-12 && simulation.state.time - labTime >= sampleDays)
       sampleWorlds();

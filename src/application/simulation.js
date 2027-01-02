@@ -46,6 +46,8 @@ export function createSimulation({
       this.state;
       /** @type {(state: SimulationState, seconds:number) => number} */
       this.playbackSpeed;
+      /** @type {((bodies: SimulationState['bodies'], timeDays: number) => void) | undefined} */
+      this.onPlaybackStep = undefined;
       /** @type {(progress: TimeProgress) => void} */
       this.onTimeProgress;
       /** @type {((metric:string, milliseconds:number) => void) | undefined} */
@@ -78,11 +80,12 @@ export function createSimulation({
       return accelerationsFor(this.state.bodies);
     }
 
-    /** @param {number} days */
-    advance(days) {
-      if (!this.recordTiming) return integrate(this, days, lab, collisions);
+    /** @param {number} days
+     * @param {LocalSimulation['onPlaybackStep']} [onStep] */
+    advance(days, onStep) {
+      if (!this.recordTiming) return integrate(this, days, lab, collisions, onStep);
       const start = nowMilliseconds();
-      const result = integrate(this, days, lab, collisions);
+      const result = integrate(this, days, lab, collisions, onStep);
       this.recordTiming('physics', nowMilliseconds() - start);
       return result;
     }
@@ -212,7 +215,7 @@ export function createSimulation({
           const speed = Number.isFinite(requested)
             ? Math.max(0, Math.min(this.state.speed, requested))
             : this.state.speed;
-          if (!this.state.paused) this.advance(Math.max(0, elapsed) * speed);
+          if (!this.state.paused) this.advance(Math.max(0, elapsed) * speed, this.onPlaybackStep);
           break;
         }
         case 'control': {

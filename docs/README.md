@@ -7,6 +7,7 @@
 | Interesse | Onde começar |
 | --- | --- |
 | Ajustar valores | [Barras de ajuste](manual/README.md#barras-de-ajuste) · [Histórico](historico/barras-de-ajuste.md) |
+| Rastros orbitais | [Amostragem](tecnica/arquitetura.md#rastros-orbitais) · [Histórico](historico/rastros-orbitais.md) |
 | Explorar sistemas | [Navegação e tempo](manual/README.md#navegação-e-tempo) · [Criar e substituir corpos](manual/README.md#criar-e-substituir-corpos) |
 | Experimentar com estrelas | [Laboratório Estelar](manual/README.md#laboratório-estelar) · [Sistema binário](manual/README.md#sistema-binário) · [Sistemas múltiplos](manual/README.md#sistemas-múltiplos) · [Energia e temperatura](manual/README.md#energia-e-temperatura) · [Efeitos e histórico](manual/README.md#efeitos-e-histórico-dos-mundos) · [Lançamentos](manual/README.md#lançar-corpo-contra-a-estrela) · [Dois sóis e anã marrom](manual/README.md#dois-sóis-e-anã-marrom) · [Quilonova em órbita livre](manual/README.md#quilonova) · [Supernova](manual/README.md#provocar-supernova) · [Buracos negros](manual/README.md#buracos-negros-e-captura-de-matéria) |
 | Investigar colisões | [Mira no globo](manual/README.md#escolher-onde-um-asteroide-ou-cometa-cai) · [Pós-impacto](manual/README.md#acompanhar-o-pós-impacto) · [Galeria de Gênese](images/genese.html) |

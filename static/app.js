@@ -7509,6 +7509,46 @@
     updateGalaxyTime,
     updateCivilization,
   }) {
+    function recordTrailPoint(body, time, root, parent) {
+      const trail = sceneState.trails.get(body.id) ?? [];
+      const previous = trail.at(-1);
+      if (previous?.time === time) return;
+      const windowDays = trailWindowDays(body, parent);
+      if (previous && time - previous.time > windowDays * 0.15) trail.length = 0;
+      while (trail.length && trail[0].time < time - windowDays) trail.shift();
+      trail.push({ p: [...body.position], time, root: root ? [...root.position] : null });
+      if (trail.length > 180) trail.shift();
+      sceneState.trails.set(body.id, trail);
+    }
+
+    function sampleSolarTrails(bodies, timeDays) {
+      if (
+        navigationState.viewMode !== 'solar' ||
+        navigationState.systemRoot ||
+        !sceneState.showOrbits
+      )
+        return;
+      const sun = bodies.find((body) => body.id === 'sun');
+      if (!sun) return;
+      for (const body of bodies) {
+        if (body === sun || body.parent) continue;
+        const previous = sceneState.trails.get(body.id)?.at(-1);
+        if (previous) {
+          // Uma corda de 2,5% do raio equivale a cerca de 1,4° em órbita circular.
+          // Usar distâncias ao quadrado evita raízes e alocações a cada passo.
+          let radiusSquared = 0;
+          let displacementSquared = 0;
+          for (let k = 0; k < 3; k++) {
+            radiusSquared += (body.position[k] - sun.position[k]) ** 2;
+            displacementSquared += (body.position[k] - previous.p[k]) ** 2;
+          }
+          if (displacementSquared < 0.025 ** 2 * radiusSquared) continue;
+        }
+        recordTrailPoint(body, timeDays, null, sun);
+      }
+    }
+    localSimulation.onPlaybackStep = sampleSolarTrails;
+
     /** @overload
      * @param {...import('../../types/commands').ScreenCommand} args
      * @returns {Promise<import('../../types/simulation').SimulationState>} */
@@ -7722,29 +7762,8 @@
       }
       const now = performance.now();
       if (now - sceneState.lastTrail > 90 && !simulationSession.snapshot.paused) {
-        for (const b of simulationSession.snapshot.bodies) {
-          if (!sceneState.trails.has(b.id)) sceneState.trails.set(b.id, []);
-          const trail = sceneState.trails.get(b.id);
-          const windowDays = trailWindowDays(b);
-          const previous = trail.at(-1);
-          if (previous && simulationSession.snapshot.time - previous.time > windowDays * 0.15)
-            trail.length = 0;
-          while (trail.length && trail[0].time < simulationSession.snapshot.time - windowDays)
-            trail.shift();
-          if (!previous || previous.time !== simulationSession.snapshot.time)
-            trail.push({
-              p: [...b.position],
-              time: simulationSession.snapshot.time,
-              root: navigationState.systemRoot
-                ? [
-                    ...simulationSession.snapshot.bodies.find(
-                      (x) => x.id === navigationState.systemRoot,
-                    ).position,
-                  ]
-                : null,
-            });
-          if (trail.length > 180) trail.splice(0, trail.length - 180);
-        }
+        const root = next.bodies.find((body) => body.id === navigationState.systemRoot);
+        for (const body of next.bodies) recordTrailPoint(body, next.time, root);
         sceneState.lastTrail = now;
       }
     }
@@ -8198,8 +8217,10 @@
       a[0] * b[1] - a[1] * b[0],
     ];
     // Keep less than one revolution, even when simulated years pass rapidly.
-    function trailWindowDays(body) {
-      const parent = simulationSession.snapshot.bodies.find((b) => b.id === (body.parent || 'sun'));
+    function trailWindowDays(
+      body,
+      parent = simulationSession.snapshot.bodies.find((b) => b.id === (body.parent || 'sun')),
+    ) {
       if (!parent || parent.id === body.id) return 365;
       if (body.catalog && body.kepler?.period) return Math.min(36500, body.kepler.period * 0.7);
       const r = Math.hypot(...body.position.map((v, k) => v - parent.position[k]));

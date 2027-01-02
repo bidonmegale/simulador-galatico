@@ -92,8 +92,10 @@ export function createProjectionController({
     a[0] * b[1] - a[1] * b[0],
   ];
   // Keep less than one revolution, even when simulated years pass rapidly.
-  function trailWindowDays(body) {
-    const parent = simulationSession.snapshot.bodies.find((b) => b.id === (body.parent || 'sun'));
+  function trailWindowDays(
+    body,
+    parent = simulationSession.snapshot.bodies.find((b) => b.id === (body.parent || 'sun')),
+  ) {
     if (!parent || parent.id === body.id) return 365;
     if (body.catalog && body.kepler?.period) return Math.min(36500, body.kepler.period * 0.7);
     const r = Math.hypot(...body.position.map((v, k) => v - parent.position[k]));
