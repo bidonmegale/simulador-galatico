@@ -36,7 +36,8 @@ const isHexColor = (x) => typeof x === 'string' && /^#[0-9a-f]{6}$/i.test(x);
 export { cloneJson, validateNumber, validateVector, isHexColor };
 
 // Playback rate in simulated days per real second, shared by controls and saves.
+export const maxPlaybackDaysPerSecond = 1000;
 /** @param {unknown} value */
 export function validateSimulationSpeed(value) {
-  return validateNumber(value, 'Velocidade', 0.1, 365);
+  return validateNumber(value, 'Velocidade', 0.1, maxPlaybackDaysPerSecond);
 }

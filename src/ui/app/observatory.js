@@ -1,14 +1,18 @@
+import { stellarSystem } from '../../domain/stars/stellar-pair.js';
+import { companionDirection, companionView } from './stellar-views.js';
+import { drawSkyStars, skyMarkers, skyProjection } from '../../rendering/planets/stellar-sky.js';
+import { currentStarLabel } from './donor-description.js';
 import { compactKinds } from '../../domain/stars/model.js';
 import { ringExtent } from './apparent-size.js';
 import { createCompactBodyPainter } from './compact-body.js';
 import { drawStellarFrame } from './stellar-optics.js';
 import {
   createGlobeControls,
-  getExoplanets,
   getLab,
   getPlanetRenderer,
 } from '../../infrastructure/browser/services.js';
 export function createObservatoryController({
+  sceneState,
   skyHost,
   surfaceState,
   simulationSession,
@@ -93,6 +97,36 @@ export function createObservatoryController({
     }
     g.restore();
   }
+  function planetarySystem(body) {
+    return body &&
+      (body.kind === 'planet' || body.kind === 'moon') &&
+      surfaceState.impactRotation == null
+      ? stellarSystem(simulationSession.snapshot.bodies)
+      : null;
+  }
+
+  // O observatório fixa a textura durante a inspeção. Converter a direção
+  // atual ao referencial do terreno e daí para a rotação visual congelada.
+  function skyDirection(body, direction) {
+    const graphics = getPlanetRenderer();
+    const time = simulationSession.snapshot.time;
+    const local = graphics.worldToSurface(body, direction, time);
+    return graphics.surfaceToWorld(body, local, planetRenderer.rotationTime(body, time));
+  }
+
+  function observatoryHome(body) {
+    const system = planetarySystem(body);
+    const direction = system && companionDirection(system, body);
+    if (direction) {
+      const wide = window.innerWidth / window.innerHeight > 1.4;
+      return companionView(skyDirection(body, direction), wide ? -0.5 : 0, wide ? 0.06 : 0.46);
+    }
+    return getPlanetRenderer().homeView(
+      body,
+      planetRenderer.rotationTime(body, simulationSession.snapshot.time),
+    );
+  }
+
   function renderSurface(now = performance.now()) {
     if (!surfaceState.surfaceBody || !$('surface-dialog').open) return;
     const elapsed = surfaceState.surfaceLastNow
@@ -159,6 +193,23 @@ export function createObservatoryController({
       return;
     }
     const { cx, cy, radius } = observatoryFrame(body, canvasWidth, canvasHeight, pixelRatio);
+    const system = planetarySystem(body);
+    if (system) {
+      const matrix = getPlanetRenderer().viewMatrix(
+        surfaceState.surfaceYaw,
+        surfaceState.surfacePitch,
+        surfaceState.surfaceRoll,
+      );
+      const focal = Math.min(canvasWidth, canvasHeight) * 1.12 * surfaceState.surfaceZoom;
+      const markers = skyMarkers(
+        system.stars,
+        body,
+        (_star, direction) => skyProjection(skyDirection(body, direction), matrix, cx, cy, focal),
+        pixelRatio,
+        sceneState.realScale,
+      );
+      drawSkyStars(context, markers, canvasWidth, canvasHeight, pixelRatio);
+    }
     if (body.kind === 'comet')
       drawCometEnvelope(context, body, cx, cy, radius * surfaceState.surfaceZoom);
     const focused = surfaceState.impactRotation != null;
@@ -305,17 +356,14 @@ export function createObservatoryController({
     surfaceState.surfaceFrameKey = '';
     surfaceState.surfaceBody = body.id;
     surfaceState.surfaceLastNow = 0;
-    surfaceState.surfaceTour = !planetRenderer.reducedMotion;
+    surfaceState.surfaceTour = !planetRenderer.reducedMotion && !planetarySystem(body);
     updateSurfaceTour();
     planetRenderer.freezeRotation(body, simulationSession.snapshot.time, 'surface');
     surfaceControls.reset();
-    const view = getPlanetRenderer().homeView(
-      body,
-      planetRenderer.rotationTime(body, simulationSession.snapshot.time),
-    );
+    const view = observatoryHome(body);
     surfaceState.surfaceYaw = view.yaw;
     surfaceState.surfacePitch = view.pitch;
-    surfaceState.surfaceRoll = 0;
+    surfaceState.surfaceRoll = view.roll || 0;
     surfaceState.surfaceZoom = 1;
     $('surface-name').textContent = body.name;
     $('surface-name').dataset.length =
@@ -330,7 +378,7 @@ export function createObservatoryController({
         : [7, 8].includes(type)
           ? 'GIGANTE DE GELO'
           : body.kind === 'star'
-            ? 'ESTRELA · ' + getExoplanets().stellarInfo(body).label
+            ? 'ESTRELA · ' + currentStarLabel(body, simulationSession.snapshot)
             : 'MUNDO ROCHOSO');
     const small = body.kind === 'comet' || body.kind === 'asteroid';
     const mass =
@@ -440,13 +488,10 @@ export function createObservatoryController({
         (b) => b.id === surfaceState.surfaceBody,
       );
       if (body) {
-        const view = getPlanetRenderer().homeView(
-          body,
-          planetRenderer.rotationTime(body, simulationSession.snapshot.time),
-        );
+        const view = observatoryHome(body);
         surfaceState.surfaceYaw = view.yaw;
         surfaceState.surfacePitch = view.pitch;
-        surfaceState.surfaceRoll = 0;
+        surfaceState.surfaceRoll = view.roll || 0;
       }
       surfaceState.surfaceZoom = 1;
       surfaceState.surfaceFrameKey = '';

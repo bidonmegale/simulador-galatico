@@ -3,6 +3,7 @@ export function createApplicationState() {
   return {
     navigationState: {
       viewMode: 'galaxy',
+      stellarView: 'all',
       selected: null,
       following: false,
       systemRoot: null,

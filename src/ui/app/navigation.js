@@ -1,7 +1,9 @@
+import { companionDirection, companionView, planetaryViews } from './stellar-views.js';
+import { isCentauri } from './centauri.js';
+import { currentStarLabel } from './donor-description.js';
 import { auPerDayToKmPerSecond } from '../../core/physics/units.js';
-import { stellarSystem } from '../../domain/stars/stellar-pair.js';
+import { stellarSystem, orbitalReference } from '../../domain/stars/stellar-pair.js';
 import { componentLabel } from './binary-view.js';
-import { getExoplanets } from '../../infrastructure/browser/services.js';
 export function createNavigationController({
   simulationSession,
   navigationState,
@@ -105,6 +107,35 @@ export function createNavigationController({
     );
     $('system-nav').hidden = false;
     $('fit-moons').hidden = !root;
+    const triple = isCentauri(simulationSession.snapshot);
+    const selector = $('stellar-view');
+    const system = stellarSystem(simulationSession.snapshot.bodies);
+    const views = planetaryViews(system, simulationSession.snapshot.bodies);
+    selector.hidden = !!root || !system || (!views.size && system.stars.length < 3);
+    if (!selector.hidden) {
+      const options = [['all', 'Visão geral']];
+      if (system.stars.length > 2) options.push(['pair', 'Par A + B']);
+      for (const { host, planets } of views.values())
+        options.push([
+          host.id,
+          host.name + ' · ' + planets.length + (planets.length === 1 ? ' planeta' : ' planetas'),
+        ]);
+      const key = JSON.stringify(options);
+      if (key !== selector.dataset.options) {
+        selector.dataset.options = key;
+        selector.replaceChildren(
+          ...options.map(([value, label]) => {
+            const option = document.createElement('option');
+            option.value = value;
+            option.textContent = label;
+            return option;
+          }),
+        );
+      }
+      if (!options.some(([value]) => value === navigationState.stellarView))
+        navigationState.stellarView = 'all';
+      selector.value = navigationState.stellarView;
+    }
     $('scene-title').hidden = true;
     $('system-title').textContent = root
       ? root.name === 'Terra'
@@ -137,9 +168,10 @@ export function createNavigationController({
         : simulationSession.snapshot.bodies.some((b) => b.id === 'sun')
           ? 'Sistema Solar'
           : 'Cenário sem Sol';
-      $('system-description').textContent =
-        simulationSession.snapshot.bodies.filter((b) => b.kind === 'planet').length +
-        ' planetas · explorar sistema';
+      $('system-description').textContent = triple
+        ? 'Sistema triplo · gravidade mútua'
+        : simulationSession.snapshot.bodies.filter((b) => b.kind === 'planet').length +
+          ' planetas · explorar sistema';
     }
     if (root) {
       const moons = viewBodies().filter((b) => b.parent === root.id).length;
@@ -200,7 +232,13 @@ export function createNavigationController({
     navigationState.following = false;
     navigationState.targetDistance = systemDistance(root);
     // Follow the moving reference frame exactly at lunar scale.
-    beginCameraTransition(root.position, 0.35, 0.7);
+    const group = stellarSystem(simulationSession.snapshot.bodies);
+    const direction = group && companionDirection(group, root);
+    if (direction) {
+      const view = companionView(direction);
+      navigationState.roll = view.roll;
+      beginCameraTransition(root.position, view.yaw, view.pitch);
+    } else beginCameraTransition(root.position, 0.35, 0.7);
     sceneState.trails.clear();
     sceneState.lastTrail = -Infinity;
     sceneState.orbitStamp = -Infinity;
@@ -244,13 +282,12 @@ export function createNavigationController({
     const b = simulationSession.snapshot?.bodies.find((b) => b.id === navigationState.selected);
     $('inspector').hidden = !b;
     if (!b) return;
+    const group = stellarSystem(simulationSession.snapshot.bodies);
     const sun =
       simulationSession.snapshot.bodies.find((x) => x.id === b.parent) ||
+      (group && !group.stars.includes(b) ? orbitalReference(group, b) : null) ||
       simulationSession.snapshot.bodies.find((x) => x.id === 'sun');
-    const system =
-      b.id === 'sun' || b.binary_companion
-        ? stellarSystem(simulationSession.snapshot.bodies)
-        : null;
+    const system = b.id === 'sun' || b.binary_companion ? group : null;
     const origin = system?.center.position || sun?.position || sceneOrigin();
     const velocity = system?.center.velocity ||
       sun?.velocity ||
@@ -272,7 +309,7 @@ export function createNavigationController({
           ' · Companheira'
         : kinds[b.kind] + ' A · Primária';
     else if (b.kind === 'star')
-      $('object-kind').textContent = 'Estrela · ' + getExoplanets().stellarInfo(b).label;
+      $('object-kind').textContent = 'Estrela · ' + currentStarLabel(b, simulationSession.snapshot);
     $('object-dot').style.background = b.color;
     const values = [
       [
@@ -290,7 +327,9 @@ export function createNavigationController({
           : b.parent
             ? 'Distância ao planeta'
             : sun
-              ? `Distância a ${sun.name}`
+              ? sun.name
+                ? `Distância a ${sun.name}`
+                : 'Distância ao baricentro'
               : 'Distância à origem',
         b.parent ? `${number(radius * AU, 0)} km` : `${number(radius, 3)} UA`,
       ],
@@ -329,6 +368,8 @@ export function createNavigationController({
       row.append(dt, dd);
       $('object-data').append(row);
     }
+    $('explore-planets').hidden =
+      !system || !planetaryViews(system, simulationSession.snapshot.bodies).has(b.id);
     const labButton = $('explore-close');
     labButton.textContent =
       b.id === 'sun' || system || b.kind === 'star'

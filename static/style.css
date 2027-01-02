@@ -2192,6 +2192,18 @@ body.galaxy-mode #universe {
 .galaxy-view-tools button:hover {
   background: #ffffff0c;
 }
+#stellar-view {
+  max-width: 145px;
+  padding: 8px;
+  border: 1px solid #92d6ff55;
+  border-radius: 9px;
+  color: #c9ebff;
+  background: #111e32;
+  font-size: 11px;
+}
+#centauri-enter {
+  margin: 8px 0;
+}
 .galaxy-inspector {
   position: absolute;
   top: 176px;

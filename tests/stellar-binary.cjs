@@ -9,8 +9,10 @@ const {
   stellarEncounters,
   innerPerturbation,
 } = require('../src/domain/stars/stellar-pair.js');
-const { stellarFeeding } = require('../src/domain/stars/stellar-feeding.js');
-const { irradiance } = require('../src/domain/stars/model.js');
+const { donorStructure, overflowPerDay, stellarClass } = require('../src/domain/stars/donor.js');
+const { stellarFeeding, advanceStellarFeeding } = require('../src/domain/stars/stellar-feeding.js');
+const { irradiance, stellarValues } = require('../src/domain/stars/model.js');
+const { currentStarLabel } = require('../src/ui/app/donor-description.js');
 const { binaryTracks } = require('../src/ui/app/binary-view.js');
 
 const context = { window: {}, performance: { now: () => 0 }, console };
@@ -122,6 +124,99 @@ for (const [mass, closeAu] of [
     assert.deepEqual(copy(pairOf(stored(result)).companion.accretion), copy(gas));
     assert.deepEqual(vectors(run.request('stellar-undo')), vectors(original));
   }
+}
+// Após a contração, o vento continua abaixo da precisão do painel.
+{
+  const run = new Simulation();
+  const orange = { ...host, mass: 0.75977, radius: 558430, luminosity_solar: 0.33323 };
+  run.request('load', copy({ ...original, bodies: [orange] }));
+  run.request('stellar-binary', { ...compactInput('black_hole'), mass: 100, separationAu: 0.06 });
+  for (let step = 0; step < 3; step++) run.request('time-jump', { years: 10000000 });
+  const result = stored(run.request('state'));
+  assert.equal(result.time, 30000000 * 365.25);
+  const { primary, companion } = pairOf(result);
+  assert.equal(stellarClass(primary), 'Anã laranja · K');
+  assert.equal(stellarFeeding([primary, companion])[0].overflow, 0);
+  assert(primary.mass < orange.mass && primary.mass.toFixed(5) === '0.75977');
+  assert(companion.accretion.fed > 0);
+}
+
+// O transbordamento ativo continua depois do antigo teto de 10 bilhões de dias.
+{
+  const run = new Simulation();
+  run.request('load', copy({ ...original, bodies: [host] }));
+  run.request('stellar-binary', { ...compactInput('black_hole'), mass: 100, separationAu: 0.026 });
+  for (let step = 0; step < 3; step++) run.request('time-jump', { years: 10000000 });
+  const atThirty = stored(run.request('state'));
+  assert.equal(currentStarLabel(star(atThirty), atThirty), 'Anã laranja · K');
+  run.request('load', atThirty);
+  const atForty = run.request('time-jump', { years: 10000000 });
+  assert(star(atForty).mass < star(atThirty).mass);
+  assert(star(atForty).radius < star(atThirty).radius);
+  assert.equal(currentStarLabel(star(atForty), atForty), 'Anã laranja · K');
+}
+
+// A escala térmica solar é de cerca de 31 milhões de anos.
+assert.equal(overflowPerDay(host, 1), 0);
+const thermalYears = host.mass / overflowPerDay(host, 2) / 365.25;
+assert(thermalYears > 30e6 && thermalYears < 32e6);
+for (const [mass, separationAu] of [
+  [100, 0.04],
+  [147.56, 0.04811],
+]) {
+  const run = new Simulation();
+  run.request('load', copy({ ...original, bodies: [host] }));
+  const setup = run.request('stellar-binary', {
+    ...compactInput('black_hole'),
+    mass,
+    separationAu,
+  });
+  const [flow] = stellarFeeding(stellarSystem(setup.bodies).stars);
+  const future = run.request('time-jump', { years: 1000 });
+  const { primary, companion } = pairOf(future);
+  assert(primary.mass > 0.99996 && primary.mass < 1);
+  near(1 - primary.mass, flow.rate * 365250, 1e-9);
+  near(primary.mass + companion.mass, 1 + mass);
+  assert(stellarValues(primary).temperature < stellarValues(host).temperature);
+  assert(primary.luminosity_solar < 1);
+}
+
+for (const [mass, radius, luminosity, type, remnant] of [
+  [0.2, 0.24, 0.005, 'redDwarf'],
+  [2.1, 1.8, 20, 'intermediate'],
+  [12, 5, 20000, 'massive'],
+  [1, 80, 1500, 'giant', 'heliumCore'],
+  [4, 80, 3000, 'giant', 'heliumStar'],
+  [12, 400, 100000, 'supergiant', 'massiveCore'],
+]) {
+  const run = new Simulation();
+  const setup = copy(
+    run.request('stellar-binary', { ...compactInput('black_hole'), mass: 100, separationAu: 0.04 }),
+  );
+  const { primary, companion } = pairOf(setup);
+  Object.assign(primary, { mass, radius: radius * SOLAR_RADIUS_KM, luminosity_solar: luminosity });
+  const distanceAu = (primary.radius / KM_PER_AU) * Math.cbrt(companion.mass / mass) * 1.2;
+  companion.position = primary.position.map((x, k) => x + (k === 0 ? distanceAu : 0));
+  assert.equal(donorStructure(primary).type, type);
+  const [flow] = stellarFeeding([primary, companion]);
+  assert(flow.overflow > 0);
+  const days = (mass / flow.rate) * 0.01;
+  advanceStellarFeeding(setup.bodies, days, days);
+  assert(primary.radius < radius * SOLAR_RADIUS_KM);
+  if (!remnant) {
+    assert(primary.luminosity_solar < luminosity);
+    continue;
+  }
+  setup.time = days;
+  const restored = stored(setup);
+  const pair = pairOf(restored);
+  assert.equal(pair.primary.giant_initial_mass, mass);
+  advanceStellarFeeding(restored.bodies, days * 201, days * 200);
+  assert.equal(donorStructure(pair.primary).type, remnant);
+  assert(stellarValues(pair.primary).temperature > 19000);
+  near(pair.primary.mass + pair.companion.mass, 100 + mass);
+  restored.time = days * 201;
+  assert.equal(donorStructure(star(stored(restored))).type, remnant);
 }
 const compactSystem = new Simulation();
 const blackHole = compactSystem.request('stellar-binary', compactInput('black_hole'));

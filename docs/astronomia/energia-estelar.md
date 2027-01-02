@@ -6,6 +6,8 @@
 
 A [tabela da bancada](../../data/sequencia-principal.json) guarda massa solar, raio solar e temperatura efetiva em kelvin, nessa ordem. Os pontos vêm da [sequência de estrelas anãs de Eric Mamajek](https://www.pas.rochester.edu/~emamajek/EEM_dwarf_UBVIJHK_colors_Teff.txt), de M9 V a O3 V, com o Sol fixado em 1 M☉, 1 R☉ e 5.772 K. A [interpolação](../tecnica/arquitetura.md#ajustes-estelares) compara estrelas típicas. Uma estrela individual pode apresentar outros valores por causa da composição e da idade. Para acompanhar a expansão e o resfriamento de uma gigante, use a evolução estelar.
 
+A classificação das estrelas alteradas estima a família espectral pela temperatura efetiva e usa a massa e o raio para distinguir estrelas expandidas. Na sequência principal, o jogo usa limites arredondados entre M, K, G, F, A, B e O em 3.900, 5.300, 6.000, 7.400, 10.000 e 30.000 K. Essa aproximação não mede linhas espectrais, composição ou idade. A [remoção do envelope](buracos-negros.md#alimentação-contínua) identifica os núcleos expostos separadamente.
+
 ## Quanta energia chega
 
 Uma fonte de luminosidade `L` em watts distribui a potência sobre uma esfera de área `4πr²`. À distância `r` em metros, o fluxo que atravessa uma área perpendicular aos raios é `F = L / (4πr²)`, em W/m². Com uma luminosidade solar a 1 UA, o jogo obtém cerca de 1.361 W/m², valor de referência para a [irradiância solar total descrita pela NASA](https://science.nasa.gov/svs/solar-variability-and-total-solar-irradiance-tsi/).

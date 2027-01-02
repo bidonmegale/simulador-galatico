@@ -30,11 +30,9 @@ export function indexCatalog(catalog, blackHole, exoplanetSystem, isGiant = unde
       const alias =
         star.id === 'sun'
           ? 'sun'
-          : star.name === 'Rigil Kentaurus'
-            ? 'alfa alpha centauri a'
-            : star.name === 'Toliman'
-              ? 'alfa alpha centauri b'
-              : '';
+          : star.centauriComponent === 'C'
+            ? 'sistema trino sistema triplo alphacentauri alfacentauri alphacentauro alfacentauro'
+            : '';
       const sample = exoplanetSystem(star.id);
       return {
         star,

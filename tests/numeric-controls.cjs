@@ -1,6 +1,8 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const {
+  speedPercent,
+  speedFromPercent,
   numericScale,
   installNumericControls,
   setCompanionCurve,
@@ -138,4 +140,10 @@ try {
 } finally {
   globalThis.document = previousDocument;
   globalThis.MutationObserver = previousObserver;
+}
+
+assert.equal(speedFromPercent(0), 0.1);
+assert.equal(speedFromPercent(100), 1000);
+for (const rate of [0.1, 2, 35, 365, 400, 1000]) {
+  assert(Math.abs(speedFromPercent(speedPercent(rate)) - rate) < 1e-9);
 }

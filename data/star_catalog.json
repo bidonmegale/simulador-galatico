@@ -13,6 +13,17 @@
     0,
     17
   ],
+  "alpha_centauri": {
+    "source_url": "https://arxiv.org/abs/2104.10086",
+    "epoch_year": 2019.5,
+    "components": {
+      "A": { "id": "hyg-named-3", "mass_solar": 1.0788, "radius_solar": 1.2175, "luminosity_solar": 1.5059 },
+      "B": { "id": "hyg-named-20", "mass_solar": 0.9092, "radius_solar": 0.8591, "luminosity_solar": 0.4981 },
+      "C": { "id": "simbad-proxima-centauri", "mass_solar": 0.1221 }
+    },
+    "inner_ab": { "period_years": 79.762, "eccentricity": 0.51947, "periastron_year": 1955.564, "inclination_deg": 79.243, "node_deg": 205.073, "argument_deg": 231.519 },
+    "outer_ab_c": { "period_years": 511000, "eccentricity": 0.497, "periastron_year": 280019.5, "inclination_deg": 124.9, "node_deg": 165, "argument_deg": 151 }
+  },
   "stars": [
     {
       "id": "hyg-named-0",

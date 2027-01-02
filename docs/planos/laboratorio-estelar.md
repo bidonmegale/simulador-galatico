@@ -10,6 +10,21 @@ Plano de desenvolvimento para experimentar com o Sol e as estrelas dos sistemas 
 
 As caixas abaixo indicam trabalho planejado. Marcar cada item depois de verificar o comportamento no simulador.
 
+## Tipo atual e saltos longos
+
+Em 02/01/2027, a revisão ampliou o tempo acumulado e passou a identificar a [classe da estrela alterada](../astronomia/energia-estelar.md#ajustes-da-sequência-principal). A próxima tarefa da etapa 6 permanece a mesma.
+
+- [x] Avançar além de 27,38 milhões de anos, salvar e retomar um sistema binário. Em `tests/stellar-binary.cjs`, a 0,026 UA de um buraco negro de 100 M☉, o Sol passou de 0,77045 para 0,73866 M☉ entre 30 e 40 milhões de anos. A 0,06 UA, uma estrela de 0,75977 M☉ permaneceu com a mesma leitura em cinco casas apesar do vento.
+- [x] Conferir a prévia de anã laranja com 4.894,8 K, a classificação após reabertura e a restauração do Sol. Em `tests/million-years.cjs`, um cenário iniciado em 990 milhões de anos chegou a 1 bilhão, reabriu e rejeitou um salto além do teto. Passaram a montagem offline, a verificação de tipos, o Prettier e as 59 suítes de `node tests/run.cjs`. Sem testes no navegador.
+
+## Transferência de massa para buracos negros
+
+Em 02/01/2027, o objetivo foi corrigir a perda acelerada do Sol e distinguir as respostas das estrelas. A [referência térmica e seus limites](../astronomia/buracos-negros.md#alimentação-contínua) e os [exemplos de transferência](../manual/README.md#buracos-negros-e-captura-de-matéria) complementam a bancada. A próxima tarefa da etapa 6 permanece a mesma.
+
+- [x] Substituir o limite diário pela escala térmica. Em mil anos, o Sol conserva mais de 99,9999% da massa nos pares circulares isolados de 100 M☉ a 0,04 UA e 147,56 M☉ a 0,04811 UA.
+- [x] Conferir a resposta de anãs, estrelas solares, intermediárias e massivas, gigantes e supergigantes, a conservação da massa e a persistência do núcleo em `tests/stellar-binary.cjs`. Em um ensaio adicional com os comandos do simulador, a gigante de 80 R☉ a 2,7 UA expôs o núcleo após saltos de 100 e 500 anos. A 2,1 UA apareceu risco de ruptura e o salto seguinte foi bloqueado.
+- [x] Conferir a taxa anual e o destino possível no painel. Passaram as 59 suítes de `node tests/run.cjs`. Após detalhar os destinos, passaram novamente a montagem offline, a verificação de tipos e `node tests/ui-earth.cjs`. Prettier conferido. Sem testes no navegador.
+
 ## Ritmo das órbitas estelares
 
 Em 01/01/2027, o [tempo adaptativo](../tecnica/arquitetura.md#sistemas-binários) passou a limitar a reprodução das órbitas estelares na bancada e na vista orbital. O objetivo era conseguir acompanhar uma volta em pelo menos 24 segundos reais sem alterar a órbita nem o teto manual. O [teste de interface em Node](../../tests/ui-earth.cjs) reproduziu o par Sol e buraco negro com 147,56 massas solares, separação de 0,04811 UA, velocidade circular e fase de −15°. Conferiu o avanço do relógio compartilhado, a pausa, a desativação do ajuste, a inclusão de uma terceira estrela, o enquadramento e o afastamento. Passaram a reconstrução offline, o Prettier, a verificação de tipos e as 59 suítes de `node tests/run.cjs`. Não houve teste no navegador. A próxima tarefa da etapa 6 permanece a mesma.

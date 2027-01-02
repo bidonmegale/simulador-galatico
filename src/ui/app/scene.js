@@ -1,3 +1,12 @@
+import {
+  companionDirection,
+  companionView,
+  planetaryViews,
+  expandedPair,
+  separation,
+} from './stellar-views.js';
+import { drawSkyStars, skyMarkers } from '../../rendering/planets/stellar-sky.js';
+import { isCentauri, stellarViewSystem, systemNavigationSpeed } from './centauri.js';
 import { sceneFlows, feedingFrame } from './feeding-scene.js';
 import { stellarDistance } from './stellar-lab.js';
 import { binaryTracks, markBarycenter, systemSpan } from './binary-view.js';
@@ -226,13 +235,21 @@ export function createSceneController({
       const followed = navigationState.following
         ? simulationSession.snapshot.bodies.find((b) => b.id === navigationState.selected)
         : null;
-      const system = root ? null : stellarSystem(simulationSession.snapshot.bodies);
+      const group = stellarViewSystem(simulationSession.snapshot);
+      const system = root ? null : group;
       // Em sistemas múltiplos, o baricentro não corresponde a uma estrela.
       const labFocus =
         followed ||
         root ||
         (!system ? simulationSession.snapshot.bodies.find((b) => b.id === 'sun') : null);
-      const target = labFocus?.position || system?.center.position || sceneOrigin();
+
+      const host =
+        !sceneState.stellarPreview &&
+        system?.stars.find((star) => star.id === navigationState.stellarView);
+      const focus =
+        host?.position ??
+        (system && navigationState.stellarView === 'pair' ? system.inner.center.position : null);
+      const target = labFocus?.position || focus || system?.center.position || sceneOrigin();
       const elapsed = navigationState.lastCameraFrame
         ? Math.max(1 / 240, Math.min(0.1, (now - navigationState.lastCameraFrame) / 1000))
         : 1 / 60;
@@ -339,8 +356,60 @@ export function createSceneController({
       const preview = sceneState.stellarPreview;
       const flows = preview?.editing ? [] : sceneFlows(simulationSession.snapshot);
       const frame = preview && feedingFrame(flows, camera, navigationState, sceneState);
+      const overview =
+        !preview && !followed && navigationState.stellarView === 'all' && !sceneState.realScale;
+      const expand = overview ? expandedPair(system) : null;
+      const observer = root || followed || host;
+      const distant =
+        group && observer && !preview && !frame
+          ? group.stars.filter(
+              (star) =>
+                star.kind === 'star' &&
+                star !== observer &&
+                (root || separation(star, observer) > navigationState.distance * 6),
+            )
+          : [];
+      const labels = [];
+      if (distant.length) {
+        const sky = skyMarkers(
+          distant,
+          observer,
+          (star) => project(star.position),
+          1,
+          sceneState.realScale,
+        );
+        drawSkyStars(ctx, sky, sceneState.width, sceneState.height);
+        for (const { star, x, y, radius } of sky) {
+          if (!root) sceneState.hits.push({ id: star.id, x, y, r: Math.max(radius, 7) });
+          if (
+            sceneState.showLabels &&
+            x >= 0 &&
+            x <= sceneState.width &&
+            y >= 0 &&
+            y <= sceneState.height
+          )
+            labels.push({
+              id: star.id,
+              kind: star.kind,
+              label: star.name,
+              x,
+              y,
+              r: radius,
+              color: star.color,
+            });
+        }
+      }
+      // Planetas em torno de outra estrela seriam desenhados sobre seu
+      // marcador no céu. Manter a lista completa para a troca de foco.
+      const bodiesInView = (frame?.bodies ?? viewBodies()).filter((body) => {
+        if (!distant.length || root) return true;
+        if (distant.includes(body)) return false;
+        return (
+          body.kind !== 'planet' || !distant.some((star) => star === orbitalReference(system, body))
+        );
+      });
       if (!frame && sceneState.showOrbits) {
-        const orbitBodies = viewBodies().filter(showsOrbitalTrack);
+        const orbitBodies = bodiesInView.filter(showsOrbitalTrack);
         if (root) {
           for (const b of orbitBodies.filter((b) => b.parent === root.id)) {
             ctx.setLineDash([3, 5]);
@@ -368,16 +437,21 @@ export function createSceneController({
           for (const o of sceneState.orbitCache)
             line(o.points, rgba(o.color, o.id === navigationState.selected ? 0.65 : 0.32), 0.9);
           ctx.setLineDash([]);
-          if (system) {
+          if (system && !distant.length) {
             for (const track of system.orbits.flatMap(binaryTracks)) {
+              const points =
+                expand &&
+                (track.star === system.inner.primary || track.star === system.inner.companion)
+                  ? track.points.map(expand)
+                  : track.points;
               if (track.group) ctx.setLineDash([4, 5]);
-              line(track.points, rgba(track.color, 0.6), 1.3);
+              line(points, rgba(track.color, 0.6), 1.3);
               if (track.group) ctx.setLineDash([]);
             }
           }
           for (const b of orbitBodies.filter((b) => system || b.id !== 'sun')) {
             const history = sceneState.trails.get(b.id);
-            if (history?.length > 1)
+            if (!expand && !distant.length && history?.length > 1)
               drawTrail(
                 history.filter((x) => !x.root).map((x) => x.p),
                 b,
@@ -388,13 +462,29 @@ export function createSceneController({
       if (!frame) drawOrbitComparison();
       const solarBody = simulationSession.snapshot.bodies.find((b) => b.id === 'sun');
       const sunScreen = solarBody ? (frame?.project ?? project)(solarBody.position) : null;
-      const visible = (frame?.bodies ?? viewBodies())
-        .map((b) => ({ b, s: frame ? frame.project(b.position) : projectSceneBody(b, now) }))
+      const visible = bodiesInView
+        // Na visão geral, preservar a estrela quando os marcadores se sobrepõem.
+        .filter(
+          (b) =>
+            !expand ||
+            b.kind !== 'planet' ||
+            b.id === navigationState.selected ||
+            !system.stars.some(
+              (star) => separation(star, b) * camera.focal < 12 * navigationState.distance,
+            ),
+        )
+        .map((b) => ({
+          b,
+          s: frame
+            ? frame.project(b.position)
+            : expand && (b === system.inner.primary || b === system.inner.companion)
+              ? project(expand(b.position))
+              : projectSceneBody(b, now),
+        }))
         .filter((x) => x.s)
         .sort((a, b) => b.s.depth - a.s.depth);
-      const labels = [];
       drawBodies(visible, sunScreen, now, labels, flows, frame);
-      if (system && sceneState.showOrbits && !sceneState.stellarPreview) {
+      if (system && !distant.length && sceneState.showOrbits && !sceneState.stellarPreview) {
         const center = project(system.center.position);
         if (center && center.scale * systemSpan(system) > 60)
           markBarycenter(ctx, center.x, center.y);
@@ -495,7 +585,8 @@ export function createSceneController({
       const current = [...sceneState.pointers.values()];
       const before = Math.hypot(previous[0].x - previous[1].x, previous[0].y - previous[1].y);
       const after = Math.hypot(current[0].x - current[1].x, current[0].y - current[1].y);
-      if (after > 0) zoom(before / after);
+      if (after > 0)
+        zoom(before / after, (current[0].x + current[1].x) / 2, (current[0].y + current[1].y) / 2);
       return;
     }
     if (!sceneState.drag || sceneState.pinched) return;
@@ -563,28 +654,83 @@ export function createSceneController({
     'wheel',
     (e) => {
       e.preventDefault();
-      zoom(Math.exp(Math.max(-100, Math.min(100, e.deltaY)) * 0.0018));
+      zoom(Math.exp(Math.max(-100, Math.min(100, e.deltaY)) * 0.0018), e.clientX, e.clientY);
     },
     { passive: false },
   );
   const zoomSceneDependencies = { navigationState, simulationSession, galaxyRenderer, $ };
-  function zoom(factor) {
+  function zoom(factor, x = NaN, y = NaN) {
     const view = sceneState.stellarShot?.view ?? focusedWorld();
     if (view && navigationState.viewMode !== 'galaxy') {
       view.zoom = Math.max(0.35, Math.min(4, view.zoom / factor));
       return;
     }
+    if (
+      navigationState.viewMode === 'solar' &&
+      !navigationState.systemRoot &&
+      !sceneState.stellarPreview
+    ) {
+      const snapshot = simulationSession.snapshot;
+      const group = snapshot && stellarSystem(snapshot.bodies);
+      if (group) {
+        const hit = pickBody(sceneState.hits, x, y);
+        const id = hit?.id ?? navigationState.selected;
+        if (
+          factor < 1 &&
+          navigationState.stellarView !== id &&
+          id &&
+          planetaryViews(group, snapshot.bodies).has(id)
+        )
+          return frameStars(id);
+        const host = group.stars.find((star) => star.id === navigationState.stellarView);
+        if (host && navigationState.cameraTransition) return;
+        if (host && factor > 1) {
+          const neighborhood = planetaryViews(group, snapshot.bodies).get(host.id);
+          if (neighborhood && navigationState.targetDistance * factor > neighborhood.distance * 6)
+            return home();
+        }
+      }
+    }
     zoomScene(factor, zoomSceneDependencies);
   }
+  function frameStars(view) {
+    const snapshot = simulationSession.snapshot;
+    const system = stellarSystem(snapshot.bodies);
+    if (!system) return;
+    if (view === 'all') return home();
+    const group = planetaryViews(system, snapshot.bodies).get(view);
+    if (!group && view !== 'pair') return;
+    navigationState.stellarView = view;
+    navigationState.following = false;
+    navigationState.selected = null;
+    const direction = group && companionDirection(system, group.host);
+    const angles = direction ? companionView(direction) : { yaw: 0.35, pitch: 1.1, roll: 0 };
+    navigationState.roll = angles.roll;
+    navigationState.targetDistance =
+      group?.distance ?? (system.inner.apoapsisAu ?? system.inner.distanceAu) * 2.2;
+    beginCameraTransition(
+      group?.host.position ?? system.inner.center.position,
+      angles.yaw,
+      angles.pitch,
+    );
+    sceneState.orbitStamp = -Infinity;
+    buildList();
+    updateSystemNavigation();
+    updateInspector();
+  }
+  $('stellar-view').onchange = () => frameStars($('stellar-view').value);
+  $('explore-planets').onclick = () => frameStars(navigationState.selected);
   function home() {
     if (navigationState.viewMode === 'galaxy') {
       galaxyRenderer.overview();
       return;
     }
-    if (navigationState.systemRoot) navigationSpeed(35);
+    if (navigationState.systemRoot) navigationSpeed(systemNavigationSpeed(simulationSession));
     $('body-search').value = '';
     if (navigationState.systemRoot) navigationState.selected = navigationState.systemRoot;
     navigationState.systemRoot = null;
+    if (navigationState.stellarView !== 'all') navigationState.roll = 0;
+    navigationState.stellarView = 'all';
     navigationState.following = false;
     navigationState.targetDistance = currentSystemName()
       ? Math.max(
@@ -594,13 +740,14 @@ export function createSceneController({
             .map((b) => Math.hypot(...b.position) * 3.6),
         )
       : 42;
-    const system = simulationSession.snapshot && stellarSystem(simulationSession.snapshot.bodies);
+    const system = simulationSession.snapshot && stellarViewSystem(simulationSession.snapshot);
     if (system)
       navigationState.targetDistance = Math.max(
         navigationState.targetDistance,
         systemSpan(system) * 3.8,
       );
-    beginCameraTransition(system?.center.position ?? sceneOrigin(), 0.35, 0.66);
+    const triple = system && isCentauri(simulationSession.snapshot);
+    beginCameraTransition(system?.center.position ?? sceneOrigin(), triple ? 2.65 : 0.35, 0.66);
     sceneState.orbitStamp = -Infinity;
     sceneState.trails.clear();
     sceneState.lastTrail = -Infinity;

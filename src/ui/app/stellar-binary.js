@@ -1,12 +1,18 @@
+import { stellarViewSystem } from './centauri.js';
+import { donorDescription } from './donor-description.js';
 import { setCompanionCurve } from './numeric-controls.js';
 import { stellarAdjustments } from '../../domain/stars/adjustments.js';
 import { stellarFeeding } from '../../domain/stars/stellar-feeding.js';
 import { accretionAt } from '../../domain/stars/accretion.js';
-import { SOLAR_MASS_KG, SECONDS_PER_DAY, auPerDayToKmPerSecond } from '../../core/physics/units.js';
+import {
+  SOLAR_MASS_KG,
+  SECONDS_PER_DAY,
+  DAYS_PER_JULIAN_YEAR,
+  auPerDayToKmPerSecond,
+} from '../../core/physics/units.js';
 import { getBinaryProfiles, getMainSequence } from '../../infrastructure/browser/services.js';
 import {
   availableCompanionName,
-  stellarSystem,
   stellarEncounters,
   innerPerturbation,
   predictBinary,
@@ -54,7 +60,7 @@ export function setupStellarBinary({
     render(ctx, width, height, now, cinema, view) {
       const current = state();
       if (!shot.draft && (current.time !== lastTime || current.revision !== lastRevision))
-        setSystem(stellarSystem(current.bodies));
+        setSystem(stellarViewSystem(current));
       if (focused)
         drawBinaryView(
           ctx,
@@ -260,11 +266,21 @@ export function setupStellarBinary({
           ' · ' +
           (overflow ? 'Transbordamento de Roche' : 'Captura de vento estelar'),
       );
-      lines.push('Taxa estimada · ' + massText(rate / SECONDS_PER_DAY) + '/s');
+      const annual = (rate * DAYS_PER_JULIAN_YEAR).toExponential(2).replace('.', ',');
+      lines.push(
+        'Taxa estimada · ' + annual + ' M☉/ano · ' + massText(rate / SECONDS_PER_DAY) + '/s',
+      );
+      const track = donorDescription(donor);
+      lines.push(track.label + (overflow || track.exposed ? ' · ' + track.consequence : ''));
+      if (filling <= 1 && !track.exposed)
+        lines.push(
+          'Sem transbordamento. Só o vento transfere massa, e a variação pode ficar abaixo da precisão exibida.',
+        );
+      lines.push('Destino possível · ' + track.fate);
       lines.push(
         'Lóbulo de Roche · ' +
           format(100 * filling) +
-          '% preenchido. Fluxo intenso abaixo de ' +
+          '% preenchido. Contato abaixo de ' +
           format(onsetAu) +
           ' UA.',
       );
@@ -429,7 +445,7 @@ export function setupStellarBinary({
   function update() {
     if (!action.open || action.hidden) return;
     const snapshot = state();
-    const active = stellarSystem(snapshot.bodies);
+    const active = stellarViewSystem(snapshot);
     const lastEvent = showLastEvent(snapshot);
     const prior = snapshot.stellar_experiment?.beforeBinaryImpact;
     const impact =

@@ -178,6 +178,7 @@ function fuse(state, starts, stepDays, beforeContact, afterContact, binary = nul
           a.radius = Math.cbrt(a.radius ** 3 + b.radius ** 3);
         a.mass = total;
       }
+      delete a.giant_initial_mass;
       if (a.brown_dwarf && !brownDwarfMass(a.mass)) delete a.brown_dwarf;
       if (a.parent === a.id || a.parent === b.id) delete a.parent;
       // Preserve a launched world's satellites instead of deleting their mass.

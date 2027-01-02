@@ -1,3 +1,4 @@
+import { MAX_SCENARIO_DAYS } from '../../core/physics/units.js';
 import { finite, MIN_COOLING_DAYS, MAX_COOLING_DAYS } from './parameters.js';
 import { projectileComposition } from './composition.js';
 import { gameValidate } from './civilization.js';
@@ -38,7 +39,7 @@ function validateSite(x, gas = false) {
   if (!x || !Array.isArray(x.normal) || x.normal.length !== 3)
     throw new Error('Normal do impacto inválida.');
   const site = {
-    time: finite(x.time, 'Tempo', 0, 1e10),
+    time: finite(x.time, 'Tempo', 0, MAX_SCENARIO_DAYS),
     normal: x.normal.map((v) => finite(v, 'Normal', -1, 1)),
     diameter_km: finite(x.diameter_km, 'Extensão do impacto', 0, 1e9),
     energy_j: finite(x.energy_j, 'Energia', 0, 1e50),
@@ -95,11 +96,11 @@ function validateSite(x, gas = false) {
     budget.rain_kg = finite(d.rain_kg, 'Chuva de magma', 0, budget.orbit_kg * 1.000001);
     budget.heat_j = finite(d.heat_j, 'Calor da reentrada', 0, 0.020001 * site.energy_j);
     if (d.last_day != null)
-      budget.last_day = finite(d.last_day, 'Última reentrada', site.time, 1e10);
+      budget.last_day = finite(d.last_day, 'Última reentrada', site.time, MAX_SCENARIO_DAYS);
   }
   return site;
 }
-function validate(raw, time = 1e10) {
+function validate(raw, time = MAX_SCENARIO_DAYS) {
   if (!raw || raw.version !== 1) throw new Error('Estado ambiental inválido.');
   const e = { version: 1, impact_dust: finite(raw.impact_dust ?? 0, 'Poeira de impacto', 0, 1) };
   if (raw.stellar_exposure != null)
@@ -230,7 +231,7 @@ function validate(raw, time = 1e10) {
     return value;
   };
   e.history = raw.history.map((x) => ({
-    time: finite(x.time, 'Tempo', 0, 1e10),
+    time: finite(x.time, 'Tempo', 0, MAX_SCENARIO_DAYS),
     ...(x.game_years != null ? { game_years: finite(x.game_years, 'Anos de jogo', 0, 1e15) } : {}),
     ...sample(x),
   }));
@@ -258,7 +259,7 @@ function validate(raw, time = 1e10) {
     const result = {
       id: String(x.id || '').slice(0, 100),
       type: x.type,
-      time: finite(x.time, 'Tempo', 0, 1e10),
+      time: finite(x.time, 'Tempo', 0, MAX_SCENARIO_DAYS),
       description: String(x.description || '').slice(0, 500),
       before: sample(x.before),
       ...(x.after != null ? { after: sample(x.after) } : {}),

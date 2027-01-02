@@ -1,5 +1,7 @@
 /** @import {TimeJump, Evolve} from '../../types/commands' */
-import { stellarSystem } from '../../domain/stars/stellar-pair.js';
+import { pairMagnification } from './stellar-views.js';
+import { isCentauri, stellarViewSystem } from './centauri.js';
+import { orbitalReference } from '../../domain/stars/stellar-pair.js';
 import {
   createLocalSimulation,
   createTimePlayback,
@@ -28,22 +30,29 @@ export function createClockController({
   cross,
   bodyVisualRadius,
 }) {
-  function stellarSpeedLimit(snapshot, center, scale, cameraDistance) {
-    const system = stellarSystem(snapshot.bodies);
+  function stellarSpeedLimit(snapshot, system, center, scale, cameraDistance) {
     if (!system) return snapshot.speed;
     const shot = sceneState.stellarShot;
     const liveView = shot?.binary && !shot.draft;
     if (!liveView && !system.stars.includes(center)) return snapshot.speed;
 
+    const magnification =
+      !sceneState.stellarPreview &&
+      !navigationState.following &&
+      navigationState.stellarView === 'all' &&
+      !sceneState.realScale
+        ? pairMagnification(system)
+        : 1;
     let limit = snapshot.speed;
     for (const orbit of system.orbits) {
       const { distanceAu, periodDays, separation, relative } = orbit;
       if (!(distanceAu > 0)) continue;
       // A bancada enquadra o sistema com câmera própria, independente do zoom orbital.
+      const apparentDistance = distanceAu * (orbit === system.inner ? magnification : 1);
       const visibility = liveView
         ? 1
-        : smoothRange(4, 20, distanceAu * scale) *
-          (1 - smoothRange(0.5, 1.2, distanceAu / cameraDistance));
+        : smoothRange(4, 20, apparentDistance * scale) *
+          (1 - smoothRange(0.5, 1.2, apparentDistance / cameraDistance));
       if (visibility <= 0) continue;
       // O período protege a volta inteira. A velocidade angular também limita
       // a passagem pelo periastro e as trajetórias abertas, sem período.
@@ -54,8 +63,22 @@ export function createClockController({
     return limit;
   }
 
+  function surfaceWorld(snapshot) {
+    if (
+      !$('surface-dialog').open ||
+      surfaceState.impactRotation != null ||
+      !snapshot.bodies.some((body) => body.binary_companion)
+    )
+      return null;
+    return snapshot.bodies.find(
+      (body) => body.id === surfaceState.surfaceBody && ['planet', 'moon'].includes(body.kind),
+    );
+  }
   function adaptiveSpeedLimit(snapshot) {
     const base = snapshot.speed;
+    const world = surfaceWorld(snapshot);
+    if (world && simulationSession.adaptiveTime && navigationState.viewMode === 'solar')
+      return Math.min(base, Math.abs(getPlanetRenderer().profile(world).period) / 60);
     if (
       !simulationSession.adaptiveTime ||
       navigationState.viewMode !== 'solar' ||
@@ -67,7 +90,10 @@ export function createClockController({
       (navigationState.following &&
         snapshot.bodies.find((b) => b.id === navigationState.selected)) ||
       root;
-    const center = focus || snapshot.bodies.find((b) => b.id === 'sun');
+    const center =
+      focus ||
+      snapshot.bodies.find((b) => b.id === navigationState.stellarView && b.kind === 'star') ||
+      snapshot.bodies.find((b) => b.id === 'sun');
     if (!center) return base;
     // Brake for the destination before arriving; accelerate only as the camera
     // actually moves away. The same distance serves wheel, pinch and buttons.
@@ -77,7 +103,14 @@ export function createClockController({
     );
     const focal = Math.max(1, Math.min(sceneState.width, sceneState.height)) * 1.16;
     const scale = focal / cameraDistance;
-    let limit = stellarSpeedLimit(snapshot, center, scale, cameraDistance);
+    const system = stellarViewSystem(snapshot);
+    let limit = stellarSpeedLimit(snapshot, system, center, scale, cameraDistance);
+    const tripleOverview =
+      system &&
+      !focus &&
+      !sceneState.stellarPreview &&
+      navigationState.stellarView === 'all' &&
+      isCentauri(snapshot);
     // Na bancada a distância da câmera do horizonte não indica o tamanho
     // do par. Proteger também a queda radial e a cauda após uma ruptura.
     if (snapshot.bodies.some((b) => b.kind === 'black_hole')) {
@@ -138,7 +171,10 @@ export function createClockController({
       )
         continue;
       if (body.id === center.id) continue;
-      const offset = body.position.map((v, k) => v - center.position[k]);
+      // Medir o tamanho da órbita a partir da hospedeira. A separação
+      // entre as estrelas não torna visíveis os planetas de Próxima.
+      const reference = tripleOverview ? orbitalReference(system, body) : center;
+      const offset = body.position.map((v, k) => v - reference.position[k]);
       const radius = Math.hypot(...offset);
       const pixels = radius * scale;
       // Smooth visibility weights avoid rate jumps at the edge of the view and
@@ -146,7 +182,7 @@ export function createClockController({
       const visibility =
         smoothRange(4, 20, pixels) * (1 - smoothRange(0.5, 1.2, radius / cameraDistance));
       if (visibility <= 0) continue;
-      const velocity = body.velocity.map((v, k) => v - center.velocity[k]);
+      const velocity = body.velocity.map((v, k) => v - reference.velocity[k]);
       const screenSpeed = Math.hypot(...velocity) * scale;
       const angularSpeed =
         radius > 0 ? Math.hypot(...cross(offset, velocity)) / (radius * radius) : 0;
@@ -166,7 +202,7 @@ export function createClockController({
     const bypass =
       !simulationSession.adaptiveTime ||
       navigationState.viewMode !== 'solar' ||
-      ($('surface-dialog').open && surfaceState.impactRotation == null);
+      ($('surface-dialog').open && surfaceState.impactRotation == null && !surfaceWorld(snapshot));
     // Braking is immediate to prevent a fast spin on arrival. Recovery is gradual
     // and multiplicative, so going back from minutes/s to days/s feels continuous.
     if (
@@ -190,7 +226,7 @@ export function createClockController({
     const active =
       simulationSession.adaptiveTime &&
       navigationState.viewMode === 'solar' &&
-      !$('surface-dialog').open;
+      (!$('surface-dialog').open || !!surfaceWorld(simulationSession.snapshot));
     const actual = active ? speed : simulationSession.snapshot.speed;
     const formatted =
       actual < 1 / 24

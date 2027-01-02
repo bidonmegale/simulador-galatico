@@ -1,5 +1,7 @@
+import { speedPercent, speedFromPercent } from './numeric-controls.js';
+import { createDestination, isCentauri, systemNavigationSpeed } from './centauri.js';
 import { stellarDistance } from './stellar-lab.js';
-import { DAYS_PER_JULIAN_YEAR } from '../../core/physics/units.js';
+import { DAYS_PER_JULIAN_YEAR, MAX_SCENARIO_DAYS } from '../../core/physics/units.js';
 import { createGalaxyPanel } from './galaxy-panel.js';
 import {
   createLocalSimulation,
@@ -91,7 +93,8 @@ export function createGalaxyController({
     const brand = /** @type {HTMLElement} */ (document.querySelector('.brand'));
     if (brand) brand.inert = false;
     if (!resumeCivilization) {
-      if (!simulationSession.snapshot.stellar_experiment) navigationSpeed(35);
+      if (!simulationSession.snapshot.stellar_experiment)
+        navigationSpeed(systemNavigationSpeed(simulationSession));
       navigationState.selected = null;
       navigationState.systemRoot = null;
       navigationState.following = false;
@@ -133,7 +136,9 @@ export function createGalaxyController({
         const next = JSON.parse(
           JSON.stringify(
             visitedSystems.get(id) ||
-              (id === 'sun' ? getInitial() : getExoplanets().create(id, before.epoch)),
+              (id === 'sun'
+                ? getInitial()
+                : createDestination(getExoplanets(), id, before.epoch, galaxyRenderer.catalog)),
           ),
         );
         next.interstellar = before.interstellar;
@@ -144,7 +149,13 @@ export function createGalaxyController({
       sceneState.trails.clear();
       sceneState.orbitStamp = -Infinity;
       const sample = exoplanetSystem(id);
-      if (sample) {
+      if (isCentauri(simulationSession.snapshot)) {
+        toast(
+          sceneState.realScale
+            ? 'Alfa Centauri · Desative a escala real para distinguir o par na visão geral.'
+            : 'Alfa Centauri · Par A+B ampliado. Aproxime sobre Próxima para ver os planetas.',
+        );
+      } else if (sample) {
         navigationState.targetDistance =
           Math.max(
             0.08,
@@ -164,6 +175,7 @@ export function createGalaxyController({
   }
   function selectGalaxyStar(id, focus = false) {
     if (!galaxyRenderer.get(id)) return;
+    if (id !== galaxyRenderer.selected) $('galaxy-inspector').scrollTop = 0;
     galaxyRenderer.selected = id;
     if (focus) galaxyRenderer.focus(id);
     buildGalaxyList();
@@ -189,6 +201,8 @@ export function createGalaxyController({
     galaxyRenderer.selected = null;
     updateGalaxyInspector();
   };
+  $('centauri-enter').onclick = () =>
+    openPlanetarySystem(getStarCatalog().alpha_centauri.components.C.id);
   $('galaxy-enter-system').onclick = () => openPlanetarySystem(galaxyRenderer.selected);
 
   canvas.addEventListener('contextmenu', (e) => {
@@ -213,8 +227,7 @@ export function createGalaxyController({
     $('galaxy-step').disabled = galaxyState.galaxyBusy;
     $('galaxy-sun').disabled = galaxyState.galaxyBusy;
     if (document.activeElement !== $('galaxy-speed'))
-      $('galaxy-speed').value =
-        (Math.log(simulationSession.snapshot.speed / 0.1) / Math.log(3650)) * 100;
+      $('galaxy-speed').value = speedPercent(simulationSession.snapshot.speed);
   }
   $('galaxy-pause').onclick = () => {
     if (simulationSession.snapshot && !galaxyState.galaxyBusy)
@@ -224,8 +237,8 @@ export function createGalaxyController({
   };
   $('galaxy-speed').oninput = (e) => {
     if (!galaxyState.galaxyBusy)
-      return api('control', { speed: 0.1 * Math.pow(3650, Number(e.target.value) / 100) }).catch(
-        (e) => toast(e.message),
+      return api('control', { speed: speedFromPercent(Number(e.target.value)) }).catch((e) =>
+        toast(e.message),
       );
   };
   $('galaxy-step').onclick = async () => {
@@ -362,7 +375,7 @@ export function createGalaxyController({
   };
 
   $('speed').oninput = (e) => {
-    const speed = 0.1 * Math.pow(3650, e.target.value / 100);
+    const speed = speedFromPercent(Number(e.target.value));
     $('speed-value').textContent = `${number(speed, 1)} dias / s`;
     clearTimeout(simulationSession.speedTimer);
     simulationSession.speedTimer = setTimeout(
@@ -461,7 +474,9 @@ export function createGalaxyController({
       const savedGalaxyDays = data.exploration?.galaxy_days;
       if (
         savedGalaxyDays != null &&
-        (!Number.isFinite(savedGalaxyDays) || savedGalaxyDays < 0 || savedGalaxyDays > 1e10)
+        (!Number.isFinite(savedGalaxyDays) ||
+          savedGalaxyDays < 0 ||
+          savedGalaxyDays > MAX_SCENARIO_DAYS)
       )
         throw new Error('Tempo galáctico inválido.');
       await api('load', data);

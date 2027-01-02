@@ -12,7 +12,12 @@ export function zoomScene(factor, { navigationState, simulationSession, galaxyRe
   const focus = simulationSession.snapshot?.bodies.find(
     (b) =>
       b.id ===
-      (navigationState.following ? navigationState.selected : navigationState.systemRoot || 'sun'),
+      (navigationState.following
+        ? navigationState.selected
+        : navigationState.systemRoot ||
+          (navigationState.stellarView === 'all' || navigationState.stellarView === 'pair'
+            ? 'sun'
+            : navigationState.stellarView)),
   );
   const minimum =
     focus?.id === 'sun' && focus.kind !== 'star' && navigationState.following
@@ -24,7 +29,10 @@ export function zoomScene(factor, { navigationState, simulationSession, galaxyRe
           : 0.0001;
   navigationState.targetDistance = Math.max(
     minimum,
-    Math.min(15000, navigationState.targetDistance * factor),
+    Math.min(
+      simulationSession.snapshot?.bodies.some((b) => b.binary_companion) ? 100000 : 15000,
+      navigationState.targetDistance * factor,
+    ),
   );
   if (
     factor > 1 &&

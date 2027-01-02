@@ -132,6 +132,34 @@ export function stellarSystem(bodies) {
   return describeSystem(members);
 }
 
+// Na escala do trio, o movimento reflexo da estrela em torno dos planetas
+// distorce a elipse externa. Usar o baricentro local só para a visualização,
+// preservando a identidade da hospedeira para seleção e órbitas planetárias.
+/** @param {ReturnType<typeof describeSystem>} system
+ * @param {CelestialBody[]} planets */
+export function tripleOrbitView(system, planets) {
+  if (system.stars.length !== 3 || !planets.length) return system;
+  const companion = system.stars[2];
+  const neighborhood = { ...companion };
+  for (const planet of planets) {
+    const mass = neighborhood.mass + planet.mass;
+    const fraction = planet.mass / mass;
+    for (const key of /** @type {const} */ (['position', 'velocity'])) {
+      neighborhood[key] = mapVector(
+        neighborhood[key],
+        (value, k) => value + fraction * (planet[key][k] - value),
+      );
+    }
+    neighborhood.mass = mass;
+  }
+  const outer = describePair(system.inner.center, neighborhood);
+  return {
+    ...system,
+    center: outer.center,
+    orbits: [system.inner, { ...outer, companion }],
+  };
+}
+
 /** Referência osculante para diagnósticos e saltos keplerianos. Percorrer
  * de fora para dentro até encontrar a estrela ou o grupo mais próximo.
  * A integração em dias usa todas as atrações separadamente.

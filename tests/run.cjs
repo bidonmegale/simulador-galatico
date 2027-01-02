@@ -60,6 +60,8 @@ process.chdir(path.resolve(__dirname, '..'));
     ['visual', 'polish'],
     ['visual', 'rotation'],
     ['integration', 'galaxy'],
+    ['integration', 'centauri'],
+    ['visual', 'stellar-sky'],
     ['integration', 'exoplanets'],
     ['performance', 'catalog-expansion'],
     ['integration', 'galactic-dynamics'],

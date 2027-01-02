@@ -7,6 +7,8 @@ export const METERS_PER_AU = KM_PER_AU * 1000;
 export const SECONDS_PER_DAY = 86400;
 export const MILLISECONDS_PER_DAY = SECONDS_PER_DAY * 1000;
 export const DAYS_PER_JULIAN_YEAR = 365.25;
+// A um bilhão de anos, dois instantes consecutivos em Float64 distam cerca de 5 s.
+export const MAX_SCENARIO_DAYS = 1_000_000_000 * DAYS_PER_JULIAN_YEAR;
 export const LIGHT_YEARS_PER_PARSEC = 3.26156;
 export const LIGHT_KM_PER_SECOND = 299792.458;
 

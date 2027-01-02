@@ -49,7 +49,12 @@ const hits = [
 assert.equal(pickBody(hits, 500, 300).id, 'far');
 assert.equal(pickGalaxyObject(hits, 500, 300).id, 'near');
 assert.equal(pickBody(hits, 515, 300), undefined);
-const star = { id: 'alpha', name: 'Rigil Kentaurus', explorable: true };
+const star = {
+  id: 'alpha',
+  name: 'Rigil Kentaurus',
+  aliases: ['Alfa Centauri A'],
+  explorable: true,
+};
 const entries = indexCatalog([star, { id: 'sun', name: 'Sol' }], view.blackHole, () => null);
 assert.equal(searchCatalog(entries, ' ÁLFA ', 9).rows[0].star, star);
 assert.equal(searchCatalog(entries, '', 0).rows[0].star.id, 'sun');

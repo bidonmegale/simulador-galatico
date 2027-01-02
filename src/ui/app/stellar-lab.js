@@ -1,5 +1,6 @@
+import { currentStarLabel } from './donor-description.js';
 import { stellarAdjustments } from '../../domain/stars/adjustments.js';
-import { getExoplanets, getMainSequence } from '../../infrastructure/browser/services.js';
+import { getMainSequence } from '../../infrastructure/browser/services.js';
 import { predictAging, agingTrackPoint } from '../../domain/stars/aging.js';
 import { setupLaunch, encounterText } from './stellar-launch.js';
 import { setupBlackHoleLab, blackHoleText } from './black-hole-lab.js';
@@ -108,10 +109,9 @@ export function setupStellarLab({
   function stellarType(body, predicting, stage) {
     if (body.kind !== 'star') return kinds[body.kind];
     if (body.brown_dwarf) return 'Anã marrom';
-    if (predicting ? aging() : appliedProgress() > 0) return stage.phase;
-    if (predicting || state().stellar_experiment) return 'Estrela modificada';
-    const label = getExoplanets().stellarInfo(body).label;
-    return label === 'Não catalogada' ? kinds.star : label;
+    if (predicting ? aging() : appliedProgress() > 0 && !body.giant_initial_mass)
+      return stage.phase;
+    return currentStarLabel(body, state(), predicting);
   }
   let renderOverview;
   function showOverview(body, values, predicting, stage) {

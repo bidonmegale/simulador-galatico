@@ -94,6 +94,7 @@ export interface CelestialBody extends PhysicalBody {
   binary_companion?: true;
   /** Perfil subestelar da bancada. Também participa da gravidade e da radiação. */
   brown_dwarf?: true;
+  giant_initial_mass?: number;
   accretion?: Accretion;
   impact_origin?: { formed: number; birth_a?: number };
   tidal_heating?: { source: string; heat: number };

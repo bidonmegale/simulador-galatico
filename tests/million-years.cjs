@@ -22,6 +22,15 @@ for (const b of sim.state.bodies) {
 }
 sim.request('load', sim.request('state'));
 assert.equal(sim.state.time - before, 3652500000);
+// A data acumulada é independente do limite por salto.
+const oldSystem = sim.request('state');
+oldSystem.time = 990000000 * 365.25;
+sim.request('load', oldSystem);
+const atLimit = sim.request('time-jump', { years: 10000000 });
+assert.equal(atLimit.time, 1000000000 * 365.25);
+sim.request('load', atLimit);
+assert.throws(() => sim.request('time-jump', { years: 1 }), /limite acumulado/);
+assert.equal(sim.state.time, atLimit.time);
 const { formatSimulationDate } = require('../src/ui/app/calendar.js');
 const result = formatSimulationDate(3652500000, '2000-01-01T12:00:00Z');
 assert(result.date.includes('10002205'));

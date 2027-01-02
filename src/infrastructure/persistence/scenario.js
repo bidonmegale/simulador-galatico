@@ -5,7 +5,7 @@ import { advanceAccretion } from '../../domain/stars/accretion.js';
 import { compactKinds, activities } from '../../domain/stars/model.js';
 import { stellarMembers } from '../../domain/stars/stellar-pair.js';
 import { brownDwarfMass } from '../../domain/stars/merger.js';
-import { DAYS_PER_JULIAN_YEAR } from '../../core/physics/units.js';
+import { DAYS_PER_JULIAN_YEAR, MAX_SCENARIO_DAYS } from '../../core/physics/units.js';
 import {
   validateSimulationSpeed,
   validateNumber,
@@ -45,7 +45,7 @@ export function parseScenario(data, { collisions, lab, expeditions }) {
   )
     throw new Error('Cenário inválido.');
   const ids = new Set();
-  const time = validateNumber(data.time, 'Tempo', 0, 1e10);
+  const time = validateNumber(data.time, 'Tempo', 0, MAX_SCENARIO_DAYS);
   const bodies = data.bodies.map((b, index) => {
     if (!b || typeof b !== 'object') throw new Error('Corpo inválido.');
     const id = String(b.id || '').slice(0, 80);
@@ -137,6 +137,16 @@ export function parseScenario(data, { collisions, lab, expeditions }) {
       ...exoplanet,
       ...stellar,
       ...(b.binary_companion ? { binary_companion: true } : {}),
+      ...(b.kind === 'star' && b.giant_initial_mass != null
+        ? {
+            giant_initial_mass: validateNumber(
+              b.giant_initial_mass,
+              'Massa inicial da gigante',
+              mass,
+              600,
+            ),
+          }
+        : {}),
       ...(b.brown_dwarf ? { brown_dwarf: true } : {}),
       ...(b.accretion != null ? { accretion: parseAccretion(b, mass, time) } : {}),
       ...(b.environment != null ? { environment: lab.validate(b.environment, time) } : {}),
@@ -177,7 +187,7 @@ export function parseScenario(data, { collisions, lab, expeditions }) {
     reference_frame = {
       position: validateVector(reference_frame.position, 'Origem', 1e8),
       velocity: validateVector(reference_frame.velocity, 'Velocidade da origem', 1e4),
-      time: validateNumber(reference_frame.time, 'Época da origem', 0, 1e10),
+      time: validateNumber(reference_frame.time, 'Época da origem', 0, MAX_SCENARIO_DAYS),
     };
   }
   if (data.clock_version != null && data.clock_version !== 2)

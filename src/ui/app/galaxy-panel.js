@@ -32,6 +32,14 @@ export function createGalaxyPanel({
       distancePc = Math.hypot(...galaxyRenderer.position(star, days).map((v, k) => v - sun[k]));
     }
     const description = describeStar(star, distancePc, getGalaxyRenderer().PC_LY, number);
+    $('centauri-enter').hidden = !star.centauriComponent;
+    if (star.centauriComponent) {
+      description.kind =
+        'Alfa Centauri ' + star.centauriComponent + ' · Sistema triplo · ' + description.kind;
+      description.note =
+        'Rigil Kentaurus (A) e Toliman (B) formam o par interno. Próxima (C) tem dois planetas, b e d. ' +
+        description.note;
+    }
     $('galaxy-object-name').textContent = description.name;
     $('galaxy-object-kind').textContent = description.kind;
     $('galaxy-object-distance').textContent = description.distance;
@@ -66,7 +74,7 @@ export function createGalaxyPanel({
           ) +
           ' anos restantes'
       : '';
-    $('galaxy-enter-system').hidden = star.id !== 'sun' && !sample;
+    $('galaxy-enter-system').hidden = !!star.centauriComponent || (star.id !== 'sun' && !sample);
     $('galaxy-enter-system').textContent = sample
       ? `Explorar ${sample.name} · ${sample.planets.length} planetas ↗`
       : 'Entrar no Sistema Solar ↗';
@@ -138,14 +146,28 @@ export function createGalaxyPanel({
       dot.style.background = star.color;
       const name = document.createElement('span');
       name.className = 'name';
-      name.textContent = star.name;
+      const triple = star.centauriComponent === 'C';
+      name.textContent = triple ? 'Alfa Centauri' : star.name;
+      if (star.centauriComponent) {
+        const component = document.createElement('small');
+        component.className = 'system-badge';
+        component.textContent = triple
+          ? 'Sistema triplo · Próxima (C)'
+          : 'Alfa Centauri ' + star.centauriComponent + ' · Triplo';
+        name.append(component);
+      }
       if (planets.count) {
         const badge = document.createElement('small');
         badge.className = 'system-badge';
         badge.textContent =
           '◉ Explorável · ' + planets.count + (planets.count === 1 ? ' planeta' : ' planetas');
         name.append(badge);
-        button.setAttribute('aria-label', 'Localizar ' + star.name + ', sistema explorável');
+        button.setAttribute(
+          'aria-label',
+          'Localizar ' +
+            (triple ? 'Alfa Centauri, sistema triplo, Próxima' : star.name) +
+            ', sistema explorável',
+        );
       }
       const distance = document.createElement('span');
       distance.className = 'mass';

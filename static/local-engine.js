@@ -39,9 +39,10 @@
   const isHexColor = (x) => typeof x === 'string' && /^#[0-9a-f]{6}$/i.test(x);
 
   // Playback rate in simulated days per real second, shared by controls and saves.
+  const maxPlaybackDaysPerSecond = 1000;
   /** @param {unknown} value */
   function validateSimulationSpeed(value) {
-    return validateNumber(value, 'Velocidade', 0.1, 365);
+    return validateNumber(value, 'Velocidade', 0.1, maxPlaybackDaysPerSecond);
   }
 
   // Orbital state uses AU, days and solar masses. Body radii stay in km.
@@ -52,6 +53,8 @@
   const METERS_PER_AU = KM_PER_AU * 1000;
   const SECONDS_PER_DAY = 86400;
   const DAYS_PER_JULIAN_YEAR = 365.25;
+  // A um bilhão de anos, dois instantes consecutivos em Float64 distam cerca de 5 s.
+  const MAX_SCENARIO_DAYS = 1_000_000_000 * DAYS_PER_JULIAN_YEAR;
   const SOLAR_RADIUS_KM = 695700;
   const SOLAR_MASS_KG = 1.98847e30;
   const SOLAR_LUMINOSITY_W = 3.828e26;
@@ -1137,6 +1140,7 @@
       ].slice(-1e3),
     };
     Object.assign(star, result);
+    delete star.giant_initial_mass;
     if (captured.length) state.bodies = state.bodies.filter((body) => !captured.includes(body));
   }
 
@@ -1166,6 +1170,7 @@
     };
     Object.assign(star, explosion?.result ?? result);
     if (hit) {
+      delete star.giant_initial_mass;
       state.bodies = state.bodies.filter((b) => !removed.has(b.id));
       return;
     }
@@ -1231,6 +1236,7 @@
       supernova: report,
     };
     Object.assign(star, result);
+    delete star.giant_initial_mass;
   }
 
   /** @param {import('../../types/simulation').SimulationState} state
@@ -1247,6 +1253,7 @@
       kilonova: report,
     };
     Object.assign(star, result);
+    delete star.giant_initial_mass;
   }
 
   /** @import {CelestialBody, BlackHoleEncounter} from '../../types/simulation' */
@@ -1764,6 +1771,75 @@
 
   /** @import {CelestialBody} from '../../types/simulation' */
 
+  /** O catálogo não traz a massa do núcleo. Identificar estrelas expandidas
+   * pelo raio relativo à sequência principal e guardar a massa no início
+   * da remoção do envelope para que o limite não recue a cada passo.
+   * @param {CelestialBody} donor */
+  function donorStructure(donor) {
+    const { mass, giant_initial_mass: initial = mass } = donor;
+    const expanded =
+      donor.giant_initial_mass != null || donor.radius / SOLAR_RADIUS_KM >= 4 * mass ** 0.8;
+    if (expanded) {
+      // Cenários representativos, não uma relação massa inicial–final calibrada.
+      const core = initial < 2 ? Math.min(0.4, initial * 0.4) : initial * 0.3;
+      const exposed = mass <= core + 1e-12;
+      const type = initial < 2 ? 'heliumCore' : initial < 8 ? 'heliumStar' : 'massiveCore';
+      return {
+        type: exposed ? type : initial < 8 ? 'giant' : 'supergiant',
+        core,
+        exposed,
+        radiusPower: 0.1,
+        lightPower: 0,
+      };
+    }
+    const type =
+      mass < 0.5 ? 'redDwarf' : mass < 1.5 ? 'solar' : mass < 8 ? 'intermediate' : 'massive';
+    const lightPower = mass < 0.43 ? 2.3 : mass < 2 ? 4 : mass < 20 ? 3.5 : 1.5;
+    return { type, core: 0, exposed: false, radiusPower: mass < 1.5 ? 0.8 : 0.57, lightPower };
+  }
+
+  /** Transbordamento progressivo fora do limite de ruptura. A escala
+   * de Kelvin–Helmholtz GM²/(RL) limita a taxa térmica. O peso quadrático
+   * suaviza a entrada em contato sem impor um prazo para esgotar a estrela.
+   * @param {CelestialBody} donor
+   * @param {number} filling */
+  function overflowPerDay(donor, filling) {
+    if (filling <= 1 || donorStructure(donor).exposed) return 0;
+    const thermalDays =
+      (GRAVITATIONAL_CONSTANT_SI * (donor.mass * SOLAR_MASS_KG) ** 2) /
+      (donor.radius * 1000 * luminositySolar(donor) * SOLAR_LUMINOSITY_W * SECONDS_PER_DAY);
+    return (donor.mass / thermalDays) * Math.min(1, (filling - 1) ** 2);
+  }
+
+  /** @param {CelestialBody} donor
+   * @param {ReturnType<typeof donorStructure>} structure
+   * @param {number} previousMass */
+  function updateDonor(donor, structure, previousMass) {
+    const ratio = donor.mass / previousMass;
+    if (structure.core) donor.giant_initial_mass ??= previousMass;
+    const { exposed, type } = donorStructure(donor);
+    if (exposed) {
+      // Fotosfera representativa após o desprendimento do envelope.
+      const radiusSolar = type === 'heliumCore' ? 0.05 : 0.25 * donor.mass ** 0.6;
+      donor.radius = radiusSolar * SOLAR_RADIUS_KM;
+      donor.luminosity_solar = photosphereLuminosity(
+        radiusSolar,
+        type === 'heliumCore' ? 20000 : 50000,
+      );
+    } else {
+      donor.radius = Math.max(0.001, donor.radius * ratio ** structure.radiusPower);
+      donor.luminosity_solar = luminositySolar(donor) * ratio ** structure.lightPower;
+    }
+    donor.color = stellarColor(
+      '',
+      donor.luminosity_solar,
+      donor.radius / SOLAR_RADIUS_KM,
+      donor.color,
+    );
+  }
+
+  /** @import {CelestialBody} from '../../types/simulation' */
+
   const windSpeed = kmPerSecondToAuPerDay(400);
   const solarWindPerDay = 1e-14 / DAYS_PER_JULIAN_YEAR;
 
@@ -1795,9 +1871,7 @@
     const focusAu = (2 * G * hole.mass) / relativeSpeed ** 2;
     const fraction = Math.min(1, ((focusAu / (2 * distanceAu)) ** 2 * relativeSpeed) / windSpeed);
     const wind = donor.mass * solarWindPerDay * fraction;
-    // Escala de jogo para o transbordamento. A taxa cresce suavemente e
-    // fica limitada a 0,1% da massa por dia até a ruptura.
-    const overflow = donor.mass * Math.min(0.001, 0.01 * Math.max(0, filling - 1) ** 2);
+    const overflow = overflowPerDay(donor, filling);
     return { donor, hole, onsetAu, filling, rate: wind + overflow, overflow };
   }
 
@@ -1861,19 +1935,22 @@
     if (includePlanets) flows.push(...planetaryFeeding(bodies));
     for (const { donor, hole, rate, overflow, filling } of flows) {
       const planet = donor.kind !== 'star';
+      const structure = planet ? null : donorStructure(donor);
       const minimum = planet
         ? donor.mass * Math.max(Number.EPSILON, (0.001 / donor.radius) ** (1 / planetExponent))
-        : 0.001;
+        : Math.max(0.001, structure && overflow ? structure.core : 0);
       const quantum = 2 ** (Math.floor(Math.log2(Math.max(hole.mass, donor.mass))) - 52);
       // Reservar apenas incrementos representáveis. Sem este limite, uma
       // lua menor que o último bit do receptor poderia abastecê-lo sem encolher.
       const capacity =
         Math.floor(Math.min(donor.mass - minimum, 600 - hole.mass) / quantum) * quantum;
       // Nos saltos, limitar a perda à contração necessária para encerrar o
-      // transbordamento. A resposta R ∝ M^0,8 é apenas ilustrativa.
+      // transbordamento com o lóbulo instantâneo.
       const available = Math.min(
         capacity,
-        !planet && overflow ? donor.mass * (1 - filling ** (-1 / 0.8)) : donor.mass,
+        structure && overflow
+          ? donor.mass * (1 - filling ** (-1 / structure.radiusPower))
+          : donor.mass,
       );
       const supplied = Math.min(
         available,
@@ -1887,17 +1964,19 @@
       const credit = supplied + (hole.accretion?.pending ?? 0);
       const amount = Math.floor(Math.min(credit, capacity) / quantum) * quantum;
       if (amount > 0) {
-        const ratio = (donor.mass - amount) / donor.mass;
+        const previousMass = donor.mass;
         for (let k = 0; k < 3; k++)
           hole.velocity[k] +=
             ((donor.velocity[k] - hole.velocity[k]) * amount) / (hole.mass + amount);
         hole.mass += amount;
         donor.mass -= amount;
         if (planet) {
-          donor.radius = Math.max(0.001, donor.radius * ratio ** planetExponent);
-        } else if (overflow) {
-          donor.radius = Math.max(0.001, donor.radius * ratio ** 0.8);
-          donor.luminosity_solar = luminositySolar(donor) * ratio ** 1.6;
+          donor.radius = Math.max(
+            0.001,
+            donor.radius * (donor.mass / previousMass) ** planetExponent,
+          );
+        } else if (structure && overflow) {
+          updateDonor(donor, structure, previousMass);
         }
       }
       // Aproximar a oferta como contínua durante o intervalo. A parcela
@@ -2368,7 +2447,8 @@
   function* advanceYearSteps(simulation, years, lab, nowMilliseconds) {
     const days = years * DAYS_PER_JULIAN_YEAR;
     const end = simulation.state.time + days;
-    if (end > 1e10) throw new Error('O salto ultrapassa o limite de tempo do cenário.');
+    if (end > MAX_SCENARIO_DAYS)
+      throw new Error('O salto ultrapassa o limite acumulado de 1 bilhão de anos do cenário.');
     const system = stellarSystem(simulation.state.bodies);
     if (system && stellarEncounters(system.stars).length)
       throw new Error('Avance em dias até resolver o encontro das estrelas antes de saltar em anos.');
@@ -2579,7 +2659,7 @@
     )
       throw new Error('Cenário inválido.');
     const ids = new Set();
-    const time = validateNumber(data.time, 'Tempo', 0, 1e10);
+    const time = validateNumber(data.time, 'Tempo', 0, MAX_SCENARIO_DAYS);
     const bodies = data.bodies.map((b, index) => {
       if (!b || typeof b !== 'object') throw new Error('Corpo inválido.');
       const id = String(b.id || '').slice(0, 80);
@@ -2671,6 +2751,16 @@
         ...exoplanet,
         ...stellar,
         ...(b.binary_companion ? { binary_companion: true } : {}),
+        ...(b.kind === 'star' && b.giant_initial_mass != null
+          ? {
+              giant_initial_mass: validateNumber(
+                b.giant_initial_mass,
+                'Massa inicial da gigante',
+                mass,
+                600,
+              ),
+            }
+          : {}),
         ...(b.brown_dwarf ? { brown_dwarf: true } : {}),
         ...(b.accretion != null ? { accretion: parseAccretion(b, mass, time) } : {}),
         ...(b.environment != null ? { environment: lab.validate(b.environment, time) } : {}),
@@ -2711,7 +2801,7 @@
       reference_frame = {
         position: validateVector(reference_frame.position, 'Origem', 1e8),
         velocity: validateVector(reference_frame.velocity, 'Velocidade da origem', 1e4),
-        time: validateNumber(reference_frame.time, 'Época da origem', 0, 1e10),
+        time: validateNumber(reference_frame.time, 'Época da origem', 0, MAX_SCENARIO_DAYS),
       };
     }
     if (data.clock_version != null && data.clock_version !== 2)
@@ -3385,7 +3475,18 @@
             const speed = Number.isFinite(requested)
               ? Math.max(0, Math.min(this.state.speed, requested))
               : this.state.speed;
-            if (!this.state.paused) this.advance(Math.max(0, elapsed) * speed, this.onPlaybackStep);
+            if (!this.state.paused) {
+              let remaining = Math.max(0, elapsed) * speed;
+              // Em grupos pequenos, órbitas de cinco dias exigem cerca de
+              // 1.500 passos por mês. Limitar a cinco lotes por atualização
+              // (150 ms a 1.000 dias/s), sem aumentar o passo da física.
+              const batches = this.state.bodies.length <= 8 ? Math.ceil(remaining / 30) : 1;
+              for (let i = 0; i < batches && remaining > 1e-10; i++) {
+                const advanced = this.advance(remaining, this.onPlaybackStep);
+                if (advanced <= 1e-12) break;
+                remaining -= advanced;
+              }
+            }
             break;
           }
           case 'control': {

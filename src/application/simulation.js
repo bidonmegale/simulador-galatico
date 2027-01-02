@@ -215,7 +215,18 @@ export function createSimulation({
           const speed = Number.isFinite(requested)
             ? Math.max(0, Math.min(this.state.speed, requested))
             : this.state.speed;
-          if (!this.state.paused) this.advance(Math.max(0, elapsed) * speed, this.onPlaybackStep);
+          if (!this.state.paused) {
+            let remaining = Math.max(0, elapsed) * speed;
+            // Em grupos pequenos, órbitas de cinco dias exigem cerca de
+            // 1.500 passos por mês. Limitar a cinco lotes por atualização
+            // (150 ms a 1.000 dias/s), sem aumentar o passo da física.
+            const batches = this.state.bodies.length <= 8 ? Math.ceil(remaining / 30) : 1;
+            for (let i = 0; i < batches && remaining > 1e-10; i++) {
+              const advanced = this.advance(remaining, this.onPlaybackStep);
+              if (advanced <= 1e-12) break;
+              remaining -= advanced;
+            }
+          }
           break;
         }
         case 'control': {

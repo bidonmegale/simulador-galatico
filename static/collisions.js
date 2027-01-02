@@ -14,6 +14,8 @@
   const KM_PER_AU = 149597870.7;
   const SECONDS_PER_DAY = 86400;
   const DAYS_PER_JULIAN_YEAR = 365.25;
+  // A um bilhão de anos, dois instantes consecutivos em Float64 distam cerca de 5 s.
+  const MAX_SCENARIO_DAYS = 1_000_000_000 * DAYS_PER_JULIAN_YEAR;
   const SOLAR_RADIUS_KM = 695700;
   const SOLAR_MASS_KG = 1.98847e30;
   const GRAVITATIONAL_CONSTANT_SI = 6.6743e-11; // m³ / (kg × s²)
@@ -1096,6 +1098,7 @@
             a.radius = Math.cbrt(a.radius ** 3 + b.radius ** 3);
           a.mass = total;
         }
+        delete a.giant_initial_mass;
         if (a.brown_dwarf && !brownDwarfMass(a.mass)) delete a.brown_dwarf;
         if (a.parent === a.id || a.parent === b.id) delete a.parent;
         // Preserve a launched world's satellites instead of deleting their mass.
@@ -1413,7 +1416,12 @@
       )
         throw new Error('Detritos inválidos.');
       for (const key of ['born', 'settle', 'condense'])
-        if (typeof d[key] !== 'number' || !Number.isFinite(d[key]) || d[key] < 0 || d[key] > 1e10)
+        if (
+          typeof d[key] !== 'number' ||
+          !Number.isFinite(d[key]) ||
+          d[key] < 0 ||
+          d[key] > (key === 'born' ? MAX_SCENARIO_DAYS : 1e10)
+        )
           throw new Error('Tempo dos detritos inválido.');
       if (d.settle <= 0 || d.condense <= 0) throw new Error('Evolução dos detritos inválida.');
       if (

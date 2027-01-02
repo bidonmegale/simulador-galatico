@@ -1,3 +1,4 @@
+import { speedPercent } from './numeric-controls.js';
 import { isKilonovaContact } from '../../domain/stars/kilonova.js';
 
 export function createSimulationController({
@@ -261,7 +262,7 @@ export function createSimulationController({
     );
     $('speed-value').textContent = `${number(simulationSession.snapshot.speed, 1)} dias / s`;
     if (document.activeElement !== $('speed'))
-      $('speed').value = (Math.log(simulationSession.snapshot.speed / 0.1) / Math.log(3650)) * 100;
+      $('speed').value = speedPercent(simulationSession.snapshot.speed);
     updateAdaptiveTime();
     $('engine').textContent = simulationSession.snapshot.engine;
     $('energy').textContent = `ΔE/E ${simulationSession.snapshot.energy_error.toExponential(1)}`;

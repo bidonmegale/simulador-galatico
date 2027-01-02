@@ -305,6 +305,7 @@ module.exports = (async () => {
   assert(element('galaxy-object-kind').textContent.includes('HYG'));
   assert(element('galaxy-object-distance').textContent.includes('anos-luz'));
   assert.equal(vm.runInContext('galaxyRenderer.camera.anchor', sandbox), 'hyg-named-0');
+  assert.equal(element('centauri-enter').hidden, true);
   element('galaxy-search').value = 'alpha centauri';
   element('galaxy-search').oninput();
   assert.equal(element('galaxy-star-list').children.length, 3);
@@ -324,6 +325,8 @@ module.exports = (async () => {
   assert(element('galaxy-object-kind').textContent.includes('SIMBAD'));
   assert.equal(element('galaxy-object-spectrum').textContent, 'M5.5Ve');
   assert(element('galaxy-object-distance').textContent.includes('4,25'));
+  assert.equal(element('centauri-enter').hidden, false);
+  assert(element('galaxy-object-kind').textContent.includes('Sistema triplo'));
   element('galaxy-search').value = '';
   element('galaxy-search').oninput();
   const pinchBefore = vm.runInContext('galaxyRenderer.camera.targetDistance', sandbox);
@@ -1155,29 +1158,93 @@ module.exports = (async () => {
   for (const system of sample) {
     if (vm.runInContext('viewMode', sandbox) !== 'galaxy') element('open-galaxy').onclick();
     vm.runInContext('selectGalaxyStar(' + JSON.stringify(system.star_id) + ')', sandbox);
-    assert.equal(element('galaxy-enter-system').hidden, false);
+    const triple = system.star_id === 'simbad-proxima-centauri';
+    const title = triple ? 'Alfa Centauri' : system.name;
+    const enter = element(triple ? 'centauri-enter' : 'galaxy-enter-system');
+    assert.equal(enter.hidden, false);
     assert.equal(element('galaxy-system-details').hidden, false);
     const phaseBefore = vm.runInContext('galaxyDays()', sandbox);
-    await element('galaxy-enter-system').onclick();
+    if (triple) {
+      element('real-scale').onchange({ target: { checked: false } });
+      vm.runInContext("selectGalaxyStar('hyg-named-3')", sandbox);
+      assert.equal(enter.hidden, false);
+    }
+    await enter.onclick();
+    if (triple) {
+      frames.shift()(9000);
+      assert.equal(element('stellar-view').hidden, false);
+      const markers = JSON.parse(vm.runInContext('JSON.stringify(hits)', sandbox));
+      assert.equal(markers.length, 3);
+      for (const marker of markers) {
+        assert(
+          markers.every(
+            (other) =>
+              marker === other ||
+              Math.hypot(marker.x - other.x, marker.y - other.y) > marker.r + other.r,
+          ),
+        );
+      }
+      const proxima = markers.find((m) => m.id === 'stellar-companion-2');
+      element('universe').listeners.wheel[0]({
+        deltaY: -50,
+        clientX: proxima.x,
+        clientY: proxima.y,
+        preventDefault() {},
+      });
+      frames.shift()(9050);
+      assert.equal(element('stellar-view').value, proxima.id);
+      assert(vm.runInContext('adaptiveSpeedLimit(state)<1', sandbox));
+      const local = JSON.parse(vm.runInContext('JSON.stringify(hits)', sandbox));
+      assert.equal(local.length, 5);
+      assert(
+        local.every(
+          (point) =>
+            point.x > 0 &&
+            point.y > 0 &&
+            point.x < sandbox.window.innerWidth &&
+            point.y < sandbox.window.innerHeight,
+        ),
+      );
+      vm.runInContext('zoom(10)', sandbox);
+      frames.shift()(9070);
+      assert.equal(element('stellar-view').value, 'all');
+      vm.runInContext("selectBody('stellar-companion-2')", sandbox);
+      assert.equal(element('explore-planets').hidden, false);
+      element('explore-planets').onclick();
+      frames.shift()(9080);
+      assert.equal(element('stellar-view').value, proxima.id);
+      for (const mode of ['pair', 'stellar-companion-2', 'all']) {
+        element('stellar-view').value = mode;
+        element('stellar-view').onchange();
+        frames.shift()(9100);
+        if (mode === 'stellar-companion-2')
+          assert(
+            vm.runInContext("hits.some(h=>h.id==='simbad-proxima-centauri-planet-0')", sandbox),
+          );
+      }
+    }
     assert(
       Math.abs(vm.runInContext('galaxyDays()', sandbox) - phaseBefore) < 1e-8,
       'Switching systems must preserve the galactic phase',
     );
     assert.equal(vm.runInContext('viewMode', sandbox), 'solar');
     assert.equal(vm.runInContext('state.system_id', sandbox), system.star_id);
-    assert.equal(vm.runInContext('state.bodies.length', sandbox), system.planets.length + 1);
-    assert.equal(element('system-title').textContent, 'Sistema de ' + system.name);
+    assert.equal(
+      vm.runInContext('state.bodies.length', sandbox),
+      system.planets.length + (triple ? 3 : 1),
+    );
+    assert.equal(element('system-title').textContent, 'Sistema de ' + title);
     assert.equal(element('back-solar').textContent, '← Galáxia');
     assert.equal(element('system-nav').hidden, false);
-    const id = vm.runInContext('state.bodies[1].id', sandbox);
+    const id = vm.runInContext("state.bodies.find(body=>body.kind==='planet').id", sandbox);
     vm.runInContext('selectBody(' + JSON.stringify(id) + ')', sandbox);
-    assert.equal(element('back-solar').textContent, '← ' + system.name);
+    assert.equal(element('back-solar').textContent, '← ' + title);
     element('back-solar').onclick();
     assert.equal(vm.runInContext('viewMode', sandbox), 'solar');
     assert.equal(element('back-solar').textContent, '← Galáxia');
     element('back-solar').onclick();
     assert.equal(vm.runInContext('viewMode', sandbox), 'galaxy');
-    await element('galaxy-enter-system').onclick();
+    await enter.onclick();
     vm.runInContext('selectBody(' + JSON.stringify(id) + ')', sandbox);
     assert(
       element('object-data').children.some(
@@ -1241,7 +1308,7 @@ module.exports = (async () => {
     sandbox.playbackPause = paused;
     await vm.runInContext("api('control',{paused:playbackPause,speed:7.25})", sandbox);
     vm.runInContext("home();enterGalaxy();selectGalaxyStar('simbad-proxima-centauri')", sandbox);
-    await element('galaxy-enter-system').onclick();
+    await element('centauri-enter').onclick();
     const checkPlayback = (speed = 7.25) => {
       assert.equal(vm.runInContext('state.paused', sandbox), paused);
       assert.equal(vm.runInContext('state.speed', sandbox), speed);
@@ -1251,7 +1318,36 @@ module.exports = (async () => {
       );
     };
     await new Promise(setImmediate);
-    checkPlayback(35);
+    checkPlayback(400);
+    frames.shift()(clockNow + 1000);
+    const pairMarkers = () =>
+      JSON.parse(
+        vm.runInContext(
+          "JSON.stringify(hits.filter(h=>h.id==='sun'||h.id==='stellar-companion-1'))",
+          sandbox,
+        ),
+      );
+    const initialPair = pairMarkers();
+    assert.equal(initialPair.length, 2);
+    const overviewLimit = vm.runInContext('adaptiveSpeedLimit(state)', sandbox);
+    assert.equal(overviewLimit, 400);
+    const entryTime = vm.runInContext('state.time', sandbox);
+    for (let tick = 0; tick < 20; tick++) {
+      clockNow += 100;
+      await vm.runInContext("api('state')", sandbox);
+    }
+    frames.shift()(clockNow + 1000);
+    for (const start of initialPair) {
+      const end = pairMarkers().find((marker) => marker.id === start.id);
+      const pixels = Math.hypot(end.x - start.x, end.y - start.y);
+      assert(paused ? pixels < 0.01 : pixels > 2, String(pixels));
+    }
+    const advanced = vm.runInContext('state.time', sandbox) - entryTime;
+    if (paused) assert.equal(advanced, 0);
+    else assert(Math.abs(advanced - 2 * overviewLimit) < 1e-6, String(advanced));
+    element('adaptive-time').onchange({ target: { checked: false } });
+    assert.equal(vm.runInContext('adaptiveSpeedLimit(state)', sandbox), 400);
+    element('adaptive-time').onchange({ target: { checked: true } });
     vm.runInContext('selectBody(state.bodies.find(b=>b.kind==="planet").id)', sandbox);
     await new Promise(setImmediate);
     checkPlayback(2);
@@ -1310,7 +1406,7 @@ module.exports = (async () => {
     checkPlayback();
     vm.runInContext('home()', sandbox);
     await new Promise(setImmediate);
-    checkPlayback(35);
+    checkPlayback(400);
     await vm.runInContext("api('control',{speed:7.25})", sandbox);
     vm.runInContext('enterGalaxy()', sandbox);
     checkPlayback();
@@ -1328,7 +1424,7 @@ module.exports = (async () => {
     checkPlayback(35);
   }
   console.log(
-    'Playback navigation OK: 35 days/s in stellar systems, 2 days/s on planets, preserved manual pause, and custom speed retained in the laboratory, surface, aiming and undo.',
+    'Playback navigation OK: 400 days/s in Alpha Centauri, 35 days/s in the Solar System, 2 days/s on planets, preserved manual pause, and custom speed retained in the laboratory, surface, aiming and undo.',
   );
   // At 365 days/s two polls can span most of Mercury's orbit.
   const evaluate = (code) => vm.runInContext(code, sandbox);
@@ -1751,8 +1847,12 @@ module.exports = Promise.resolve(module.exports)
         changeBinary('mass', '100');
         changeBinary('separation', '0.06');
         assert.match(feeding.textContent, /Captura de vento estelar.*[\s\S]*kg\/s/);
+        assert.match(feeding.textContent, /Sem transbordamento/);
         changeBinary('separation', '0.04');
         assert.match(feeding.textContent, /Transbordamento de Roche/);
+        assert.match(feeding.textContent, /M☉\/ano/);
+        assert.match(feeding.textContent, /Anã amarela · G.*esfria.*supernova/);
+        assert.match(feeding.textContent, /Destino possível · Anã branca.*gigante vermelha/);
         changeBinary('mass', '5');
         changeBinary('separation', '0.12');
         changeBinary('speed', '0.32');
@@ -1794,6 +1894,9 @@ module.exports = Promise.resolve(module.exports)
         };
         const reading = (key) => Number(element('stellar-' + key).value);
         assert(!element('stellar-mass').disabled);
+        drag('temperature', 4894.8);
+        assert.equal(readings()[1], 'Anã laranja · K');
+        element('stellar-reset').onclick();
         drag('radius', 1.2);
         assert.equal(reading('mass'), 1);
         assert.equal(reading('temperature'), 5772);

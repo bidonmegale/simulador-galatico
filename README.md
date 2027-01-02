@@ -14,6 +14,8 @@ Explore a Via Láctea, altere as órbitas de planetas e acompanhe o que acontece
 2. Na **Galáxia**, procure o Sol ou um dos 4.783 sistemas extrasolares do catálogo e clique em **Explorar**.
 3. Abra o **Laboratório Planetário** para planetas e luas ou o **Laboratório Estelar** para estrelas. Em seguida, escolha **Experimentos**.
 
+Para conhecer [Alfa Centauri](docs/manual/README.md#alfa-centauri), procure o nome na Galáxia, selecione uma das três estrelas e clique em **Explorar Alfa Centauri**. Aproxime o zoom sobre Próxima ou selecione a estrela e clique em **Ver planetas** para acompanhar b e d com o par A+B ao fundo.
+
 O jogo completo precisa de WebGL. Se aparecer o aviso de vídeo, confira a aceleração gráfica do navegador. Planetas, luas e anéis ficam iluminados por inteiro, sem sombras, em qualquer orientação.
 
 | Ação | Controle |

@@ -13,6 +13,7 @@ import {
 import {
   G,
   DAYS_PER_JULIAN_YEAR,
+  MAX_SCENARIO_DAYS,
   METERS_PER_AU,
   SOLAR_LUMINOSITY_W,
 } from '../core/physics/units.js';
@@ -164,7 +165,8 @@ export function jumpOrbits(simulation, days, landings) {
 export function* advanceYearSteps(simulation, years, lab, nowMilliseconds) {
   const days = years * DAYS_PER_JULIAN_YEAR;
   const end = simulation.state.time + days;
-  if (end > 1e10) throw new Error('O salto ultrapassa o limite de tempo do cenário.');
+  if (end > MAX_SCENARIO_DAYS)
+    throw new Error('O salto ultrapassa o limite acumulado de 1 bilhão de anos do cenário.');
   const system = stellarSystem(simulation.state.bodies);
   if (system && stellarEncounters(system.stars).length)
     throw new Error('Avance em dias até resolver o encontro das estrelas antes de saltar em anos.');

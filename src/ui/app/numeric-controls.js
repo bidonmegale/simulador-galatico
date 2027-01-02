@@ -1,6 +1,18 @@
+import { maxPlaybackDaysPerSecond } from '../../core/validation.js';
 import { KM_PER_AU, SOLAR_RADIUS_KM } from '../../core/physics/units.js';
 import { adjustBodySize, adjustComposition } from '../../domain/planets/adjustments.js';
 import { compactKinds } from '../../domain/stars/model.js';
+
+const minimumSpeed = 0.1;
+const speedRatio = maxPlaybackDaysPerSecond / minimumSpeed;
+
+export function speedFromPercent(percent) {
+  return minimumSpeed * speedRatio ** (percent / 100);
+}
+
+export function speedPercent(daysPerSecond) {
+  return (100 * Math.log(daysPerSecond / minimumSpeed)) / Math.log(speedRatio);
+}
 
 // Os demais limites vêm dos próprios campos, inclusive ao trocar unidades.
 const limits = {

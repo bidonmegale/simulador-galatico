@@ -1,3 +1,4 @@
+import { MAX_SCENARIO_DAYS } from '../../core/physics/units.js';
 function validateBody(body) {
   const fields = {};
   if (body.lunar_contacts != null) {
@@ -119,7 +120,12 @@ function validateBody(body) {
     )
       throw new Error('Detritos inválidos.');
     for (const key of ['born', 'settle', 'condense'])
-      if (typeof d[key] !== 'number' || !Number.isFinite(d[key]) || d[key] < 0 || d[key] > 1e10)
+      if (
+        typeof d[key] !== 'number' ||
+        !Number.isFinite(d[key]) ||
+        d[key] < 0 ||
+        d[key] > (key === 'born' ? MAX_SCENARIO_DAYS : 1e10)
+      )
         throw new Error('Tempo dos detritos inválido.');
     if (d.settle <= 0 || d.condense <= 0) throw new Error('Evolução dos detritos inválida.');
     if (

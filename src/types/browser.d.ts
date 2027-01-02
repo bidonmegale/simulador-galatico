@@ -1,6 +1,33 @@
+interface CentauriStar {
+  id: string;
+  mass_solar: number;
+  radius_solar: number;
+  luminosity_solar: number;
+}
+
+interface CentauriOrbit {
+  period_years: number;
+  eccentricity: number;
+  periastron_year: number;
+  inclination_deg: number;
+  node_deg: number;
+  argument_deg: number;
+}
+
 // Forma dos campos consumidos pelo jogo. Carregar o catálogo de 16 MB no
 // compilador faria a verificação depender de cada estrela individual.
 interface StarCatalog {
+  alpha_centauri: {
+    source_url: string;
+    epoch_year: number;
+    components: {
+      A: CentauriStar;
+      B: CentauriStar;
+      C: { id: string; mass_solar: number };
+    };
+    inner_ab: CentauriOrbit;
+    outer_ab_c: CentauriOrbit;
+  };
   stars: {
     id: string;
     name: string;

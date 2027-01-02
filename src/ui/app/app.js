@@ -1,3 +1,4 @@
+import { isCentauri } from './centauri.js';
 import { installNumericControls } from './numeric-controls.js';
 import { setupStellarLab } from './stellar-lab.js';
 import {
@@ -54,7 +55,10 @@ export function startApplication() {
 
   const galaxyDays = () => (simulationSession.snapshot?.time || 0) + galaxyState.galaxyTimeOffset;
   const exoplanetSystem = (id) => getExoplanets()?.get(id);
-  const currentSystemName = () => exoplanetSystem(simulationSession.snapshot?.system_id)?.name;
+  const currentSystemName = () =>
+    isCentauri(simulationSession.snapshot)
+      ? 'Alfa Centauri'
+      : exoplanetSystem(simulationSession.snapshot?.system_id)?.name;
   const galaxyViewOptions = { labels: true, orbits: false };
 
   const number = (n, digits = 2) =>
@@ -225,6 +229,7 @@ export function startApplication() {
   });
 
   const { renderSurface, ringExtent, observeSite, observatoryFrame } = createObservatoryController({
+    sceneState,
     skyHost,
     surfaceState,
     simulationSession,

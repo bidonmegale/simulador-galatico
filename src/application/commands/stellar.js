@@ -29,6 +29,7 @@ export function applyStellarExperiment(state, input) {
     ].slice(-1000),
   };
   Object.assign(star, result);
+  delete star.giant_initial_mass;
   if (captured.length) state.bodies = state.bodies.filter((body) => !captured.includes(body));
 }
 
@@ -58,6 +59,7 @@ export function launchAtStar(state, input) {
   };
   Object.assign(star, explosion?.result ?? result);
   if (hit) {
+    delete star.giant_initial_mass;
     state.bodies = state.bodies.filter((b) => !removed.has(b.id));
     return;
   }
@@ -123,6 +125,7 @@ export function explodeStar(state, input) {
     supernova: report,
   };
   Object.assign(star, result);
+  delete star.giant_initial_mass;
 }
 
 /** @param {import('../../types/simulation').SimulationState} state
@@ -139,4 +142,5 @@ export function mergeNeutronStars(state, input) {
     kilonova: report,
   };
   Object.assign(star, result);
+  delete star.giant_initial_mass;
 }

@@ -2,6 +2,30 @@
 (function () {
   'use strict';
 
+  /** @import { Vector3 } from '../../types/simulation' */
+
+  /**
+   * Array.map preserva as três coordenadas, mas o tipo padrão perde o tamanho da tupla.
+   * @param {Vector3} vector
+   * @param {(component:number, axis:number)=>number} transform
+   * @returns {Vector3}
+   */
+  function mapVector(vector, transform) {
+    return /** @type {Vector3} */ (vector.map(transform));
+  }
+
+  /** @param {readonly number[]} a
+   * @param {readonly number[]} b */
+  const dot = (a, b) => a.reduce((sum, component, axis) => sum + component * b[axis], 0);
+  /** @param {Vector3} a
+   * @param {Vector3} b
+   * @returns {Vector3} */
+  const cross = (a, b) => [
+    a[1] * b[2] - a[2] * b[1],
+    a[2] * b[0] - a[0] * b[2],
+    a[0] * b[1] - a[1] * b[0],
+  ];
+
   // Orbital state uses AU, days and solar masses. Body radii stay in km.
   // See docs/tecnica/unidades.md for reference values and compatibility rounding.
   const G = 0.0002959122082855911; // AU³ / (solar mass × day²)
@@ -11,6 +35,8 @@
   const SECONDS_PER_DAY = 86400;
   const MILLISECONDS_PER_DAY = SECONDS_PER_DAY * 1000;
   const DAYS_PER_JULIAN_YEAR = 365.25;
+  // A um bilhão de anos, dois instantes consecutivos em Float64 distam cerca de 5 s.
+  const MAX_SCENARIO_DAYS = 1_000_000_000 * DAYS_PER_JULIAN_YEAR;
   const LIGHT_KM_PER_SECOND = 299792.458;
 
   const EARTH_RADIUS_KM = 6371;
@@ -46,39 +72,6 @@
     return (auPerDay * METERS_PER_AU) / SECONDS_PER_DAY;
   }
 
-  // Margem de jogo para corpos comuns. A densidade relativa à Terra varia
-  // com massa / raio³. Só deslocamos a outra barra ao sair dessa faixa.
-  function adjustBodySize(key, value, start, limits) {
-    const clamp = (number, low, high) => Math.max(low, Math.min(high, number));
-    const margin = 16;
-    if (key === 'radius') {
-      if (start.mass === 0) return { mass: 0 };
-      const volume = (value / EARTH_RADIUS_KM) ** 3;
-      return {
-        mass: clamp(
-          clamp(start.mass, volume / margin, volume * margin),
-          limits.minMass,
-          limits.maxMass,
-        ),
-      };
-    }
-    if (value === 0) return { radius: start.radius };
-    const radius = EARTH_RADIUS_KM * Math.cbrt(value);
-    const factor = Math.cbrt(margin);
-    return {
-      radius: clamp(clamp(start.radius, radius / factor, radius * factor), 0.001, limits.maxRadius),
-    };
-  }
-
-  function adjustComposition(key, value, start) {
-    const [first, second] = Object.keys(start).filter((name) => name !== key);
-    const total = start[first] + start[second];
-    const remaining = 100 - value;
-    const share = total > 0 ? start[first] / total : 0.5;
-    const portion = Number((remaining * share).toFixed(6));
-    return { [first]: portion, [second]: Number((remaining - portion).toFixed(6)) };
-  }
-
   /** @template T
    * @param {T} value
    * @returns {T} */
@@ -100,6 +93,9 @@
       throw new Error(`${label}: valor fora do intervalo ${min} a ${max}.`);
     return n;
   };
+
+  // Playback rate in simulated days per real second, shared by controls and saves.
+  const maxPlaybackDaysPerSecond = 1000;
 
   /** @type {Record<string,string>} */
   const colors$1 = {
@@ -399,735 +395,6 @@
     return { result, captured };
   }
 
-  // Os demais limites vêm dos próprios campos, inclusive ao trocar unidades.
-  const limits = {
-    'stellar-period': [0.001, 1e8],
-    'binary-mass': [0.001, 600],
-    'binary-radius': [1e-6, 1e9 / SOLAR_RADIUS_KM],
-    'binary-temperature': [1, 1e7],
-    'binary-separation': [0.0001, 1000],
-    'binary-phase': [-360, 360],
-    'shot-speed': [1, 10000],
-    'shot-direction': [-360, 360],
-    'shot-mass': [1e-15, 4000],
-    'shot-radius': [0.001, 200000],
-  };
-
-  const binaryCurves = new WeakMap();
-
-  function numericBounds(field, key) {
-    const curve = binaryCurves.get(field);
-    if (curve) {
-      const dimension = key.slice('binary-'.length);
-      return [10 ** curve.min(dimension), 10 ** curve.max(dimension)];
-    }
-    if (key === 'lab-sphere-layer') {
-      const kgPerMeter = Number(field.dataset.kgPerMeter) || 1;
-      return [1 / kgPerMeter, 1e30 / kgPerMeter];
-    }
-    if (limits[key]) return limits[key];
-    if (field.min !== '') return [+field.min, +field.max];
-    const moonPosition = ['x', 'y', 'z'].includes(key) && field.form.elements.kind.value === 'moon';
-    const extent = moonPosition ? 10000 * KM_PER_AU : 10000;
-    return [-extent, extent];
-  }
-
-  function numericScale(field) {
-    const key = field.id || field.name;
-    const [min, max] = numericBounds(field, key);
-    const step = field.step === 'any' ? 0 : Number(field.step || 1);
-    // Escala simétrica nas coordenadas e velocidades, com zero no centro.
-    const signed = min <= -1e4;
-    const log = min > 0 && max / min >= 500;
-    const offset =
-      key === 'mass' ? 1e-15 : key === 'lab-internal-flux' || key === 'lab-optical-depth' ? 0.01 : 0;
-    const encode = signed
-      ? Math.asinh
-      : log || offset
-        ? (value) => Math.log10(value + offset)
-        : (value) => value;
-    const decode = signed
-      ? Math.sinh
-      : log || offset
-        ? (value) => 10 ** value - offset
-        : (value) => value;
-    const low = encode(min);
-    const high = encode(max);
-    return {
-      position: (value) => (encode(Math.max(min, value)) - low) / (high - low),
-      value(position) {
-        if (position <= 0) return min;
-        if (position >= 1) return max;
-        const raw = decode(low + position * (high - low));
-        const rounded = step ? min + Math.round((raw - min) / step) * step : raw;
-        return Math.max(min, Math.min(max, Number(rounded.toPrecision(step ? 12 : 5))));
-      },
-    };
-  }
-
-  function setCompanionCurve(field, curve) {
-    for (const key of ['mass', 'radius', 'temperature']) binaryCurves.set(field(key), curve);
-  }
-
-  function linkedGroup(field, $) {
-    const key = field.id || field.name;
-    if (key.endsWith('-fraction')) {
-      return {
-        fields: ['water', 'rock', 'metal'].map((name) => $('lab-' + name + '-fraction')),
-        property: (input) => input.id,
-        adjust: adjustComposition,
-      };
-    }
-    const prefix = key.startsWith('binary-') ? 'binary-' : key.startsWith('shot-') ? 'shot-' : '';
-    const property = (input) => (prefix ? input.id.slice(prefix.length) : input.name);
-    if (prefix === 'binary-') {
-      const curve = binaryCurves.get($('binary-mass'));
-      if (!curve || !['mass', 'radius', 'temperature'].includes(property(field))) return;
-      return {
-        fields: ['mass', 'radius', 'temperature'].map((name) => $(prefix + name)),
-        property,
-        adjust: curve.adjust,
-      };
-    }
-    if (!['mass', 'radius'].includes(property(field))) return;
-    if (!prefix && compactKinds.includes(field.form.elements.kind.value)) return;
-    const fields = ['mass', 'radius'].map((name) =>
-      prefix ? $(prefix + name) : field.form.elements[name],
-    );
-    const bounds = prefix
-      ? { minMass: 1e-15, maxMass: 4000, maxRadius: 200000 }
-      : { minMass: 0, maxMass: +fields[0].max, maxRadius: +fields[1].max };
-    return {
-      fields,
-      property,
-      adjust: (name, value, start) => adjustBodySize(name, value, start, bounds),
-    };
-  }
-
-  function beginAdjustment(field, $) {
-    const group = linkedGroup(field, $);
-    if (!group) return () => {};
-    const { fields, property, adjust } = group;
-    const start = Object.fromEntries(fields.map((input) => [property(input), input.valueAsNumber]));
-    if (Object.values(start).some((value) => !Number.isFinite(value) || value < 0)) return () => {};
-    return (value) => {
-      const changes = adjust(property(field), value, start);
-      for (const input of fields) {
-        const next = changes[property(input)];
-        if (input !== field && Number.isFinite(next)) input.value = Number(next.toPrecision(10));
-      }
-    };
-  }
-
-  function installNumericControls($) {
-    const controls = [];
-    for (const field of /** @type {NodeListOf<HTMLInputElement>} */ (
-      document.querySelectorAll('input[type="number"]')
-    )) {
-      if (field.id && $(field.id + '-range')) continue;
-      const label = field.closest('label');
-      const container = document.createElement('div');
-      container.className = 'numeric-control';
-      const slider = document.createElement('input');
-      slider.type = 'range';
-      slider.id = (field.id || 'create-' + field.name) + '-range';
-      slider.min = '0';
-      slider.max = '1';
-      slider.step = 'any';
-      label.before(container);
-      container.append(label, slider);
-      let previous;
-      function sync() {
-        const state = [
-          field.value,
-          field.disabled,
-          field.min,
-          field.max,
-          field.dataset.kgPerMeter,
-          field.form?.elements['kind']?.value,
-          binaryCurves.get(field),
-        ];
-        if (previous && state.every((value, index) => value === previous[index])) return;
-        previous = state;
-        slider.disabled = field.disabled;
-        slider.setAttribute('aria-label', label.textContent.trim().replace(/\s+/g, ' '));
-        slider.value = String(
-          Number.isFinite(field.valueAsNumber)
-            ? numericScale(field).position(field.valueAsNumber)
-            : 0,
-        );
-        slider.setAttribute('aria-valuetext', field.value || 'Sem valor');
-      }
-      controls.push(sync);
-      const observer = new MutationObserver(sync);
-      observer.observe(field, {
-        attributes: true,
-        attributeFilter: ['min', 'max', 'disabled', 'data-kg-per-meter'],
-      });
-      let adjust;
-      slider.onpointerdown = () => {
-        adjust = null;
-      };
-      slider.oninput = (event) => {
-        event.stopPropagation();
-        // A prévia recebe um único evento com todos os campos já coerentes.
-        adjust ??= beginAdjustment(field, $);
-        const value = numericScale(field).value(slider.valueAsNumber);
-        adjust(value);
-        field.value = String(value);
-        field.dispatchEvent(new Event('input', { bubbles: true }));
-      };
-      slider.onchange = (event) => {
-        event.stopPropagation();
-        adjust = null;
-        field.dispatchEvent(new Event('change', { bubbles: true }));
-      };
-    }
-    if (!controls.length) return;
-    // Seleções, atalhos e abertura de painéis também escrevem em .value.
-    const syncAll = () => controls.forEach((sync) => sync());
-    for (const name of ['input', 'change', 'click', 'pointerup'])
-      document.addEventListener(name, syncAll);
-    for (const name of ['toggle', 'reset'])
-      document.addEventListener(name, () => requestAnimationFrame(syncAll), true);
-    syncAll();
-  }
-
-  // Interpolação logarítmica entre dois tipos vizinhos, reversível em cada grandeza.
-  function interpolate(points, input, value, output) {
-    const upper = points.findIndex((point) => point[input] >= value);
-    if (upper < 0) return points.at(-1)[output];
-    if (upper === 0) return points[0][output];
-    const before = points[upper - 1];
-    const after = points[upper];
-    const fraction = Math.log(value / before[input]) / Math.log(after[input] / before[input]);
-    return before[output] * (after[output] / before[output]) ** fraction;
-  }
-
-  function stellarAdjustments(reference, sequence) {
-    // Inclua a estrela atual sem saltos e descarte vizinhas que inverteriam uma barra.
-    // Uma gigante pode ter raio maior que o de toda a sequência principal.
-    const points = [reference];
-    for (const [mass, radius, temperature] of sequence) {
-      const smaller =
-        mass < reference.mass && radius < reference.radius && temperature < reference.temperature;
-      const larger =
-        mass > reference.mass && radius > reference.radius && temperature > reference.temperature;
-      if (smaller || larger)
-        points.push({
-          mass,
-          radius,
-          temperature,
-          luminosity: photosphereLuminosity(radius, temperature),
-        });
-    }
-    if (points.length < 2 || !(reference.luminosity > 0)) return null;
-    points.sort((a, b) => a.mass - b.mass);
-    // Margens de jogabilidade em torno da curva, sem pretensão de limites físicos.
-    const radiusFactor = 1.6;
-    const temperatureFactor = 1.25;
-    const factors = {
-      radius: radiusFactor,
-      temperature: temperatureFactor,
-      luminosity: radiusFactor ** 2 * temperatureFactor ** 4,
-    };
-    function clamp(value, min, max) {
-      return Math.min(max, Math.max(min, value));
-    }
-    function adjust(key, value, current) {
-      // Desloque a massa só até a borda da faixa compatível com o pedido.
-      const mass =
-        key === 'mass'
-          ? value
-          : clamp(
-              current.mass,
-              interpolate(points, key, value / factors[key], 'mass'),
-              interpolate(points, key, value * factors[key], 'mass'),
-            );
-      const typicalRadius = interpolate(points, 'mass', mass, 'radius');
-      const typicalTemperature = interpolate(points, 'mass', mass, 'temperature');
-      const minTemperature = typicalTemperature / temperatureFactor;
-      const maxTemperature = typicalTemperature * temperatureFactor;
-      let minRadius = typicalRadius / radiusFactor;
-      let maxRadius = typicalRadius * radiusFactor;
-      if (key === 'luminosity') {
-        // Mantenha o raio se a temperatura sozinha puder fornecer a luz pedida.
-        minRadius = Math.max(minRadius, Math.sqrt(value / photosphereLuminosity(1, maxTemperature)));
-        maxRadius = Math.min(maxRadius, Math.sqrt(value / photosphereLuminosity(1, minTemperature)));
-      }
-      const radius = key === 'radius' ? value : clamp(current.radius, minRadius, maxRadius);
-      let temperature = clamp(current.temperature, minTemperature, maxTemperature);
-      if (key === 'temperature') temperature = value;
-      if (key === 'luminosity')
-        temperature =
-          typicalTemperature * (value / photosphereLuminosity(radius, typicalTemperature)) ** 0.25;
-      return { mass, radius, temperature };
-    }
-    return {
-      min: (key) => Math.log10(points[0][key]),
-      max: (key) => Math.log10(points.at(-1)[key]),
-      adjust,
-    };
-  }
-
-  // These scripts are loaded in stages. Resolve them on demand so late assets
-  // and optional services work in the offline launcher and isolated render tests.
-  const getComets = () => window.ORBITA_COMETS;
-  const getExoplanets = () => window.OrbitaExoplanets;
-  const getGalaxyRenderer = () => window.OrbitaGalaxyRenderer;
-  const getInitial = () => window.ORBITA_INITIAL;
-  const getInterstellar = () => window.OrbitaInterstellar;
-  const getLab = () => window.OrbitaLab;
-  const getMainSequence = () => window.ORBITA_MAIN_SEQUENCE;
-  const getBinaryProfiles = () => window.ORBITA_BINARY_PROFILES;
-  const getPlanetRenderer = () => window.OrbitaPlanetRenderer;
-  const getStarCatalog = () => window.ORBITA_STAR_CATALOG;
-  const getTimeWorker = () => window.ORBITA_TIME_WORKER;
-  const createOrbitComparison = (before, onResult, tideSettings = undefined) =>
-    new window.OrbitaComparison(before, onResult, tideSettings);
-  const createTimePlayback = (...args) => new window.OrbitaTimePlayback(...args);
-  const createLocalSimulation = () => new window.OrbitaLocalSimulation();
-  const createPlanetRenderer = (options) => new window.OrbitaPlanetRenderer(options);
-  const createGalaxyRenderer = () => new window.OrbitaGalaxyRenderer();
-  const createGlobeControls = (canvas, options) =>
-    new window.OrbitaPlanetRenderer.GlobeControls(canvas, options);
-  const createLab = (options) => window.createOrbitaLabUI(options);
-  const createGenesis = (options) => window.createOrbitaGenesis(options);
-
-  /** @import {CelestialBody} from '../../types/simulation' */
-
-  /** Fração do percurso didático, sem relação com a data orbital.
-   * @param {unknown} value */
-  function stellarProgress(value) {
-    return validateNumber(value, 'Evolução estelar (%)', 0, 100);
-  }
-
-  /** @param {number} mass
-   * @param {number} progress */
-  function agingTrackPoint(mass, progress) {
-    // O catálogo não informa a idade. Partimos da estrela atual e reservamos
-    // os últimos 30% do controle para explorar em detalhe as fases rápidas.
-    const main = Math.min(progress / 70, 1);
-    const late = Math.max(0, (progress - 70) / 30);
-    const dwarf = mass < 0.35;
-    const giant = mass >= 8 ? 'Supergigante vermelha' : 'Gigante vermelha';
-    const phase =
-      progress < 70
-        ? 'Sequência principal'
-        : dwarf
-          ? late < 2 / 3
-            ? 'Aquecimento da anã'
-            : 'Anã azul hipotética'
-          : late < 2 / 3
-            ? 'Expansão'
-            : giant;
-    // Multiplicadores ilustrativos contínuos. As anãs de baixa massa
-    // aquecem sem passar pela expansão de uma gigante solar.
-    const radius = 1.2 ** main * (dwarf ? 0.9 : 100) ** late;
-    const temperature = 1.04 ** main * (dwarf ? 2 : 0.6) ** late;
-    const millionYears = Math.max(3, 5000 * mass ** -2.5) * (main + 0.1 * late);
-    return { phase, radius, temperature, millionYears };
-  }
-
-  /** @param {CelestialBody} star
-   * @param {CelestialBody[]} bodies
-   * @param {number} previous
-   * @param {number} progress */
-  function predictAging(star, bodies, previous, progress) {
-    if (star.kind !== 'star' || star.brown_dwarf || star.mass < 0.075)
-      throw new Error('Escolha uma estrela em fusão para acompanhar a evolução.');
-    if (stellarProgress(progress) <= previous) throw new Error('Escolha uma fase posterior.');
-    const current = stellarValues(star);
-    const from = agingTrackPoint(star.mass, previous);
-    const to = agingTrackPoint(star.mass, progress);
-    // Usar razões evita reaplicar a expansão já salva ao retomar o percurso.
-    return predictExperiment(star, bodies, {
-      kind: 'star',
-      mode: 'free',
-      radius: current.radius * (to.radius / from.radius),
-      temperature: current.temperature * (to.temperature / from.temperature),
-      period: current.period,
-    });
-  }
-
-  /** @param {number} initialMass
-   * @param {unknown} percent */
-  function massBalance(initialMass, percent) {
-    const intensity = validateNumber(percent, 'Intensidade (%)', 1, 99);
-    // No modo livre a intensidade é a fração de massa expulsa isotropicamente.
-    // A massa inicial já inclui o material incorporado no contato.
-    const remaining = initialMass * ((100 - intensity) / 100);
-    if (remaining < 0.001) throw new Error('Reduza a intensidade para preservar ao menos 0,001 M☉.');
-    return { initialMass, intensity, ejected: initialMass - remaining, remaining };
-  }
-
-  /** @param {import('../../types/simulation').CelestialBody} star
-   * @param {import('../../types/commands').CommandData['supernova']} input
-   * @param {number} [incorporated] */
-  function predictSupernova(star, input, incorporated = 0) {
-    if (star.kind !== 'star' || !compactKinds.includes(input.kind))
-      throw new Error('A supernova exige uma estrela e um remanescente compacto.');
-    const report = massBalance(star.mass + incorporated, input.intensity);
-    const { result } = predictExperiment(star, [], {
-      mode: 'free',
-      kind: input.kind,
-      mass: report.remaining,
-    });
-    return { report, result };
-  }
-
-  // Approximate stellar bloom in screen space. Draw before the disk to preserve
-  // sunspots and use screen blending so the light cannot darken other surfaces.
-  function drawStellarOptics(context, color, rgba, x, y, radius, viewport) {
-    const [width, height] = viewport;
-    if (radius <= 0) return;
-    const coverage = radius / Math.min(width, height);
-    const detail = Math.min(1, coverage * 6);
-    const exposure = 1 / (1 + 4 * coverage * coverage);
-    const reach = radius * (7 - 4.7 * detail);
-    context.save();
-    context.globalCompositeOperation = 'screen';
-    const halo = context.createRadialGradient(x, y, radius * 0.96, x, y, reach);
-    halo.addColorStop(0, rgba(color, 0.31 + detail * 0.29));
-    halo.addColorStop(0.09, rgba(color, 0.15 + detail * 0.09));
-    halo.addColorStop(0.32, rgba(color, 0.06 + detail * 0.026));
-    halo.addColorStop(1, rgba(color, 0));
-    context.fillStyle = halo;
-    context.fillRect(x - reach, y - reach, reach * 2, reach * 2);
-
-    // Lens reflections lie along the line through the optical centre. Suppress
-    // them for map markers, centred stars and sources outside the viewport.
-    const dx = width / 2 - x;
-    const dy = height / 2 - y;
-    const edge = Math.min(x, width - x, y, height - y);
-    const offset = Math.min(1, Math.hypot(dx, dy) / (width * 0.22));
-    const strength = exposure * detail * offset * Math.min(1, edge / radius);
-    if (strength > 0.01) {
-      for (const [distance, scale] of [
-        [1.54, 0.17],
-        [1.88, 0.048],
-        [2.42, 0.32],
-      ]) {
-        const cx = x + dx * distance;
-        const cy = y + dy * distance;
-        const size = radius * scale;
-        const ghost = context.createRadialGradient(cx, cy, 0, cx, cy, size);
-        ghost.addColorStop(0, rgba(color, strength * 0.024));
-        ghost.addColorStop(0.84, rgba(color, strength * 0.06));
-        ghost.addColorStop(1, rgba(color, 0));
-        context.fillStyle = ghost;
-        context.fillRect(cx - size, cy - size, size * 2, size * 2);
-      }
-    }
-    context.restore();
-  }
-
-  function drawStellarFrame(
-    ctx,
-    star,
-    rgba,
-    x,
-    y,
-    radius,
-    viewport,
-    drawSurface,
-    activity,
-    seconds,
-  ) {
-    const spin = Math.min(
-      1,
-      breakupDays(star.radius, star.mass) / (star.rotation_period_days ?? 25.05),
-    );
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.scale(1, 1 - 0.23 * spin ** 2);
-    ctx.translate(-x, -y);
-    ctx.save();
-    ctx.globalAlpha = Math.min(1, Math.max(0.08, (star.luminosity_solar ?? 1) ** 0.35));
-    drawStellarOptics(ctx, star.color, rgba, x, y, radius, viewport);
-    ctx.restore();
-    if (!drawSurface()) {
-      ctx.fillStyle = star.color;
-      ctx.beginPath();
-      ctx.arc(x, y, radius, 0, 2 * Math.PI);
-      ctx.fill();
-    }
-    ctx.translate(x, y);
-    ctx.scale(radius, radius);
-    ctx.globalCompositeOperation = 'screen';
-    const light = Math.log10(star.luminosity_solar ?? 1);
-    if (light > 0 || spin > 0.05) {
-      ctx.fillStyle = rgba(star.color, Math.min(0.55, Math.max(0, light * 0.13) + spin * 0.24));
-      ctx.beginPath();
-      ctx.arc(0, 0, 1, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    if (activity || spin > 0.15) drawPlasma(ctx, star.color, rgba, activity, seconds, spin);
-    ctx.restore();
-  }
-
-  // O plasma é ilustrativo. A animação nunca altera o relógio orbital.
-  function drawPlasma(ctx, color, rgba, activity, seconds, spin) {
-    ctx.rotate(-0.55);
-    const phase = seconds * 1.6;
-    const arcs = Math.floor(spin * 12) + (activity === 'arc' ? 1 : 0);
-    for (let i = 0; i < arcs; i++) {
-      const height =
-        (i === 0 && activity === 'arc' ? 0.91 : 0.24 * spin) * (1 + 0.13 * Math.sin(phase + i));
-      ctx.save();
-      ctx.rotate(i * 2.4);
-      for (let strand = 0; strand < 12; strand++) {
-        ctx.lineWidth = 0.011;
-        ctx.strokeStyle = strand === 5 ? '#fff7de' : rgba(color, 0.32);
-        ctx.beginPath();
-        ctx.moveTo(0.88, -0.25);
-        ctx.bezierCurveTo(
-          1 + height,
-          -0.65 + strand * 0.03,
-          1 + height * 0.8,
-          0.63 - strand * 0.02,
-          0.9,
-          0.22,
-        );
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
-    if (activity === 'flare' || activity === 'cme') {
-      const size = 0.58 + 0.15 * Math.sin(phase * 2);
-      const glow = ctx.createRadialGradient(0.91, 0, 0, 0.91, 0, size);
-      glow.addColorStop(0, '#ffffff');
-      glow.addColorStop(0.22, '#fff1ac');
-      glow.addColorStop(1, rgba(color, 0));
-      ctx.fillStyle = glow;
-      ctx.fillRect(0.91 - size, -size, 2 * size, 2 * size);
-      for (let i = 0; i < 110; i++) {
-        const u = (i * 0.618 + seconds * 0.29) % 1;
-        const angle = Math.sin(i * 37) * 0.52;
-        const length = activity === 'cme' ? 1.32 : 0.52;
-        ctx.strokeStyle = rgba(color, (1 - u) * 0.85);
-        ctx.lineWidth = 0.006 + (i % 5) * 0.002;
-        ctx.beginPath();
-        for (const t of [u, u + 0.12])
-          ctx.lineTo(0.91 + length * t * Math.cos(angle), t * Math.sin(angle) * 1.25);
-        ctx.stroke();
-      }
-    }
-  }
-
-  const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
-  const ease = (x) => {
-    x = clamp(x, 0, 1);
-    return x * x * (3 - 2 * x);
-  };
-
-  /** @import { Vector3 } from '../../types/simulation' */
-
-  /**
-   * Array.map preserva as três coordenadas, mas o tipo padrão perde o tamanho da tupla.
-   * @param {Vector3} vector
-   * @param {(component:number, axis:number)=>number} transform
-   * @returns {Vector3}
-   */
-  function mapVector(vector, transform) {
-    return /** @type {Vector3} */ (vector.map(transform));
-  }
-
-  /** @param {readonly number[]} a
-   * @param {readonly number[]} b */
-  const dot = (a, b) => a.reduce((sum, component, axis) => sum + component * b[axis], 0);
-  /** @param {Vector3} a
-   * @param {Vector3} b
-   * @returns {Vector3} */
-  const cross = (a, b) => [
-    a[1] * b[2] - a[2] * b[1],
-    a[2] * b[0] - a[0] * b[2],
-    a[0] * b[1] - a[1] * b[0],
-  ];
-
-  // Trajetória instantânea de uma parcela no referencial do receptor.
-  // Unidades locais: separação, velocidade circular e tempo dinâmico.
-  // A trilha externa é apenas uma indicação da dispersão, sem massa extra.
-  function streamOrbit({ donor, hole }, outer = false) {
-    const offset = donor.position.map((x, k) => x - hole.position[k]);
-    const distance = Math.hypot(...offset);
-    if (!(distance > 0 && hole.mass > 0)) return [];
-    const radial = offset.map((x) => x / distance);
-    const circular = Math.sqrt((G * hole.mass) / distance);
-    const velocity = donor.velocity.map((v, k) => (v - hole.velocity[k]) / circular);
-    const radialSpeed = dot(velocity, radial);
-    const lateral = velocity.map((v, k) => v - radialSpeed * radial[k]);
-    const speed = Math.hypot(...lateral);
-    const tangent = lateral.map((v) => (speed > 1e-9 ? v / speed : 0));
-    const surface = Math.min(0.8, donor.radius / KM_PER_AU / distance);
-    const start = 1 + (outer ? surface : -surface);
-    const horizon = hole.radius / KM_PER_AU / distance;
-    const path = [];
-    function append(x, y) {
-      path.push({
-        position: hole.position.map((v, k) => v + distance * (x * radial[k] + y * tangent[k])),
-        radius: Math.hypot(x, y),
-      });
-    }
-    let x = start,
-      y = 0;
-    // A cauda distante marca o rastro atrás da doadora. Reconstruímos
-    // esse trecho para trás no tempo a partir da superfície externa.
-    let vx = outer ? -radialSpeed : radialSpeed,
-      vy = outer ? -speed : speed;
-    const bound = vx * vx + vy * vy < 2 / start;
-    append(x, y);
-    // Verlet com passo local limitado. Encerrar no primeiro periastro,
-    // no horizonte ou na saída de cena de uma parcela em escape.
-    // Suprimir a oscilação do sinal radial por arredondamento em órbitas circulares.
-    const nearlyCircular = Math.hypot(radialSpeed, start * speed ** 2 - 1) < 0.01;
-    let approaching = radialSpeed <= 0;
-    for (let i = 0; i < (outer ? 32 : 144); i++) {
-      const r = Math.hypot(x, y);
-      if (r <= Math.max(horizon, 0.0001) || r > 2.5) break;
-      const step = 0.05 * Math.min(r ** 1.5, r / Math.hypot(vx, vy));
-      vx -= (0.5 * step * x) / r ** 3;
-      vy -= (0.5 * step * y) / r ** 3;
-      x += step * vx;
-      y += step * vy;
-      const next = Math.hypot(x, y);
-      if (next <= horizon) break;
-      append(x, y);
-      vx -= (0.5 * step * x) / next ** 3;
-      vy -= (0.5 * step * y) / next ** 3;
-      if (next < r) approaching = true;
-      // O periastro não tem direção definida no limite circular. Usar
-      // meia volta para a transição evita saltos por ruído do integrador.
-      if (outer || !bound || (nearlyCircular ? i < 62 : !approaching || next < r)) continue;
-      // Dissipação ilustrativa após a primeira passagem. A escala do
-      // anel segue o momento angular específico (r_c = h²/GM).
-      const ring = (start * speed) ** 2;
-      if (ring <= 3 * horizon || speed < 1e-9) break;
-      const angle = Math.atan2(y, x);
-      for (let j = 1; j <= 180; j++) {
-        const turn = j * 0.1;
-        const radius =
-          (ring + (next - ring) * Math.exp(-turn)) * Math.exp(-0.23 * Math.max(0, turn - 4));
-        if (radius <= horizon) break;
-        append(radius * Math.cos(angle + turn), radius * Math.sin(angle + turn));
-      }
-      break;
-    }
-    return path;
-  }
-
-  function drawFilament(ctx, path, project, phase, width, intensity, outer, wind = false) {
-    const points = path.map((sample) => project(sample.position));
-    const count = points.length - 1;
-    if (count < 1) return;
-    // Um véu amplo e fios mais finos compartilham a mesma órbita. A cor
-    // acompanha a aproximação ao centro, inclusive nas passagens de escape.
-    for (let i = 1; !wind && i <= count; i++) {
-      const a = points[i - 1],
-        b = points[i];
-      if (!a || !b) continue;
-      const fraction = i / count;
-      const heat = Math.max(0, 1 - path[i].radius);
-      const color =
-        heat > 0.82 ? '#d6f5ff' : heat > 0.52 ? '#fff0bf' : heat > 0.18 ? '#ffac54' : '#ef6035';
-      const fade = Math.min(1, (1 - fraction) * 8) * (outer ? 0.45 * (1 - fraction) : 1);
-      const power = intensity * fade;
-      const thickness = width * (0.4 + 0.6 * path[i].radius);
-      ctx.beginPath();
-      ctx.moveTo(a.x, a.y);
-      ctx.lineTo(b.x, b.y);
-      ctx.strokeStyle = color;
-      ctx.globalAlpha = power * 0.08;
-      ctx.lineWidth = thickness * 3;
-      ctx.stroke();
-      ctx.globalAlpha = power * 0.34;
-      ctx.lineWidth = Math.max(0.65, thickness * 0.42);
-      ctx.stroke();
-    }
-    for (let i = 0; i < (wind ? 85 : outer ? 65 : 330); i++) {
-      const t = ((i * 0.61803398875 + phase) % 1) * count;
-      const index = Math.floor(t);
-      const a = points[index],
-        b = points[index + 1];
-      if (!a || !b) continue;
-      const u = t - index;
-      const r = path[index].radius;
-      const spread = width * (0.25 + 0.6 * r) * Math.sin(i * 41);
-      const x = a.x + (b.x - a.x) * u + spread * Math.cos(i * 7);
-      const y = a.y + (b.y - a.y) * u + spread * Math.sin(i * 7);
-      ctx.globalAlpha = intensity * (outer ? 0.38 : 0.72) * Math.min(1, (1 - t / count) * 6);
-      ctx.fillStyle = r < 0.42 ? '#fffbea' : '#ffb475';
-      ctx.beginPath();
-      ctx.arc(x, y, 0.48 + 0.64 * Math.cos(i) ** 2, 0, 2 * Math.PI);
-      ctx.fill();
-    }
-  }
-
-  function drawFeeding(ctx, items, flows, time, project) {
-    if (!flows.length) return;
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.lineCap = 'round';
-    for (const flow of flows) {
-      const { donor, hole, overflow, filling } = flow;
-      const source = items.find(
-        (item) => item.body === donor || (donor.id && item.body.id === donor.id),
-      );
-      const target = items.find(
-        (item) => item.body === hole || (hole.id && item.body.id === hole.id),
-      );
-      if (!target && !source) continue;
-      // Mesmo em conjunção ou com a doadora fora do quadro, o arco
-      // projetado pode atravessar boa parte da tela.
-      const origin = target?.projection ?? project(hole.position);
-      const from = source?.projection ?? project(donor.position);
-      const distance = Math.hypot(...donor.position.map((x, k) => x - hole.position[k]));
-      const period = 2 * Math.PI * Math.sqrt(distance ** 3 / (G * hole.mass));
-      const phase = (time / period) % 1;
-      const separation = from && origin ? Math.hypot(from.x - origin.x, from.y - origin.y) : 0;
-      const span = Math.max(separation, distance * (origin?.scale ?? from?.scale ?? 0));
-      if (span < 3) continue;
-      const width = Math.max(1.4, Math.min(8, span * 0.024, (source?.radius ?? 12) * 0.45));
-      const age = flow.age ?? 0;
-      const intensity = Math.min(1, 0.32 + 3 * (filling - 1)) * (1 - age) ** 2;
-      const path = streamOrbit(flow);
-      if (!overflow) {
-        // O vento capturado continua difuso e segue a mesma órbita do gás.
-        drawFilament(
-          ctx,
-          path,
-          project,
-          phase,
-          width * 3,
-          Math.min(0.45, filling * 0.68),
-          false,
-          true,
-        );
-        continue;
-      }
-      if (filling > 1.1)
-        drawFilament(
-          ctx,
-          streamOrbit(flow, true),
-          project,
-          phase,
-          width,
-          Math.min(1, 5 * (filling - 1.1)) * (1 - age) ** 4,
-          true,
-        );
-      drawFilament(
-        ctx,
-        age ? path.slice(Math.floor(age * path.length)) : path,
-        project,
-        phase,
-        width,
-        intensity,
-        false,
-      );
-    }
-    ctx.restore();
-  }
-
   /** @import {CelestialBody, StellarExposure} from '../../types/simulation' */
 
   /** @param {CelestialBody} body */
@@ -1295,6 +562,34 @@
       return companionNumber(a.id) - companionNumber(b.id) || a.id.localeCompare(b.id);
     });
     return describeSystem(members);
+  }
+
+  // Na escala do trio, o movimento reflexo da estrela em torno dos planetas
+  // distorce a elipse externa. Usar o baricentro local só para a visualização,
+  // preservando a identidade da hospedeira para seleção e órbitas planetárias.
+  /** @param {ReturnType<typeof describeSystem>} system
+   * @param {CelestialBody[]} planets */
+  function tripleOrbitView(system, planets) {
+    if (system.stars.length !== 3 || !planets.length) return system;
+    const companion = system.stars[2];
+    const neighborhood = { ...companion };
+    for (const planet of planets) {
+      const mass = neighborhood.mass + planet.mass;
+      const fraction = planet.mass / mass;
+      for (const key of /** @type {const} */ (['position', 'velocity'])) {
+        neighborhood[key] = mapVector(
+          neighborhood[key],
+          (value, k) => value + fraction * (planet[key][k] - value),
+        );
+      }
+      neighborhood.mass = mass;
+    }
+    const outer = describePair(system.inner.center, neighborhood);
+    return {
+      ...system,
+      center: outer.center,
+      orbits: [system.inner, { ...outer, companion }],
+    };
   }
 
   /** Referência osculante para diagnósticos e saltos keplerianos. Percorrer
@@ -1531,6 +826,1093 @@
     return { speeds, days };
   }
 
+  // These scripts are loaded in stages. Resolve them on demand so late assets
+  // and optional services work in the offline launcher and isolated render tests.
+  const getComets = () => window.ORBITA_COMETS;
+  const getExoplanets = () => window.OrbitaExoplanets;
+  const getGalaxyRenderer = () => window.OrbitaGalaxyRenderer;
+  const getInitial = () => window.ORBITA_INITIAL;
+  const getInterstellar = () => window.OrbitaInterstellar;
+  const getLab = () => window.OrbitaLab;
+  const getMainSequence = () => window.ORBITA_MAIN_SEQUENCE;
+  const getBinaryProfiles = () => window.ORBITA_BINARY_PROFILES;
+  const getPlanetRenderer = () => window.OrbitaPlanetRenderer;
+  const getStarCatalog = () => window.ORBITA_STAR_CATALOG;
+  const getTimeWorker = () => window.ORBITA_TIME_WORKER;
+  const createOrbitComparison = (before, onResult, tideSettings = undefined) =>
+    new window.OrbitaComparison(before, onResult, tideSettings);
+  const createTimePlayback = (...args) => new window.OrbitaTimePlayback(...args);
+  const createLocalSimulation = () => new window.OrbitaLocalSimulation();
+  const createPlanetRenderer = (options) => new window.OrbitaPlanetRenderer(options);
+  const createGalaxyRenderer = () => new window.OrbitaGalaxyRenderer();
+  const createGlobeControls = (canvas, options) =>
+    new window.OrbitaPlanetRenderer.GlobeControls(canvas, options);
+  const createLab = (options) => window.createOrbitaLabUI(options);
+  const createGenesis = (options) => window.createOrbitaGenesis(options);
+
+  function separation(first, second) {
+    return Math.hypot(...first.position.map((v, k) => v - second.position[k]));
+  }
+
+  // Usar a mesma referência do traçado orbital. Um planeta circumbinário
+  // pertence ao baricentro e não deve criar uma falsa hospedeira individual.
+  function planetaryViews(system, bodies) {
+    const views = new Map();
+    if (!system) return views;
+    for (const planet of bodies) {
+      if (planet.kind !== 'planet' || planet.parent || planet.catalog) continue;
+      const reference = orbitalReference(system, planet);
+      const host = system.stars.find((star) => star === reference);
+      if (!host) continue;
+      const group = views.get(host.id) ?? {
+        host,
+        planets: [],
+        distance: (host.radius / KM_PER_AU) * 12,
+      };
+      group.planets.push(planet);
+      group.distance = Math.max(group.distance, separation(host, planet) * 3.8);
+      views.set(host.id, group);
+    }
+    return views;
+  }
+
+  function companionDirection(system, observer) {
+    const host = system.stars.includes(observer) ? observer : orbitalReference(system, observer);
+    const companions = system.stars.filter((star) => star !== host && star.kind === 'star');
+    if (!companions.length) return null;
+    // A direção do centro de massa continua entre os membros de um par distante.
+    const delta = [0, 1, 2].map((k) =>
+      companions.reduce(
+        (sum, star) => sum + star.mass * (star.position[k] - observer.position[k]),
+        0,
+      ),
+    );
+    const nearest = companions.reduce((a, b) =>
+      separation(a, observer) < separation(b, observer) ? a : b,
+    );
+    const reference = nearest.position.map((v, k) => v - observer.position[k]);
+    const length = Math.hypot(...delta);
+    // Companheiras em direções opostas não cabem no mesmo campo visual.
+    return delta.reduce((sum, v, k) => sum + v * reference[k], 0) >
+      0.95 * length * Math.hypot(...reference)
+      ? delta
+      : reference;
+  }
+
+  // A câmera olha na direção oposta ao eixo que aponta para o observador.
+  // Deixar o par fora do disco do alvo, sem prender o céu à câmera.
+  function companionView(direction, horizontal = 0.17, vertical = 0.2) {
+    const [x, y, z] = direction;
+    return getPlanetRenderer().rotateView(
+      {
+        yaw: Math.atan2(-x, -y),
+        pitch: Math.atan2(-z, Math.hypot(x, y)),
+        roll: 0,
+      },
+      horizontal,
+      vertical,
+    );
+  }
+
+  // Somente pares pouco resolvidos na escala externa recebem ampliação.
+  // Usar os apoastros mantém o fator estável durante a órbita.
+  function pairMagnification(system) {
+    if (!system || system.orbits.length < 2) return 1;
+    const inner = system.inner.apoapsisAu;
+    const outer = system.orbits[1].apoapsisAu;
+    if (!inner || !outer || outer / inner < 30) return 1;
+    return Math.min(280, (0.85 * outer) / inner);
+  }
+
+  function expandedPair(system) {
+    const factor = pairMagnification(system);
+    if (factor === 1) return null;
+    const center = system.inner.center.position;
+    return (point) => point.map((value, k) => center[k] + (value - center[k]) * factor);
+  }
+
+  // Condições iniciais em coordenadas de Jacobi. A integração usa a gravidade mútua.
+  // O período observado fixa o semieixo sem arredondá-lo a milhares de UA.
+  function centauriOrbit(system, inner) {
+    const { A, B, C } = system.components;
+    const elements = inner ? system.inner_ab : system.outer_ab_c;
+    const primaryMass = inner ? A.mass_solar : A.mass_solar + B.mass_solar;
+    const companionMass = inner ? B.mass_solar : C.mass_solar;
+    const totalMass = primaryMass + companionMass;
+    const periodYears = elements.period_years;
+    const meanMotion = (2 * Math.PI) / (periodYears * DAYS_PER_JULIAN_YEAR);
+    const axisAu = Math.cbrt((G * totalMass) / meanMotion ** 2);
+    const eccentricity = elements.eccentricity;
+    const minorAu = axisAu * Math.sqrt(1 - eccentricity ** 2);
+    const fraction = companionMass / totalMass;
+    const initialCycles = (system.epoch_year - elements.periastron_year) / periodYears;
+
+    function stateAt(elapsedYears) {
+      const mean = 2 * Math.PI * ((initialCycles + elapsedYears / periodYears) % 1);
+      // Newton converge rapidamente para as duas excentricidades próximas de 0,5.
+      let anomaly = mean;
+      for (let i = 0; i < 10; i++) {
+        const delta =
+          (anomaly - eccentricity * Math.sin(anomaly) - mean) /
+          (1 - eccentricity * Math.cos(anomaly));
+        anomaly -= delta;
+        if (Math.abs(delta) < 1e-13) break;
+      }
+      const cos = Math.cos(anomaly);
+      const sin = Math.sin(anomaly);
+      const rate = meanMotion / (1 - eccentricity * cos);
+      const x = axisAu * (cos - eccentricity);
+      const y = minorAu * sin;
+      function body(factor) {
+        return {
+          position: [factor * x, factor * y, 0],
+          velocity: [-factor * axisAu * sin * rate, factor * minorAu * cos * rate, 0],
+        };
+      }
+      return {
+        primary: body(-fraction),
+        companion: body(1 - fraction),
+        distanceAu: Math.hypot(x, y),
+      };
+    }
+    return { axisAu, minorAu, eccentricity, fraction, periodYears, stateAt };
+  }
+
+  function orient([x, y], elements) {
+    const argument = degreesToRadians(elements.argument_deg);
+    const node = degreesToRadians(elements.node_deg);
+    const inclination = degreesToRadians(elements.inclination_deg);
+    const along = x * Math.cos(argument) - y * Math.sin(argument);
+    const across = x * Math.sin(argument) + y * Math.cos(argument);
+    return [
+      along * Math.cos(node) - across * Math.sin(node) * Math.cos(inclination),
+      along * Math.sin(node) + across * Math.cos(node) * Math.cos(inclination),
+      across * Math.sin(inclination),
+    ];
+  }
+
+  // O cenário local de Próxima já está no baricentro de C, d e b.
+  // Transladar os três juntos preserva as órbitas relativas e os IDs dos planetas.
+  function centauriBodies(system, localBodies, catalog, year) {
+    const elapsed = year - system.epoch_year;
+    const inner = centauriOrbit(system, true).stateAt(elapsed);
+    const outer = centauriOrbit(system, false).stateAt(elapsed);
+    function member(component, orbit, id) {
+      const entry = catalog.find((star) => star.id === component.id);
+      return {
+        id,
+        name: entry.name,
+        kind: 'star',
+        mass: component.mass_solar,
+        radius: component.radius_solar * SOLAR_RADIUS_KM,
+        luminosity_solar: component.luminosity_solar,
+        color: entry.color,
+        ...(id === 'sun' ? {} : { binary_companion: true }),
+        position: orient(orbit.position, system.inner_ab),
+        velocity: orient(orbit.velocity, system.inner_ab),
+      };
+    }
+    const pair = [
+      member(system.components.A, inner.primary, 'sun'),
+      member(system.components.B, inner.companion, 'stellar-companion-1'),
+    ];
+    const [host, ...planets] = localBodies;
+    const proxima = { ...host, id: 'stellar-companion-2', binary_companion: true };
+    const neighborhood = [proxima, ...planets];
+    const bodies = [...pair, ...neighborhood];
+    const total = bodies.reduce((sum, body) => sum + body.mass, 0);
+    for (const key of ['position', 'velocity']) {
+      const offset = orient(
+        outer.companion[key].map((value, k) => value - outer.primary[key][k]),
+        system.outer_ab_c,
+      );
+      for (const body of neighborhood) body[key] = body[key].map((value, k) => value + offset[k]);
+      const center = offset.map(
+        (_, k) => bodies.reduce((sum, body) => sum + body.mass * body[key][k], 0) / total,
+      );
+      for (const body of bodies) body[key] = body[key].map((value, k) => value - center[k]);
+    }
+    return bodies;
+  }
+
+  // A chave histórica de Próxima também identifica o destino do trio. Os
+  // arquivos e visitas anteriores são carregados como estavam, sem reinicializar corpos.
+  function createDestination(exoplanets, id, epoch, catalog) {
+    const scenario = exoplanets.create(id, epoch);
+    const system = getStarCatalog().alpha_centauri;
+    if (id === system.components.C.id) {
+      const year =
+        2000 +
+        (Date.parse(epoch) - Date.UTC(2000, 0, 1, 12)) /
+          (MILLISECONDS_PER_DAY * DAYS_PER_JULIAN_YEAR);
+      scenario.bodies = centauriBodies(system, scenario.bodies, catalog, year);
+    }
+    return scenario;
+  }
+
+  function isCentauri(snapshot) {
+    return (
+      !!snapshot?.system_id &&
+      snapshot.system_id === getStarCatalog().alpha_centauri.components.C.id &&
+      snapshot.bodies.some((body) => body.id === 'sun') &&
+      snapshot.bodies.some((body) => body.id === 'stellar-companion-1' && body.binary_companion) &&
+      snapshot.bodies.some(
+        (body) =>
+          body.id === 'stellar-companion-2' &&
+          body.binary_companion &&
+          body.name === 'Proxima Centauri',
+      )
+    );
+  }
+
+  function stellarViewSystem(snapshot) {
+    const system = stellarSystem(snapshot.bodies);
+    if (!system || !isCentauri(snapshot)) return system;
+    const local = planetaryViews(system, snapshot.bodies).get(system.stars[2].id);
+    return local ? tripleOrbitView(system, local.planets) : system;
+  }
+
+  // O par leva cerca de 80 anos para completar uma volta.
+  function systemNavigationSpeed(session) {
+    return isCentauri(session.snapshot) ? 400 : 35;
+  }
+
+  // Margem de jogo para corpos comuns. A densidade relativa à Terra varia
+  // com massa / raio³. Só deslocamos a outra barra ao sair dessa faixa.
+  function adjustBodySize(key, value, start, limits) {
+    const clamp = (number, low, high) => Math.max(low, Math.min(high, number));
+    const margin = 16;
+    if (key === 'radius') {
+      if (start.mass === 0) return { mass: 0 };
+      const volume = (value / EARTH_RADIUS_KM) ** 3;
+      return {
+        mass: clamp(
+          clamp(start.mass, volume / margin, volume * margin),
+          limits.minMass,
+          limits.maxMass,
+        ),
+      };
+    }
+    if (value === 0) return { radius: start.radius };
+    const radius = EARTH_RADIUS_KM * Math.cbrt(value);
+    const factor = Math.cbrt(margin);
+    return {
+      radius: clamp(clamp(start.radius, radius / factor, radius * factor), 0.001, limits.maxRadius),
+    };
+  }
+
+  function adjustComposition(key, value, start) {
+    const [first, second] = Object.keys(start).filter((name) => name !== key);
+    const total = start[first] + start[second];
+    const remaining = 100 - value;
+    const share = total > 0 ? start[first] / total : 0.5;
+    const portion = Number((remaining * share).toFixed(6));
+    return { [first]: portion, [second]: Number((remaining - portion).toFixed(6)) };
+  }
+
+  const minimumSpeed = 0.1;
+  const speedRatio = maxPlaybackDaysPerSecond / minimumSpeed;
+
+  function speedFromPercent(percent) {
+    return minimumSpeed * speedRatio ** (percent / 100);
+  }
+
+  function speedPercent(daysPerSecond) {
+    return (100 * Math.log(daysPerSecond / minimumSpeed)) / Math.log(speedRatio);
+  }
+
+  // Os demais limites vêm dos próprios campos, inclusive ao trocar unidades.
+  const limits = {
+    'stellar-period': [0.001, 1e8],
+    'binary-mass': [0.001, 600],
+    'binary-radius': [1e-6, 1e9 / SOLAR_RADIUS_KM],
+    'binary-temperature': [1, 1e7],
+    'binary-separation': [0.0001, 1000],
+    'binary-phase': [-360, 360],
+    'shot-speed': [1, 10000],
+    'shot-direction': [-360, 360],
+    'shot-mass': [1e-15, 4000],
+    'shot-radius': [0.001, 200000],
+  };
+
+  const binaryCurves = new WeakMap();
+
+  function numericBounds(field, key) {
+    const curve = binaryCurves.get(field);
+    if (curve) {
+      const dimension = key.slice('binary-'.length);
+      return [10 ** curve.min(dimension), 10 ** curve.max(dimension)];
+    }
+    if (key === 'lab-sphere-layer') {
+      const kgPerMeter = Number(field.dataset.kgPerMeter) || 1;
+      return [1 / kgPerMeter, 1e30 / kgPerMeter];
+    }
+    if (limits[key]) return limits[key];
+    if (field.min !== '') return [+field.min, +field.max];
+    const moonPosition = ['x', 'y', 'z'].includes(key) && field.form.elements.kind.value === 'moon';
+    const extent = moonPosition ? 10000 * KM_PER_AU : 10000;
+    return [-extent, extent];
+  }
+
+  function numericScale(field) {
+    const key = field.id || field.name;
+    const [min, max] = numericBounds(field, key);
+    const step = field.step === 'any' ? 0 : Number(field.step || 1);
+    // Escala simétrica nas coordenadas e velocidades, com zero no centro.
+    const signed = min <= -1e4;
+    const log = min > 0 && max / min >= 500;
+    const offset =
+      key === 'mass' ? 1e-15 : key === 'lab-internal-flux' || key === 'lab-optical-depth' ? 0.01 : 0;
+    const encode = signed
+      ? Math.asinh
+      : log || offset
+        ? (value) => Math.log10(value + offset)
+        : (value) => value;
+    const decode = signed
+      ? Math.sinh
+      : log || offset
+        ? (value) => 10 ** value - offset
+        : (value) => value;
+    const low = encode(min);
+    const high = encode(max);
+    return {
+      position: (value) => (encode(Math.max(min, value)) - low) / (high - low),
+      value(position) {
+        if (position <= 0) return min;
+        if (position >= 1) return max;
+        const raw = decode(low + position * (high - low));
+        const rounded = step ? min + Math.round((raw - min) / step) * step : raw;
+        return Math.max(min, Math.min(max, Number(rounded.toPrecision(step ? 12 : 5))));
+      },
+    };
+  }
+
+  function setCompanionCurve(field, curve) {
+    for (const key of ['mass', 'radius', 'temperature']) binaryCurves.set(field(key), curve);
+  }
+
+  function linkedGroup(field, $) {
+    const key = field.id || field.name;
+    if (key.endsWith('-fraction')) {
+      return {
+        fields: ['water', 'rock', 'metal'].map((name) => $('lab-' + name + '-fraction')),
+        property: (input) => input.id,
+        adjust: adjustComposition,
+      };
+    }
+    const prefix = key.startsWith('binary-') ? 'binary-' : key.startsWith('shot-') ? 'shot-' : '';
+    const property = (input) => (prefix ? input.id.slice(prefix.length) : input.name);
+    if (prefix === 'binary-') {
+      const curve = binaryCurves.get($('binary-mass'));
+      if (!curve || !['mass', 'radius', 'temperature'].includes(property(field))) return;
+      return {
+        fields: ['mass', 'radius', 'temperature'].map((name) => $(prefix + name)),
+        property,
+        adjust: curve.adjust,
+      };
+    }
+    if (!['mass', 'radius'].includes(property(field))) return;
+    if (!prefix && compactKinds.includes(field.form.elements.kind.value)) return;
+    const fields = ['mass', 'radius'].map((name) =>
+      prefix ? $(prefix + name) : field.form.elements[name],
+    );
+    const bounds = prefix
+      ? { minMass: 1e-15, maxMass: 4000, maxRadius: 200000 }
+      : { minMass: 0, maxMass: +fields[0].max, maxRadius: +fields[1].max };
+    return {
+      fields,
+      property,
+      adjust: (name, value, start) => adjustBodySize(name, value, start, bounds),
+    };
+  }
+
+  function beginAdjustment(field, $) {
+    const group = linkedGroup(field, $);
+    if (!group) return () => {};
+    const { fields, property, adjust } = group;
+    const start = Object.fromEntries(fields.map((input) => [property(input), input.valueAsNumber]));
+    if (Object.values(start).some((value) => !Number.isFinite(value) || value < 0)) return () => {};
+    return (value) => {
+      const changes = adjust(property(field), value, start);
+      for (const input of fields) {
+        const next = changes[property(input)];
+        if (input !== field && Number.isFinite(next)) input.value = Number(next.toPrecision(10));
+      }
+    };
+  }
+
+  function installNumericControls($) {
+    const controls = [];
+    for (const field of /** @type {NodeListOf<HTMLInputElement>} */ (
+      document.querySelectorAll('input[type="number"]')
+    )) {
+      if (field.id && $(field.id + '-range')) continue;
+      const label = field.closest('label');
+      const container = document.createElement('div');
+      container.className = 'numeric-control';
+      const slider = document.createElement('input');
+      slider.type = 'range';
+      slider.id = (field.id || 'create-' + field.name) + '-range';
+      slider.min = '0';
+      slider.max = '1';
+      slider.step = 'any';
+      label.before(container);
+      container.append(label, slider);
+      let previous;
+      function sync() {
+        const state = [
+          field.value,
+          field.disabled,
+          field.min,
+          field.max,
+          field.dataset.kgPerMeter,
+          field.form?.elements['kind']?.value,
+          binaryCurves.get(field),
+        ];
+        if (previous && state.every((value, index) => value === previous[index])) return;
+        previous = state;
+        slider.disabled = field.disabled;
+        slider.setAttribute('aria-label', label.textContent.trim().replace(/\s+/g, ' '));
+        slider.value = String(
+          Number.isFinite(field.valueAsNumber)
+            ? numericScale(field).position(field.valueAsNumber)
+            : 0,
+        );
+        slider.setAttribute('aria-valuetext', field.value || 'Sem valor');
+      }
+      controls.push(sync);
+      const observer = new MutationObserver(sync);
+      observer.observe(field, {
+        attributes: true,
+        attributeFilter: ['min', 'max', 'disabled', 'data-kg-per-meter'],
+      });
+      let adjust;
+      slider.onpointerdown = () => {
+        adjust = null;
+      };
+      slider.oninput = (event) => {
+        event.stopPropagation();
+        // A prévia recebe um único evento com todos os campos já coerentes.
+        adjust ??= beginAdjustment(field, $);
+        const value = numericScale(field).value(slider.valueAsNumber);
+        adjust(value);
+        field.value = String(value);
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      };
+      slider.onchange = (event) => {
+        event.stopPropagation();
+        adjust = null;
+        field.dispatchEvent(new Event('change', { bubbles: true }));
+      };
+    }
+    if (!controls.length) return;
+    // Seleções, atalhos e abertura de painéis também escrevem em .value.
+    const syncAll = () => controls.forEach((sync) => sync());
+    for (const name of ['input', 'change', 'click', 'pointerup'])
+      document.addEventListener(name, syncAll);
+    for (const name of ['toggle', 'reset'])
+      document.addEventListener(name, () => requestAnimationFrame(syncAll), true);
+    syncAll();
+  }
+
+  /** @import {CelestialBody} from '../../types/simulation' */
+
+  /** O catálogo não traz a massa do núcleo. Identificar estrelas expandidas
+   * pelo raio relativo à sequência principal e guardar a massa no início
+   * da remoção do envelope para que o limite não recue a cada passo.
+   * @param {CelestialBody} donor */
+  function donorStructure(donor) {
+    const { mass, giant_initial_mass: initial = mass } = donor;
+    const expanded =
+      donor.giant_initial_mass != null || donor.radius / SOLAR_RADIUS_KM >= 4 * mass ** 0.8;
+    if (expanded) {
+      // Cenários representativos, não uma relação massa inicial–final calibrada.
+      const core = initial < 2 ? Math.min(0.4, initial * 0.4) : initial * 0.3;
+      const exposed = mass <= core + 1e-12;
+      const type = initial < 2 ? 'heliumCore' : initial < 8 ? 'heliumStar' : 'massiveCore';
+      return {
+        type: exposed ? type : initial < 8 ? 'giant' : 'supergiant',
+        core,
+        exposed,
+        radiusPower: 0.1,
+        lightPower: 0,
+      };
+    }
+    const type =
+      mass < 0.5 ? 'redDwarf' : mass < 1.5 ? 'solar' : mass < 8 ? 'intermediate' : 'massive';
+    const lightPower = mass < 0.43 ? 2.3 : mass < 2 ? 4 : mass < 20 ? 3.5 : 1.5;
+    return { type, core: 0, exposed: false, radiusPower: mass < 1.5 ? 0.8 : 0.57, lightPower };
+  }
+
+  /** Transbordamento progressivo fora do limite de ruptura. A escala
+   * de Kelvin–Helmholtz GM²/(RL) limita a taxa térmica. O peso quadrático
+   * suaviza a entrada em contato sem impor um prazo para esgotar a estrela.
+   * @param {CelestialBody} donor
+   * @param {number} filling */
+  function overflowPerDay(donor, filling) {
+    if (filling <= 1 || donorStructure(donor).exposed) return 0;
+    const thermalDays =
+      (GRAVITATIONAL_CONSTANT_SI * (donor.mass * SOLAR_MASS_KG) ** 2) /
+      (donor.radius * 1000 * luminositySolar(donor) * SOLAR_LUMINOSITY_W * SECONDS_PER_DAY);
+    return (donor.mass / thermalDays) * Math.min(1, (filling - 1) ** 2);
+  }
+
+  // Classes térmicas aproximadas para estrelas sem espectro medido.
+  // O raio separa as gigantes das anãs de temperatura semelhante.
+  /** @param {CelestialBody} body */
+  function stellarClass(body) {
+    const { temperature, radius } = stellarValues(body);
+    if (body.brown_dwarf) return 'Anã marrom';
+    if (temperature === 0) return 'Estrela sem emissão';
+    const { type, exposed, core } = donorStructure(body);
+    if (exposed) {
+      if (type === 'heliumCore') return 'Núcleo de hélio exposto';
+      return type === 'massiveCore' ? 'Estrela de hélio massiva' : 'Estrela de hélio';
+    }
+    if (core) {
+      const size = type === 'supergiant' ? 'Supergigante' : 'Gigante';
+      return size + (temperature < 5000 ? ' vermelha' : temperature >= 10000 ? ' azul' : ' amarela');
+    }
+    if (radius < 0.04 && body.mass >= 0.15 && body.mass < 1.45) return 'Anã branca provável';
+    if (temperature < 3900) return 'Anã vermelha · M';
+    if (temperature < 5300) return 'Anã laranja · K';
+    if (temperature < 6000) return 'Anã amarela · G';
+    if (temperature < 7400) return 'Anã branco-amarelada · F';
+    if (temperature < 10000) return 'Estrela branca · A';
+    if (temperature < 30000) return 'Estrela branco-azulada · B';
+    return 'Estrela azul · O';
+  }
+
+  const collapse = 'O colapso pode deixar uma estrela de nêutrons ou um buraco negro.';
+  const strippedCollapse = 'Pode ocorrer uma supernova Ib ou Ic. ' + collapse;
+  const tracks = {
+    redDwarf: ['Encolhe e perde brilho.', 'Anã branca após uma evolução muito lenta.'],
+    solar: [
+      'Encolhe, esfria e perde brilho, sem disparar uma supernova.',
+      'Anã branca. Se conservar o envelope, pode antes passar por gigante vermelha.',
+    ],
+    intermediate: ['Encolhe e perde brilho.', 'Anã branca após a perda do envelope.'],
+    massive: ['Encolhe e perde brilho.', 'Pode haver supernova. ' + collapse],
+    giant: [
+      'Perde o envelope e aquece.',
+      'Anã branca. Se o núcleo não acender o hélio, pode formar uma anã branca de hélio.',
+    ],
+    supergiant: ['Pode expor uma estrela de hélio.', strippedCollapse],
+    heliumCore: ['Perdeu o envelope.', 'Anã branca de hélio.'],
+    heliumStar: ['Perdeu o envelope.', 'Anã branca após a queima de hélio.'],
+    massiveCore: ['Perdeu o envelope.', strippedCollapse],
+  };
+
+  function donorDescription(donor) {
+    const { type, exposed } = donorStructure(donor);
+    const [consequence, fate] = tracks[type];
+    return { label: stellarClass(donor), consequence, fate, exposed };
+  }
+
+  // Preservar o espectro medido enquanto os parâmetros da estrela não mudarem.
+  function currentStarLabel(body, snapshot, preview = false) {
+    const original = snapshot.stellar_experiment?.before?.bodies.find((star) => star.id === body.id);
+    if (
+      preview ||
+      body.giant_initial_mass ||
+      body.binary_companion ||
+      (original &&
+        (original.mass !== body.mass ||
+          original.radius !== body.radius ||
+          (original.luminosity_solar ?? 1) !== (body.luminosity_solar ?? 1)))
+    )
+      return stellarClass(body);
+    const { label } = getExoplanets().stellarInfo(body);
+    return label === 'Não catalogada' ? stellarClass(body) : label;
+  }
+
+  // Interpolação logarítmica entre dois tipos vizinhos, reversível em cada grandeza.
+  function interpolate(points, input, value, output) {
+    const upper = points.findIndex((point) => point[input] >= value);
+    if (upper < 0) return points.at(-1)[output];
+    if (upper === 0) return points[0][output];
+    const before = points[upper - 1];
+    const after = points[upper];
+    const fraction = Math.log(value / before[input]) / Math.log(after[input] / before[input]);
+    return before[output] * (after[output] / before[output]) ** fraction;
+  }
+
+  function stellarAdjustments(reference, sequence) {
+    // Inclua a estrela atual sem saltos e descarte vizinhas que inverteriam uma barra.
+    // Uma gigante pode ter raio maior que o de toda a sequência principal.
+    const points = [reference];
+    for (const [mass, radius, temperature] of sequence) {
+      const smaller =
+        mass < reference.mass && radius < reference.radius && temperature < reference.temperature;
+      const larger =
+        mass > reference.mass && radius > reference.radius && temperature > reference.temperature;
+      if (smaller || larger)
+        points.push({
+          mass,
+          radius,
+          temperature,
+          luminosity: photosphereLuminosity(radius, temperature),
+        });
+    }
+    if (points.length < 2 || !(reference.luminosity > 0)) return null;
+    points.sort((a, b) => a.mass - b.mass);
+    // Margens de jogabilidade em torno da curva, sem pretensão de limites físicos.
+    const radiusFactor = 1.6;
+    const temperatureFactor = 1.25;
+    const factors = {
+      radius: radiusFactor,
+      temperature: temperatureFactor,
+      luminosity: radiusFactor ** 2 * temperatureFactor ** 4,
+    };
+    function clamp(value, min, max) {
+      return Math.min(max, Math.max(min, value));
+    }
+    function adjust(key, value, current) {
+      // Desloque a massa só até a borda da faixa compatível com o pedido.
+      const mass =
+        key === 'mass'
+          ? value
+          : clamp(
+              current.mass,
+              interpolate(points, key, value / factors[key], 'mass'),
+              interpolate(points, key, value * factors[key], 'mass'),
+            );
+      const typicalRadius = interpolate(points, 'mass', mass, 'radius');
+      const typicalTemperature = interpolate(points, 'mass', mass, 'temperature');
+      const minTemperature = typicalTemperature / temperatureFactor;
+      const maxTemperature = typicalTemperature * temperatureFactor;
+      let minRadius = typicalRadius / radiusFactor;
+      let maxRadius = typicalRadius * radiusFactor;
+      if (key === 'luminosity') {
+        // Mantenha o raio se a temperatura sozinha puder fornecer a luz pedida.
+        minRadius = Math.max(minRadius, Math.sqrt(value / photosphereLuminosity(1, maxTemperature)));
+        maxRadius = Math.min(maxRadius, Math.sqrt(value / photosphereLuminosity(1, minTemperature)));
+      }
+      const radius = key === 'radius' ? value : clamp(current.radius, minRadius, maxRadius);
+      let temperature = clamp(current.temperature, minTemperature, maxTemperature);
+      if (key === 'temperature') temperature = value;
+      if (key === 'luminosity')
+        temperature =
+          typicalTemperature * (value / photosphereLuminosity(radius, typicalTemperature)) ** 0.25;
+      return { mass, radius, temperature };
+    }
+    return {
+      min: (key) => Math.log10(points[0][key]),
+      max: (key) => Math.log10(points.at(-1)[key]),
+      adjust,
+    };
+  }
+
+  /** @import {CelestialBody} from '../../types/simulation' */
+
+  /** Fração do percurso didático, sem relação com a data orbital.
+   * @param {unknown} value */
+  function stellarProgress(value) {
+    return validateNumber(value, 'Evolução estelar (%)', 0, 100);
+  }
+
+  /** @param {number} mass
+   * @param {number} progress */
+  function agingTrackPoint(mass, progress) {
+    // O catálogo não informa a idade. Partimos da estrela atual e reservamos
+    // os últimos 30% do controle para explorar em detalhe as fases rápidas.
+    const main = Math.min(progress / 70, 1);
+    const late = Math.max(0, (progress - 70) / 30);
+    const dwarf = mass < 0.35;
+    const giant = mass >= 8 ? 'Supergigante vermelha' : 'Gigante vermelha';
+    const phase =
+      progress < 70
+        ? 'Sequência principal'
+        : dwarf
+          ? late < 2 / 3
+            ? 'Aquecimento da anã'
+            : 'Anã azul hipotética'
+          : late < 2 / 3
+            ? 'Expansão'
+            : giant;
+    // Multiplicadores ilustrativos contínuos. As anãs de baixa massa
+    // aquecem sem passar pela expansão de uma gigante solar.
+    const radius = 1.2 ** main * (dwarf ? 0.9 : 100) ** late;
+    const temperature = 1.04 ** main * (dwarf ? 2 : 0.6) ** late;
+    const millionYears = Math.max(3, 5000 * mass ** -2.5) * (main + 0.1 * late);
+    return { phase, radius, temperature, millionYears };
+  }
+
+  /** @param {CelestialBody} star
+   * @param {CelestialBody[]} bodies
+   * @param {number} previous
+   * @param {number} progress */
+  function predictAging(star, bodies, previous, progress) {
+    if (star.kind !== 'star' || star.brown_dwarf || star.mass < 0.075)
+      throw new Error('Escolha uma estrela em fusão para acompanhar a evolução.');
+    if (stellarProgress(progress) <= previous) throw new Error('Escolha uma fase posterior.');
+    const current = stellarValues(star);
+    const from = agingTrackPoint(star.mass, previous);
+    const to = agingTrackPoint(star.mass, progress);
+    // Usar razões evita reaplicar a expansão já salva ao retomar o percurso.
+    return predictExperiment(star, bodies, {
+      kind: 'star',
+      mode: 'free',
+      radius: current.radius * (to.radius / from.radius),
+      temperature: current.temperature * (to.temperature / from.temperature),
+      period: current.period,
+    });
+  }
+
+  /** @param {number} initialMass
+   * @param {unknown} percent */
+  function massBalance(initialMass, percent) {
+    const intensity = validateNumber(percent, 'Intensidade (%)', 1, 99);
+    // No modo livre a intensidade é a fração de massa expulsa isotropicamente.
+    // A massa inicial já inclui o material incorporado no contato.
+    const remaining = initialMass * ((100 - intensity) / 100);
+    if (remaining < 0.001) throw new Error('Reduza a intensidade para preservar ao menos 0,001 M☉.');
+    return { initialMass, intensity, ejected: initialMass - remaining, remaining };
+  }
+
+  /** @param {import('../../types/simulation').CelestialBody} star
+   * @param {import('../../types/commands').CommandData['supernova']} input
+   * @param {number} [incorporated] */
+  function predictSupernova(star, input, incorporated = 0) {
+    if (star.kind !== 'star' || !compactKinds.includes(input.kind))
+      throw new Error('A supernova exige uma estrela e um remanescente compacto.');
+    const report = massBalance(star.mass + incorporated, input.intensity);
+    const { result } = predictExperiment(star, [], {
+      mode: 'free',
+      kind: input.kind,
+      mass: report.remaining,
+    });
+    return { report, result };
+  }
+
+  // Approximate stellar bloom in screen space. Draw before the disk to preserve
+  // sunspots and use screen blending so the light cannot darken other surfaces.
+  function drawStellarOptics(context, color, rgba, x, y, radius, viewport) {
+    const [width, height] = viewport;
+    if (radius <= 0) return;
+    const coverage = radius / Math.min(width, height);
+    const detail = Math.min(1, coverage * 6);
+    const exposure = 1 / (1 + 4 * coverage * coverage);
+    const reach = radius * (7 - 4.7 * detail);
+    context.save();
+    context.globalCompositeOperation = 'screen';
+    const halo = context.createRadialGradient(x, y, radius * 0.96, x, y, reach);
+    halo.addColorStop(0, rgba(color, 0.31 + detail * 0.29));
+    halo.addColorStop(0.09, rgba(color, 0.15 + detail * 0.09));
+    halo.addColorStop(0.32, rgba(color, 0.06 + detail * 0.026));
+    halo.addColorStop(1, rgba(color, 0));
+    context.fillStyle = halo;
+    context.fillRect(x - reach, y - reach, reach * 2, reach * 2);
+
+    // Lens reflections lie along the line through the optical centre. Suppress
+    // them for map markers, centred stars and sources outside the viewport.
+    const dx = width / 2 - x;
+    const dy = height / 2 - y;
+    const edge = Math.min(x, width - x, y, height - y);
+    const offset = Math.min(1, Math.hypot(dx, dy) / (width * 0.22));
+    const strength = exposure * detail * offset * Math.min(1, edge / radius);
+    if (strength > 0.01) {
+      for (const [distance, scale] of [
+        [1.54, 0.17],
+        [1.88, 0.048],
+        [2.42, 0.32],
+      ]) {
+        const cx = x + dx * distance;
+        const cy = y + dy * distance;
+        const size = radius * scale;
+        const ghost = context.createRadialGradient(cx, cy, 0, cx, cy, size);
+        ghost.addColorStop(0, rgba(color, strength * 0.024));
+        ghost.addColorStop(0.84, rgba(color, strength * 0.06));
+        ghost.addColorStop(1, rgba(color, 0));
+        context.fillStyle = ghost;
+        context.fillRect(cx - size, cy - size, size * 2, size * 2);
+      }
+    }
+    context.restore();
+  }
+
+  function drawStellarFrame(
+    ctx,
+    star,
+    rgba,
+    x,
+    y,
+    radius,
+    viewport,
+    drawSurface,
+    activity,
+    seconds,
+  ) {
+    const spin = Math.min(
+      1,
+      breakupDays(star.radius, star.mass) / (star.rotation_period_days ?? 25.05),
+    );
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(1, 1 - 0.23 * spin ** 2);
+    ctx.translate(-x, -y);
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, Math.max(0.08, (star.luminosity_solar ?? 1) ** 0.35));
+    drawStellarOptics(ctx, star.color, rgba, x, y, radius, viewport);
+    ctx.restore();
+    if (!drawSurface()) {
+      ctx.fillStyle = star.color;
+      ctx.beginPath();
+      ctx.arc(x, y, radius, 0, 2 * Math.PI);
+      ctx.fill();
+    }
+    ctx.translate(x, y);
+    ctx.scale(radius, radius);
+    ctx.globalCompositeOperation = 'screen';
+    const light = Math.log10(star.luminosity_solar ?? 1);
+    if (light > 0 || spin > 0.05) {
+      ctx.fillStyle = rgba(star.color, Math.min(0.55, Math.max(0, light * 0.13) + spin * 0.24));
+      ctx.beginPath();
+      ctx.arc(0, 0, 1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (activity || spin > 0.15) drawPlasma(ctx, star.color, rgba, activity, seconds, spin);
+    ctx.restore();
+  }
+
+  // O plasma é ilustrativo. A animação nunca altera o relógio orbital.
+  function drawPlasma(ctx, color, rgba, activity, seconds, spin) {
+    ctx.rotate(-0.55);
+    const phase = seconds * 1.6;
+    const arcs = Math.floor(spin * 12) + (activity === 'arc' ? 1 : 0);
+    for (let i = 0; i < arcs; i++) {
+      const height =
+        (i === 0 && activity === 'arc' ? 0.91 : 0.24 * spin) * (1 + 0.13 * Math.sin(phase + i));
+      ctx.save();
+      ctx.rotate(i * 2.4);
+      for (let strand = 0; strand < 12; strand++) {
+        ctx.lineWidth = 0.011;
+        ctx.strokeStyle = strand === 5 ? '#fff7de' : rgba(color, 0.32);
+        ctx.beginPath();
+        ctx.moveTo(0.88, -0.25);
+        ctx.bezierCurveTo(
+          1 + height,
+          -0.65 + strand * 0.03,
+          1 + height * 0.8,
+          0.63 - strand * 0.02,
+          0.9,
+          0.22,
+        );
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+    if (activity === 'flare' || activity === 'cme') {
+      const size = 0.58 + 0.15 * Math.sin(phase * 2);
+      const glow = ctx.createRadialGradient(0.91, 0, 0, 0.91, 0, size);
+      glow.addColorStop(0, '#ffffff');
+      glow.addColorStop(0.22, '#fff1ac');
+      glow.addColorStop(1, rgba(color, 0));
+      ctx.fillStyle = glow;
+      ctx.fillRect(0.91 - size, -size, 2 * size, 2 * size);
+      for (let i = 0; i < 110; i++) {
+        const u = (i * 0.618 + seconds * 0.29) % 1;
+        const angle = Math.sin(i * 37) * 0.52;
+        const length = activity === 'cme' ? 1.32 : 0.52;
+        ctx.strokeStyle = rgba(color, (1 - u) * 0.85);
+        ctx.lineWidth = 0.006 + (i % 5) * 0.002;
+        ctx.beginPath();
+        for (const t of [u, u + 0.12])
+          ctx.lineTo(0.91 + length * t * Math.cos(angle), t * Math.sin(angle) * 1.25);
+        ctx.stroke();
+      }
+    }
+  }
+
+  const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+  const ease = (x) => {
+    x = clamp(x, 0, 1);
+    return x * x * (3 - 2 * x);
+  };
+
+  // Trajetória instantânea de uma parcela no referencial do receptor.
+  // Unidades locais: separação, velocidade circular e tempo dinâmico.
+  // A trilha externa é apenas uma indicação da dispersão, sem massa extra.
+  function streamOrbit({ donor, hole }, outer = false) {
+    const offset = donor.position.map((x, k) => x - hole.position[k]);
+    const distance = Math.hypot(...offset);
+    if (!(distance > 0 && hole.mass > 0)) return [];
+    const radial = offset.map((x) => x / distance);
+    const circular = Math.sqrt((G * hole.mass) / distance);
+    const velocity = donor.velocity.map((v, k) => (v - hole.velocity[k]) / circular);
+    const radialSpeed = dot(velocity, radial);
+    const lateral = velocity.map((v, k) => v - radialSpeed * radial[k]);
+    const speed = Math.hypot(...lateral);
+    const tangent = lateral.map((v) => (speed > 1e-9 ? v / speed : 0));
+    const surface = Math.min(0.8, donor.radius / KM_PER_AU / distance);
+    const start = 1 + (outer ? surface : -surface);
+    const horizon = hole.radius / KM_PER_AU / distance;
+    const path = [];
+    function append(x, y) {
+      path.push({
+        position: hole.position.map((v, k) => v + distance * (x * radial[k] + y * tangent[k])),
+        radius: Math.hypot(x, y),
+      });
+    }
+    let x = start,
+      y = 0;
+    // A cauda distante marca o rastro atrás da doadora. Reconstruímos
+    // esse trecho para trás no tempo a partir da superfície externa.
+    let vx = outer ? -radialSpeed : radialSpeed,
+      vy = outer ? -speed : speed;
+    const bound = vx * vx + vy * vy < 2 / start;
+    append(x, y);
+    // Verlet com passo local limitado. Encerrar no primeiro periastro,
+    // no horizonte ou na saída de cena de uma parcela em escape.
+    // Suprimir a oscilação do sinal radial por arredondamento em órbitas circulares.
+    const nearlyCircular = Math.hypot(radialSpeed, start * speed ** 2 - 1) < 0.01;
+    let approaching = radialSpeed <= 0;
+    for (let i = 0; i < (outer ? 32 : 144); i++) {
+      const r = Math.hypot(x, y);
+      if (r <= Math.max(horizon, 0.0001) || r > 2.5) break;
+      const step = 0.05 * Math.min(r ** 1.5, r / Math.hypot(vx, vy));
+      vx -= (0.5 * step * x) / r ** 3;
+      vy -= (0.5 * step * y) / r ** 3;
+      x += step * vx;
+      y += step * vy;
+      const next = Math.hypot(x, y);
+      if (next <= horizon) break;
+      append(x, y);
+      vx -= (0.5 * step * x) / next ** 3;
+      vy -= (0.5 * step * y) / next ** 3;
+      if (next < r) approaching = true;
+      // O periastro não tem direção definida no limite circular. Usar
+      // meia volta para a transição evita saltos por ruído do integrador.
+      if (outer || !bound || (nearlyCircular ? i < 62 : !approaching || next < r)) continue;
+      // Dissipação ilustrativa após a primeira passagem. A escala do
+      // anel segue o momento angular específico (r_c = h²/GM).
+      const ring = (start * speed) ** 2;
+      if (ring <= 3 * horizon || speed < 1e-9) break;
+      const angle = Math.atan2(y, x);
+      for (let j = 1; j <= 180; j++) {
+        const turn = j * 0.1;
+        const radius =
+          (ring + (next - ring) * Math.exp(-turn)) * Math.exp(-0.23 * Math.max(0, turn - 4));
+        if (radius <= horizon) break;
+        append(radius * Math.cos(angle + turn), radius * Math.sin(angle + turn));
+      }
+      break;
+    }
+    return path;
+  }
+
+  function drawFilament(ctx, path, project, phase, width, intensity, outer, wind = false) {
+    const points = path.map((sample) => project(sample.position));
+    const count = points.length - 1;
+    if (count < 1) return;
+    // Um véu amplo e fios mais finos compartilham a mesma órbita. A cor
+    // acompanha a aproximação ao centro, inclusive nas passagens de escape.
+    for (let i = 1; !wind && i <= count; i++) {
+      const a = points[i - 1],
+        b = points[i];
+      if (!a || !b) continue;
+      const fraction = i / count;
+      const heat = Math.max(0, 1 - path[i].radius);
+      const color =
+        heat > 0.82 ? '#d6f5ff' : heat > 0.52 ? '#fff0bf' : heat > 0.18 ? '#ffac54' : '#ef6035';
+      const fade = Math.min(1, (1 - fraction) * 8) * (outer ? 0.45 * (1 - fraction) : 1);
+      const power = intensity * fade;
+      const thickness = width * (0.4 + 0.6 * path[i].radius);
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.strokeStyle = color;
+      ctx.globalAlpha = power * 0.08;
+      ctx.lineWidth = thickness * 3;
+      ctx.stroke();
+      ctx.globalAlpha = power * 0.34;
+      ctx.lineWidth = Math.max(0.65, thickness * 0.42);
+      ctx.stroke();
+    }
+    for (let i = 0; i < (wind ? 85 : outer ? 65 : 330); i++) {
+      const t = ((i * 0.61803398875 + phase) % 1) * count;
+      const index = Math.floor(t);
+      const a = points[index],
+        b = points[index + 1];
+      if (!a || !b) continue;
+      const u = t - index;
+      const r = path[index].radius;
+      const spread = width * (0.25 + 0.6 * r) * Math.sin(i * 41);
+      const x = a.x + (b.x - a.x) * u + spread * Math.cos(i * 7);
+      const y = a.y + (b.y - a.y) * u + spread * Math.sin(i * 7);
+      ctx.globalAlpha = intensity * (outer ? 0.38 : 0.72) * Math.min(1, (1 - t / count) * 6);
+      ctx.fillStyle = r < 0.42 ? '#fffbea' : '#ffb475';
+      ctx.beginPath();
+      ctx.arc(x, y, 0.48 + 0.64 * Math.cos(i) ** 2, 0, 2 * Math.PI);
+      ctx.fill();
+    }
+  }
+
+  function drawFeeding(ctx, items, flows, time, project) {
+    if (!flows.length) return;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round';
+    for (const flow of flows) {
+      const { donor, hole, overflow, filling } = flow;
+      const source = items.find(
+        (item) => item.body === donor || (donor.id && item.body.id === donor.id),
+      );
+      const target = items.find(
+        (item) => item.body === hole || (hole.id && item.body.id === hole.id),
+      );
+      if (!target && !source) continue;
+      // Mesmo em conjunção ou com a doadora fora do quadro, o arco
+      // projetado pode atravessar boa parte da tela.
+      const origin = target?.projection ?? project(hole.position);
+      const from = source?.projection ?? project(donor.position);
+      const distance = Math.hypot(...donor.position.map((x, k) => x - hole.position[k]));
+      const period = 2 * Math.PI * Math.sqrt(distance ** 3 / (G * hole.mass));
+      const phase = (time / period) % 1;
+      const separation = from && origin ? Math.hypot(from.x - origin.x, from.y - origin.y) : 0;
+      const span = Math.max(separation, distance * (origin?.scale ?? from?.scale ?? 0));
+      if (span < 3) continue;
+      const width = Math.max(1.4, Math.min(8, span * 0.024, (source?.radius ?? 12) * 0.45));
+      const age = flow.age ?? 0;
+      const intensity = Math.min(1, 0.32 + 3 * (filling - 1)) * (1 - age) ** 2;
+      const path = streamOrbit(flow);
+      if (!overflow) {
+        // O vento capturado continua difuso e segue a mesma órbita do gás.
+        drawFilament(
+          ctx,
+          path,
+          project,
+          phase,
+          width * 3,
+          Math.min(0.45, filling * 0.68),
+          false,
+          true,
+        );
+        continue;
+      }
+      if (filling > 1.1)
+        drawFilament(
+          ctx,
+          streamOrbit(flow, true),
+          project,
+          phase,
+          width,
+          Math.min(1, 5 * (filling - 1.1)) * (1 - age) ** 4,
+          true,
+        );
+      drawFilament(
+        ctx,
+        age ? path.slice(Math.floor(age * path.length)) : path,
+        project,
+        phase,
+        width,
+        intensity,
+        false,
+      );
+    }
+    ctx.restore();
+  }
+
   /** @import {CelestialBody} from '../../types/simulation' */
 
   const windSpeed = kmPerSecondToAuPerDay(400);
@@ -1564,9 +1946,7 @@
     const focusAu = (2 * G * hole.mass) / relativeSpeed ** 2;
     const fraction = Math.min(1, ((focusAu / (2 * distanceAu)) ** 2 * relativeSpeed) / windSpeed);
     const wind = donor.mass * solarWindPerDay * fraction;
-    // Escala de jogo para o transbordamento. A taxa cresce suavemente e
-    // fica limitada a 0,1% da massa por dia até a ruptura.
-    const overflow = donor.mass * Math.min(0.001, 0.01 * Math.max(0, filling - 1) ** 2);
+    const overflow = overflowPerDay(donor, filling);
     return { donor, hole, onsetAu, filling, rate: wind + overflow, overflow };
   }
 
@@ -5136,7 +5516,7 @@
       render(ctx, width, height, now, cinema, view) {
         const current = state();
         if (!shot.draft && (current.time !== lastTime || current.revision !== lastRevision))
-          setSystem(stellarSystem(current.bodies));
+          setSystem(stellarViewSystem(current));
         if (focused)
           drawBinaryView(
             ctx,
@@ -5342,11 +5722,21 @@
             ' · ' +
             (overflow ? 'Transbordamento de Roche' : 'Captura de vento estelar'),
         );
-        lines.push('Taxa estimada · ' + massText(rate / SECONDS_PER_DAY) + '/s');
+        const annual = (rate * DAYS_PER_JULIAN_YEAR).toExponential(2).replace('.', ',');
+        lines.push(
+          'Taxa estimada · ' + annual + ' M☉/ano · ' + massText(rate / SECONDS_PER_DAY) + '/s',
+        );
+        const track = donorDescription(donor);
+        lines.push(track.label + (overflow || track.exposed ? ' · ' + track.consequence : ''));
+        if (filling <= 1 && !track.exposed)
+          lines.push(
+            'Sem transbordamento. Só o vento transfere massa, e a variação pode ficar abaixo da precisão exibida.',
+          );
+        lines.push('Destino possível · ' + track.fate);
         lines.push(
           'Lóbulo de Roche · ' +
             format(100 * filling) +
-            '% preenchido. Fluxo intenso abaixo de ' +
+            '% preenchido. Contato abaixo de ' +
             format(onsetAu) +
             ' UA.',
         );
@@ -5511,7 +5901,7 @@
     function update() {
       if (!action.open || action.hidden) return;
       const snapshot = state();
-      const active = stellarSystem(snapshot.bodies);
+      const active = stellarViewSystem(snapshot);
       const lastEvent = showLastEvent(snapshot);
       const prior = snapshot.stellar_experiment?.beforeBinaryImpact;
       const impact =
@@ -6569,10 +6959,9 @@
     function stellarType(body, predicting, stage) {
       if (body.kind !== 'star') return kinds[body.kind];
       if (body.brown_dwarf) return 'Anã marrom';
-      if (predicting ? aging() : appliedProgress() > 0) return stage.phase;
-      if (predicting || state().stellar_experiment) return 'Estrela modificada';
-      const label = getExoplanets().stellarInfo(body).label;
-      return label === 'Não catalogada' ? kinds.star : label;
+      if (predicting ? aging() : appliedProgress() > 0 && !body.giant_initial_mass)
+        return stage.phase;
+      return currentStarLabel(body, state(), predicting);
     }
     let renderOverview;
     function showOverview(body, values, predicting, stage) {
@@ -7008,6 +7397,7 @@
     return {
       navigationState: {
         viewMode: 'galaxy',
+        stellarView: 'all',
         selected: null,
         following: false,
         systemRoot: null,
@@ -7100,22 +7490,29 @@
     cross,
     bodyVisualRadius,
   }) {
-    function stellarSpeedLimit(snapshot, center, scale, cameraDistance) {
-      const system = stellarSystem(snapshot.bodies);
+    function stellarSpeedLimit(snapshot, system, center, scale, cameraDistance) {
       if (!system) return snapshot.speed;
       const shot = sceneState.stellarShot;
       const liveView = shot?.binary && !shot.draft;
       if (!liveView && !system.stars.includes(center)) return snapshot.speed;
 
+      const magnification =
+        !sceneState.stellarPreview &&
+        !navigationState.following &&
+        navigationState.stellarView === 'all' &&
+        !sceneState.realScale
+          ? pairMagnification(system)
+          : 1;
       let limit = snapshot.speed;
       for (const orbit of system.orbits) {
         const { distanceAu, periodDays, separation, relative } = orbit;
         if (!(distanceAu > 0)) continue;
         // A bancada enquadra o sistema com câmera própria, independente do zoom orbital.
+        const apparentDistance = distanceAu * (orbit === system.inner ? magnification : 1);
         const visibility = liveView
           ? 1
-          : smoothRange(4, 20, distanceAu * scale) *
-            (1 - smoothRange(0.5, 1.2, distanceAu / cameraDistance));
+          : smoothRange(4, 20, apparentDistance * scale) *
+            (1 - smoothRange(0.5, 1.2, apparentDistance / cameraDistance));
         if (visibility <= 0) continue;
         // O período protege a volta inteira. A velocidade angular também limita
         // a passagem pelo periastro e as trajetórias abertas, sem período.
@@ -7126,8 +7523,22 @@
       return limit;
     }
 
+    function surfaceWorld(snapshot) {
+      if (
+        !$('surface-dialog').open ||
+        surfaceState.impactRotation != null ||
+        !snapshot.bodies.some((body) => body.binary_companion)
+      )
+        return null;
+      return snapshot.bodies.find(
+        (body) => body.id === surfaceState.surfaceBody && ['planet', 'moon'].includes(body.kind),
+      );
+    }
     function adaptiveSpeedLimit(snapshot) {
       const base = snapshot.speed;
+      const world = surfaceWorld(snapshot);
+      if (world && simulationSession.adaptiveTime && navigationState.viewMode === 'solar')
+        return Math.min(base, Math.abs(getPlanetRenderer().profile(world).period) / 60);
       if (
         !simulationSession.adaptiveTime ||
         navigationState.viewMode !== 'solar' ||
@@ -7139,7 +7550,10 @@
         (navigationState.following &&
           snapshot.bodies.find((b) => b.id === navigationState.selected)) ||
         root;
-      const center = focus || snapshot.bodies.find((b) => b.id === 'sun');
+      const center =
+        focus ||
+        snapshot.bodies.find((b) => b.id === navigationState.stellarView && b.kind === 'star') ||
+        snapshot.bodies.find((b) => b.id === 'sun');
       if (!center) return base;
       // Brake for the destination before arriving; accelerate only as the camera
       // actually moves away. The same distance serves wheel, pinch and buttons.
@@ -7149,7 +7563,14 @@
       );
       const focal = Math.max(1, Math.min(sceneState.width, sceneState.height)) * 1.16;
       const scale = focal / cameraDistance;
-      let limit = stellarSpeedLimit(snapshot, center, scale, cameraDistance);
+      const system = stellarViewSystem(snapshot);
+      let limit = stellarSpeedLimit(snapshot, system, center, scale, cameraDistance);
+      const tripleOverview =
+        system &&
+        !focus &&
+        !sceneState.stellarPreview &&
+        navigationState.stellarView === 'all' &&
+        isCentauri(snapshot);
       // Na bancada a distância da câmera do horizonte não indica o tamanho
       // do par. Proteger também a queda radial e a cauda após uma ruptura.
       if (snapshot.bodies.some((b) => b.kind === 'black_hole')) {
@@ -7210,7 +7631,10 @@
         )
           continue;
         if (body.id === center.id) continue;
-        const offset = body.position.map((v, k) => v - center.position[k]);
+        // Medir o tamanho da órbita a partir da hospedeira. A separação
+        // entre as estrelas não torna visíveis os planetas de Próxima.
+        const reference = tripleOverview ? orbitalReference(system, body) : center;
+        const offset = body.position.map((v, k) => v - reference.position[k]);
         const radius = Math.hypot(...offset);
         const pixels = radius * scale;
         // Smooth visibility weights avoid rate jumps at the edge of the view and
@@ -7218,7 +7642,7 @@
         const visibility =
           smoothRange(4, 20, pixels) * (1 - smoothRange(0.5, 1.2, radius / cameraDistance));
         if (visibility <= 0) continue;
-        const velocity = body.velocity.map((v, k) => v - center.velocity[k]);
+        const velocity = body.velocity.map((v, k) => v - reference.velocity[k]);
         const screenSpeed = Math.hypot(...velocity) * scale;
         const angularSpeed =
           radius > 0 ? Math.hypot(...cross(offset, velocity)) / (radius * radius) : 0;
@@ -7238,7 +7662,7 @@
       const bypass =
         !simulationSession.adaptiveTime ||
         navigationState.viewMode !== 'solar' ||
-        ($('surface-dialog').open && surfaceState.impactRotation == null);
+        ($('surface-dialog').open && surfaceState.impactRotation == null && !surfaceWorld(snapshot));
       // Braking is immediate to prevent a fast spin on arrival. Recovery is gradual
       // and multiplicative, so going back from minutes/s to days/s feels continuous.
       if (
@@ -7262,7 +7686,7 @@
       const active =
         simulationSession.adaptiveTime &&
         navigationState.viewMode === 'solar' &&
-        !$('surface-dialog').open;
+        (!$('surface-dialog').open || !!surfaceWorld(simulationSession.snapshot));
       const actual = active ? speed : simulationSession.snapshot.speed;
       const formatted =
         actual < 1 / 24
@@ -7724,7 +8148,7 @@
       );
       $('speed-value').textContent = `${number(simulationSession.snapshot.speed, 1)} dias / s`;
       if (document.activeElement !== $('speed'))
-        $('speed').value = (Math.log(simulationSession.snapshot.speed / 0.1) / Math.log(3650)) * 100;
+        $('speed').value = speedPercent(simulationSession.snapshot.speed);
       updateAdaptiveTime();
       $('engine').textContent = simulationSession.snapshot.engine;
       $('energy').textContent = `ΔE/E ${simulationSession.snapshot.energy_error.toExponential(1)}`;
@@ -7854,6 +8278,35 @@
       );
       $('system-nav').hidden = false;
       $('fit-moons').hidden = !root;
+      const triple = isCentauri(simulationSession.snapshot);
+      const selector = $('stellar-view');
+      const system = stellarSystem(simulationSession.snapshot.bodies);
+      const views = planetaryViews(system, simulationSession.snapshot.bodies);
+      selector.hidden = !!root || !system || (!views.size && system.stars.length < 3);
+      if (!selector.hidden) {
+        const options = [['all', 'Visão geral']];
+        if (system.stars.length > 2) options.push(['pair', 'Par A + B']);
+        for (const { host, planets } of views.values())
+          options.push([
+            host.id,
+            host.name + ' · ' + planets.length + (planets.length === 1 ? ' planeta' : ' planetas'),
+          ]);
+        const key = JSON.stringify(options);
+        if (key !== selector.dataset.options) {
+          selector.dataset.options = key;
+          selector.replaceChildren(
+            ...options.map(([value, label]) => {
+              const option = document.createElement('option');
+              option.value = value;
+              option.textContent = label;
+              return option;
+            }),
+          );
+        }
+        if (!options.some(([value]) => value === navigationState.stellarView))
+          navigationState.stellarView = 'all';
+        selector.value = navigationState.stellarView;
+      }
       $('scene-title').hidden = true;
       $('system-title').textContent = root
         ? root.name === 'Terra'
@@ -7886,9 +8339,10 @@
           : simulationSession.snapshot.bodies.some((b) => b.id === 'sun')
             ? 'Sistema Solar'
             : 'Cenário sem Sol';
-        $('system-description').textContent =
-          simulationSession.snapshot.bodies.filter((b) => b.kind === 'planet').length +
-          ' planetas · explorar sistema';
+        $('system-description').textContent = triple
+          ? 'Sistema triplo · gravidade mútua'
+          : simulationSession.snapshot.bodies.filter((b) => b.kind === 'planet').length +
+            ' planetas · explorar sistema';
       }
       if (root) {
         const moons = viewBodies().filter((b) => b.parent === root.id).length;
@@ -7949,7 +8403,13 @@
       navigationState.following = false;
       navigationState.targetDistance = systemDistance(root);
       // Follow the moving reference frame exactly at lunar scale.
-      beginCameraTransition(root.position, 0.35, 0.7);
+      const group = stellarSystem(simulationSession.snapshot.bodies);
+      const direction = group && companionDirection(group, root);
+      if (direction) {
+        const view = companionView(direction);
+        navigationState.roll = view.roll;
+        beginCameraTransition(root.position, view.yaw, view.pitch);
+      } else beginCameraTransition(root.position, 0.35, 0.7);
       sceneState.trails.clear();
       sceneState.lastTrail = -Infinity;
       sceneState.orbitStamp = -Infinity;
@@ -7993,13 +8453,12 @@
       const b = simulationSession.snapshot?.bodies.find((b) => b.id === navigationState.selected);
       $('inspector').hidden = !b;
       if (!b) return;
+      const group = stellarSystem(simulationSession.snapshot.bodies);
       const sun =
         simulationSession.snapshot.bodies.find((x) => x.id === b.parent) ||
+        (group && !group.stars.includes(b) ? orbitalReference(group, b) : null) ||
         simulationSession.snapshot.bodies.find((x) => x.id === 'sun');
-      const system =
-        b.id === 'sun' || b.binary_companion
-          ? stellarSystem(simulationSession.snapshot.bodies)
-          : null;
+      const system = b.id === 'sun' || b.binary_companion ? group : null;
       const origin = system?.center.position || sun?.position || sceneOrigin();
       const velocity = system?.center.velocity ||
         sun?.velocity ||
@@ -8021,7 +8480,7 @@
             ' · Companheira'
           : kinds[b.kind] + ' A · Primária';
       else if (b.kind === 'star')
-        $('object-kind').textContent = 'Estrela · ' + getExoplanets().stellarInfo(b).label;
+        $('object-kind').textContent = 'Estrela · ' + currentStarLabel(b, simulationSession.snapshot);
       $('object-dot').style.background = b.color;
       const values = [
         [
@@ -8039,7 +8498,9 @@
             : b.parent
               ? 'Distância ao planeta'
               : sun
-                ? `Distância a ${sun.name}`
+                ? sun.name
+                  ? `Distância a ${sun.name}`
+                  : 'Distância ao baricentro'
                 : 'Distância à origem',
           b.parent ? `${number(radius * AU, 0)} km` : `${number(radius, 3)} UA`,
         ],
@@ -8078,6 +8539,8 @@
         row.append(dt, dd);
         $('object-data').append(row);
       }
+      $('explore-planets').hidden =
+        !system || !planetaryViews(system, simulationSession.snapshot.bodies).has(b.id);
       const labButton = $('explore-close');
       labButton.textContent =
         b.id === 'sun' || system || b.kind === 'star'
@@ -8309,6 +8772,76 @@
     };
   }
 
+  // Projetar uma direção celeste no referencial da câmera. Z positivo aponta
+  // para o observador, portanto a metade visível tem profundidade negativa.
+  function skyProjection(direction, matrix, cx, cy, focal) {
+    const [x, y, z] = [0, 1, 2].map((row) =>
+      direction.reduce((sum, v, k) => sum + v * matrix[row * 3 + k], 0),
+    );
+    if (z >= 0) return null;
+    const scale = focal / -z;
+    return { x: cx + x * scale, y: cy - y * scale, scale, depth: -z };
+  }
+
+  function skyMarkers(stars, observer, project, pixelRatio, realScale) {
+    const markers = [];
+    for (const star of stars) {
+      if (star === observer || star.kind !== 'star') continue;
+      const direction = star.position.map((v, k) => v - observer.position[k]);
+      const distance = Math.hypot(...direction);
+      if (!(distance > 0)) continue;
+      const screen = project(star, direction);
+      if (!screen) continue;
+      const flux = luminositySolar(star) / distance ** 2;
+      const physical = (star.radius / KM_PER_AU) * screen.scale;
+      const radius = Math.max(
+        physical,
+        pixelRatio * (realScale ? 0.65 : Math.min(5, 1 + 2 * (flux * 1e8) ** 0.12)),
+      );
+      markers.push({ star, x: screen.x, y: screen.y, radius, flux, depth: screen.depth });
+    }
+    // Resolver fontes muito próximas sem alterar o ponto médio nem inverter
+    // a orientação. A escala real conserva a separação angular projetada.
+    if (!realScale)
+      for (let i = 0; i < markers.length; i++)
+        for (let j = 0; j < i; j++) {
+          const a = markers[i],
+            b = markers[j];
+          const dx = a.x - b.x,
+            dy = a.y - b.y;
+          const gap = Math.hypot(dx, dy);
+          if (!gap || gap >= 26 * pixelRatio) continue;
+          const shift = (Math.min(96, (26 * pixelRatio) / gap) - 1) / 2;
+          a.x += dx * shift;
+          a.y += dy * shift;
+          b.x -= dx * shift;
+          b.y -= dy * shift;
+        }
+    return markers.sort((a, b) => b.depth - a.depth);
+  }
+
+  function drawSkyStars(context, markers, width, height, pixelRatio = 1) {
+    context.save();
+    context.globalCompositeOperation = 'screen';
+    for (const { star, x, y, radius, flux } of markers) {
+      const reach = Math.max(14 * pixelRatio, radius * 7);
+      if (x < -reach || y < -reach || x > width + reach || y > height + reach) continue;
+      const halo = context.createRadialGradient(x, y, 0, x, y, reach);
+      halo.addColorStop(0, star.color);
+      halo.addColorStop(0.22, star.color + '70');
+      halo.addColorStop(0.55, star.color + '20');
+      halo.addColorStop(1, star.color + '00');
+      context.globalAlpha = Math.min(1, Math.max(0.18, (flux * 1e8) ** 0.15));
+      context.fillStyle = halo;
+      context.fillRect(x - reach, y - reach, reach * 2, reach * 2);
+      context.fillStyle = star.color;
+      context.beginPath();
+      context.arc(x, y, radius, 0, 2 * Math.PI);
+      context.fill();
+    }
+    context.restore();
+  }
+
   function ringExtent(profile) {
     if (profile.belt && !profile.ringCount) return 2.6;
     if (profile.ringsDispersed) return 1;
@@ -8359,6 +8892,7 @@
   }
 
   function createObservatoryController({
+    sceneState,
     skyHost,
     surfaceState,
     simulationSession,
@@ -8443,6 +8977,36 @@
       }
       g.restore();
     }
+    function planetarySystem(body) {
+      return body &&
+        (body.kind === 'planet' || body.kind === 'moon') &&
+        surfaceState.impactRotation == null
+        ? stellarSystem(simulationSession.snapshot.bodies)
+        : null;
+    }
+
+    // O observatório fixa a textura durante a inspeção. Converter a direção
+    // atual ao referencial do terreno e daí para a rotação visual congelada.
+    function skyDirection(body, direction) {
+      const graphics = getPlanetRenderer();
+      const time = simulationSession.snapshot.time;
+      const local = graphics.worldToSurface(body, direction, time);
+      return graphics.surfaceToWorld(body, local, planetRenderer.rotationTime(body, time));
+    }
+
+    function observatoryHome(body) {
+      const system = planetarySystem(body);
+      const direction = system && companionDirection(system, body);
+      if (direction) {
+        const wide = window.innerWidth / window.innerHeight > 1.4;
+        return companionView(skyDirection(body, direction), wide ? -0.5 : 0, wide ? 0.06 : 0.46);
+      }
+      return getPlanetRenderer().homeView(
+        body,
+        planetRenderer.rotationTime(body, simulationSession.snapshot.time),
+      );
+    }
+
     function renderSurface(now = performance.now()) {
       if (!surfaceState.surfaceBody || !$('surface-dialog').open) return;
       const elapsed = surfaceState.surfaceLastNow
@@ -8509,6 +9073,23 @@
         return;
       }
       const { cx, cy, radius } = observatoryFrame(body, canvasWidth, canvasHeight, pixelRatio);
+      const system = planetarySystem(body);
+      if (system) {
+        const matrix = getPlanetRenderer().viewMatrix(
+          surfaceState.surfaceYaw,
+          surfaceState.surfacePitch,
+          surfaceState.surfaceRoll,
+        );
+        const focal = Math.min(canvasWidth, canvasHeight) * 1.12 * surfaceState.surfaceZoom;
+        const markers = skyMarkers(
+          system.stars,
+          body,
+          (_star, direction) => skyProjection(skyDirection(body, direction), matrix, cx, cy, focal),
+          pixelRatio,
+          sceneState.realScale,
+        );
+        drawSkyStars(context, markers, canvasWidth, canvasHeight, pixelRatio);
+      }
       if (body.kind === 'comet')
         drawCometEnvelope(context, body, cx, cy, radius * surfaceState.surfaceZoom);
       const focused = surfaceState.impactRotation != null;
@@ -8655,17 +9236,14 @@
       surfaceState.surfaceFrameKey = '';
       surfaceState.surfaceBody = body.id;
       surfaceState.surfaceLastNow = 0;
-      surfaceState.surfaceTour = !planetRenderer.reducedMotion;
+      surfaceState.surfaceTour = !planetRenderer.reducedMotion && !planetarySystem(body);
       updateSurfaceTour();
       planetRenderer.freezeRotation(body, simulationSession.snapshot.time, 'surface');
       surfaceControls.reset();
-      const view = getPlanetRenderer().homeView(
-        body,
-        planetRenderer.rotationTime(body, simulationSession.snapshot.time),
-      );
+      const view = observatoryHome(body);
       surfaceState.surfaceYaw = view.yaw;
       surfaceState.surfacePitch = view.pitch;
-      surfaceState.surfaceRoll = 0;
+      surfaceState.surfaceRoll = view.roll || 0;
       surfaceState.surfaceZoom = 1;
       $('surface-name').textContent = body.name;
       $('surface-name').dataset.length =
@@ -8680,7 +9258,7 @@
           : [7, 8].includes(type)
             ? 'GIGANTE DE GELO'
             : body.kind === 'star'
-              ? 'ESTRELA · ' + getExoplanets().stellarInfo(body).label
+              ? 'ESTRELA · ' + currentStarLabel(body, simulationSession.snapshot)
               : 'MUNDO ROCHOSO');
       const small = body.kind === 'comet' || body.kind === 'asteroid';
       const mass =
@@ -8790,13 +9368,10 @@
           (b) => b.id === surfaceState.surfaceBody,
         );
         if (body) {
-          const view = getPlanetRenderer().homeView(
-            body,
-            planetRenderer.rotationTime(body, simulationSession.snapshot.time),
-          );
+          const view = observatoryHome(body);
           surfaceState.surfaceYaw = view.yaw;
           surfaceState.surfacePitch = view.pitch;
-          surfaceState.surfaceRoll = 0;
+          surfaceState.surfaceRoll = view.roll || 0;
         }
         surfaceState.surfaceZoom = 1;
         surfaceState.surfaceFrameKey = '';
@@ -9556,7 +10131,12 @@
     const focus = simulationSession.snapshot?.bodies.find(
       (b) =>
         b.id ===
-        (navigationState.following ? navigationState.selected : navigationState.systemRoot || 'sun'),
+        (navigationState.following
+          ? navigationState.selected
+          : navigationState.systemRoot ||
+            (navigationState.stellarView === 'all' || navigationState.stellarView === 'pair'
+              ? 'sun'
+              : navigationState.stellarView)),
     );
     const minimum =
       focus?.id === 'sun' && focus.kind !== 'star' && navigationState.following
@@ -9568,7 +10148,10 @@
             : 0.0001;
     navigationState.targetDistance = Math.max(
       minimum,
-      Math.min(15000, navigationState.targetDistance * factor),
+      Math.min(
+        simulationSession.snapshot?.bodies.some((b) => b.binary_companion) ? 100000 : 15000,
+        navigationState.targetDistance * factor,
+      ),
     );
     if (
       factor > 1 &&
@@ -9801,13 +10384,21 @@
         const followed = navigationState.following
           ? simulationSession.snapshot.bodies.find((b) => b.id === navigationState.selected)
           : null;
-        const system = root ? null : stellarSystem(simulationSession.snapshot.bodies);
+        const group = stellarViewSystem(simulationSession.snapshot);
+        const system = root ? null : group;
         // Em sistemas múltiplos, o baricentro não corresponde a uma estrela.
         const labFocus =
           followed ||
           root ||
           (!system ? simulationSession.snapshot.bodies.find((b) => b.id === 'sun') : null);
-        const target = labFocus?.position || system?.center.position || sceneOrigin();
+
+        const host =
+          !sceneState.stellarPreview &&
+          system?.stars.find((star) => star.id === navigationState.stellarView);
+        const focus =
+          host?.position ??
+          (system && navigationState.stellarView === 'pair' ? system.inner.center.position : null);
+        const target = labFocus?.position || focus || system?.center.position || sceneOrigin();
         const elapsed = navigationState.lastCameraFrame
           ? Math.max(1 / 240, Math.min(0.1, (now - navigationState.lastCameraFrame) / 1000))
           : 1 / 60;
@@ -9914,8 +10505,60 @@
         const preview = sceneState.stellarPreview;
         const flows = preview?.editing ? [] : sceneFlows(simulationSession.snapshot);
         const frame = preview && feedingFrame(flows, camera, navigationState, sceneState);
+        const overview =
+          !preview && !followed && navigationState.stellarView === 'all' && !sceneState.realScale;
+        const expand = overview ? expandedPair(system) : null;
+        const observer = root || followed || host;
+        const distant =
+          group && observer && !preview && !frame
+            ? group.stars.filter(
+                (star) =>
+                  star.kind === 'star' &&
+                  star !== observer &&
+                  (root || separation(star, observer) > navigationState.distance * 6),
+              )
+            : [];
+        const labels = [];
+        if (distant.length) {
+          const sky = skyMarkers(
+            distant,
+            observer,
+            (star) => project(star.position),
+            1,
+            sceneState.realScale,
+          );
+          drawSkyStars(ctx, sky, sceneState.width, sceneState.height);
+          for (const { star, x, y, radius } of sky) {
+            if (!root) sceneState.hits.push({ id: star.id, x, y, r: Math.max(radius, 7) });
+            if (
+              sceneState.showLabels &&
+              x >= 0 &&
+              x <= sceneState.width &&
+              y >= 0 &&
+              y <= sceneState.height
+            )
+              labels.push({
+                id: star.id,
+                kind: star.kind,
+                label: star.name,
+                x,
+                y,
+                r: radius,
+                color: star.color,
+              });
+          }
+        }
+        // Planetas em torno de outra estrela seriam desenhados sobre seu
+        // marcador no céu. Manter a lista completa para a troca de foco.
+        const bodiesInView = (frame?.bodies ?? viewBodies()).filter((body) => {
+          if (!distant.length || root) return true;
+          if (distant.includes(body)) return false;
+          return (
+            body.kind !== 'planet' || !distant.some((star) => star === orbitalReference(system, body))
+          );
+        });
         if (!frame && sceneState.showOrbits) {
-          const orbitBodies = viewBodies().filter(showsOrbitalTrack);
+          const orbitBodies = bodiesInView.filter(showsOrbitalTrack);
           if (root) {
             for (const b of orbitBodies.filter((b) => b.parent === root.id)) {
               ctx.setLineDash([3, 5]);
@@ -9943,16 +10586,21 @@
             for (const o of sceneState.orbitCache)
               line(o.points, rgba(o.color, o.id === navigationState.selected ? 0.65 : 0.32), 0.9);
             ctx.setLineDash([]);
-            if (system) {
+            if (system && !distant.length) {
               for (const track of system.orbits.flatMap(binaryTracks)) {
+                const points =
+                  expand &&
+                  (track.star === system.inner.primary || track.star === system.inner.companion)
+                    ? track.points.map(expand)
+                    : track.points;
                 if (track.group) ctx.setLineDash([4, 5]);
-                line(track.points, rgba(track.color, 0.6), 1.3);
+                line(points, rgba(track.color, 0.6), 1.3);
                 if (track.group) ctx.setLineDash([]);
               }
             }
             for (const b of orbitBodies.filter((b) => system || b.id !== 'sun')) {
               const history = sceneState.trails.get(b.id);
-              if (history?.length > 1)
+              if (!expand && !distant.length && history?.length > 1)
                 drawTrail(
                   history.filter((x) => !x.root).map((x) => x.p),
                   b,
@@ -9963,13 +10611,29 @@
         if (!frame) drawOrbitComparison();
         const solarBody = simulationSession.snapshot.bodies.find((b) => b.id === 'sun');
         const sunScreen = solarBody ? (frame?.project ?? project)(solarBody.position) : null;
-        const visible = (frame?.bodies ?? viewBodies())
-          .map((b) => ({ b, s: frame ? frame.project(b.position) : projectSceneBody(b, now) }))
+        const visible = bodiesInView
+          // Na visão geral, preservar a estrela quando os marcadores se sobrepõem.
+          .filter(
+            (b) =>
+              !expand ||
+              b.kind !== 'planet' ||
+              b.id === navigationState.selected ||
+              !system.stars.some(
+                (star) => separation(star, b) * camera.focal < 12 * navigationState.distance,
+              ),
+          )
+          .map((b) => ({
+            b,
+            s: frame
+              ? frame.project(b.position)
+              : expand && (b === system.inner.primary || b === system.inner.companion)
+                ? project(expand(b.position))
+                : projectSceneBody(b, now),
+          }))
           .filter((x) => x.s)
           .sort((a, b) => b.s.depth - a.s.depth);
-        const labels = [];
         drawBodies(visible, sunScreen, now, labels, flows, frame);
-        if (system && sceneState.showOrbits && !sceneState.stellarPreview) {
+        if (system && !distant.length && sceneState.showOrbits && !sceneState.stellarPreview) {
           const center = project(system.center.position);
           if (center && center.scale * systemSpan(system) > 60)
             markBarycenter(ctx, center.x, center.y);
@@ -10070,7 +10734,8 @@
         const current = [...sceneState.pointers.values()];
         const before = Math.hypot(previous[0].x - previous[1].x, previous[0].y - previous[1].y);
         const after = Math.hypot(current[0].x - current[1].x, current[0].y - current[1].y);
-        if (after > 0) zoom(before / after);
+        if (after > 0)
+          zoom(before / after, (current[0].x + current[1].x) / 2, (current[0].y + current[1].y) / 2);
         return;
       }
       if (!sceneState.drag || sceneState.pinched) return;
@@ -10138,28 +10803,83 @@
       'wheel',
       (e) => {
         e.preventDefault();
-        zoom(Math.exp(Math.max(-100, Math.min(100, e.deltaY)) * 0.0018));
+        zoom(Math.exp(Math.max(-100, Math.min(100, e.deltaY)) * 0.0018), e.clientX, e.clientY);
       },
       { passive: false },
     );
     const zoomSceneDependencies = { navigationState, simulationSession, galaxyRenderer, $ };
-    function zoom(factor) {
+    function zoom(factor, x = NaN, y = NaN) {
       const view = sceneState.stellarShot?.view ?? focusedWorld();
       if (view && navigationState.viewMode !== 'galaxy') {
         view.zoom = Math.max(0.35, Math.min(4, view.zoom / factor));
         return;
       }
+      if (
+        navigationState.viewMode === 'solar' &&
+        !navigationState.systemRoot &&
+        !sceneState.stellarPreview
+      ) {
+        const snapshot = simulationSession.snapshot;
+        const group = snapshot && stellarSystem(snapshot.bodies);
+        if (group) {
+          const hit = pickBody(sceneState.hits, x, y);
+          const id = hit?.id ?? navigationState.selected;
+          if (
+            factor < 1 &&
+            navigationState.stellarView !== id &&
+            id &&
+            planetaryViews(group, snapshot.bodies).has(id)
+          )
+            return frameStars(id);
+          const host = group.stars.find((star) => star.id === navigationState.stellarView);
+          if (host && navigationState.cameraTransition) return;
+          if (host && factor > 1) {
+            const neighborhood = planetaryViews(group, snapshot.bodies).get(host.id);
+            if (neighborhood && navigationState.targetDistance * factor > neighborhood.distance * 6)
+              return home();
+          }
+        }
+      }
       zoomScene(factor, zoomSceneDependencies);
     }
+    function frameStars(view) {
+      const snapshot = simulationSession.snapshot;
+      const system = stellarSystem(snapshot.bodies);
+      if (!system) return;
+      if (view === 'all') return home();
+      const group = planetaryViews(system, snapshot.bodies).get(view);
+      if (!group && view !== 'pair') return;
+      navigationState.stellarView = view;
+      navigationState.following = false;
+      navigationState.selected = null;
+      const direction = group && companionDirection(system, group.host);
+      const angles = direction ? companionView(direction) : { yaw: 0.35, pitch: 1.1, roll: 0 };
+      navigationState.roll = angles.roll;
+      navigationState.targetDistance =
+        group?.distance ?? (system.inner.apoapsisAu ?? system.inner.distanceAu) * 2.2;
+      beginCameraTransition(
+        group?.host.position ?? system.inner.center.position,
+        angles.yaw,
+        angles.pitch,
+      );
+      sceneState.orbitStamp = -Infinity;
+      buildList();
+      updateSystemNavigation();
+      updateInspector();
+    }
+    $('stellar-view').onchange = () => frameStars($('stellar-view').value);
+    $('explore-planets').onclick = () => frameStars(navigationState.selected);
     function home() {
       if (navigationState.viewMode === 'galaxy') {
         galaxyRenderer.overview();
         return;
       }
-      if (navigationState.systemRoot) navigationSpeed(35);
+      if (navigationState.systemRoot) navigationSpeed(systemNavigationSpeed(simulationSession));
       $('body-search').value = '';
       if (navigationState.systemRoot) navigationState.selected = navigationState.systemRoot;
       navigationState.systemRoot = null;
+      if (navigationState.stellarView !== 'all') navigationState.roll = 0;
+      navigationState.stellarView = 'all';
       navigationState.following = false;
       navigationState.targetDistance = currentSystemName()
         ? Math.max(
@@ -10169,13 +10889,14 @@
               .map((b) => Math.hypot(...b.position) * 3.6),
           )
         : 42;
-      const system = simulationSession.snapshot && stellarSystem(simulationSession.snapshot.bodies);
+      const system = simulationSession.snapshot && stellarViewSystem(simulationSession.snapshot);
       if (system)
         navigationState.targetDistance = Math.max(
           navigationState.targetDistance,
           systemSpan(system) * 3.8,
         );
-      beginCameraTransition(system?.center.position ?? sceneOrigin(), 0.35, 0.66);
+      const triple = system && isCentauri(simulationSession.snapshot);
+      beginCameraTransition(system?.center.position ?? sceneOrigin(), triple ? 2.65 : 0.35, 0.66);
       sceneState.orbitStamp = -Infinity;
       sceneState.trails.clear();
       sceneState.lastTrail = -Infinity;
@@ -10236,11 +10957,9 @@
         const alias =
           star.id === 'sun'
             ? 'sun'
-            : star.name === 'Rigil Kentaurus'
-              ? 'alfa alpha centauri a'
-              : star.name === 'Toliman'
-                ? 'alfa alpha centauri b'
-                : '';
+            : star.centauriComponent === 'C'
+              ? 'sistema trino sistema triplo alphacentauri alfacentauri alphacentauro alfacentauro'
+              : '';
         const sample = exoplanetSystem(star.id);
         return {
           star,
@@ -10334,6 +11053,14 @@
         distancePc = Math.hypot(...galaxyRenderer.position(star, days).map((v, k) => v - sun[k]));
       }
       const description = describeStar(star, distancePc, getGalaxyRenderer().PC_LY, number);
+      $('centauri-enter').hidden = !star.centauriComponent;
+      if (star.centauriComponent) {
+        description.kind =
+          'Alfa Centauri ' + star.centauriComponent + ' · Sistema triplo · ' + description.kind;
+        description.note =
+          'Rigil Kentaurus (A) e Toliman (B) formam o par interno. Próxima (C) tem dois planetas, b e d. ' +
+          description.note;
+      }
       $('galaxy-object-name').textContent = description.name;
       $('galaxy-object-kind').textContent = description.kind;
       $('galaxy-object-distance').textContent = description.distance;
@@ -10368,7 +11095,7 @@
             ) +
             ' anos restantes'
         : '';
-      $('galaxy-enter-system').hidden = star.id !== 'sun' && !sample;
+      $('galaxy-enter-system').hidden = !!star.centauriComponent || (star.id !== 'sun' && !sample);
       $('galaxy-enter-system').textContent = sample
         ? `Explorar ${sample.name} · ${sample.planets.length} planetas ↗`
         : 'Entrar no Sistema Solar ↗';
@@ -10440,14 +11167,28 @@
         dot.style.background = star.color;
         const name = document.createElement('span');
         name.className = 'name';
-        name.textContent = star.name;
+        const triple = star.centauriComponent === 'C';
+        name.textContent = triple ? 'Alfa Centauri' : star.name;
+        if (star.centauriComponent) {
+          const component = document.createElement('small');
+          component.className = 'system-badge';
+          component.textContent = triple
+            ? 'Sistema triplo · Próxima (C)'
+            : 'Alfa Centauri ' + star.centauriComponent + ' · Triplo';
+          name.append(component);
+        }
         if (planets.count) {
           const badge = document.createElement('small');
           badge.className = 'system-badge';
           badge.textContent =
             '◉ Explorável · ' + planets.count + (planets.count === 1 ? ' planeta' : ' planetas');
           name.append(badge);
-          button.setAttribute('aria-label', 'Localizar ' + star.name + ', sistema explorável');
+          button.setAttribute(
+            'aria-label',
+            'Localizar ' +
+              (triple ? 'Alfa Centauri, sistema triplo, Próxima' : star.name) +
+              ', sistema explorável',
+          );
         }
         const distance = document.createElement('span');
         distance.className = 'mass';
@@ -10594,7 +11335,8 @@
       const brand = /** @type {HTMLElement} */ (document.querySelector('.brand'));
       if (brand) brand.inert = false;
       if (!resumeCivilization) {
-        if (!simulationSession.snapshot.stellar_experiment) navigationSpeed(35);
+        if (!simulationSession.snapshot.stellar_experiment)
+          navigationSpeed(systemNavigationSpeed(simulationSession));
         navigationState.selected = null;
         navigationState.systemRoot = null;
         navigationState.following = false;
@@ -10636,7 +11378,9 @@
           const next = JSON.parse(
             JSON.stringify(
               visitedSystems.get(id) ||
-                (id === 'sun' ? getInitial() : getExoplanets().create(id, before.epoch)),
+                (id === 'sun'
+                  ? getInitial()
+                  : createDestination(getExoplanets(), id, before.epoch, galaxyRenderer.catalog)),
             ),
           );
           next.interstellar = before.interstellar;
@@ -10647,7 +11391,13 @@
         sceneState.trails.clear();
         sceneState.orbitStamp = -Infinity;
         const sample = exoplanetSystem(id);
-        if (sample) {
+        if (isCentauri(simulationSession.snapshot)) {
+          toast(
+            sceneState.realScale
+              ? 'Alfa Centauri · Desative a escala real para distinguir o par na visão geral.'
+              : 'Alfa Centauri · Par A+B ampliado. Aproxime sobre Próxima para ver os planetas.',
+          );
+        } else if (sample) {
           navigationState.targetDistance =
             Math.max(
               0.08,
@@ -10667,6 +11417,7 @@
     }
     function selectGalaxyStar(id, focus = false) {
       if (!galaxyRenderer.get(id)) return;
+      if (id !== galaxyRenderer.selected) $('galaxy-inspector').scrollTop = 0;
       galaxyRenderer.selected = id;
       if (focus) galaxyRenderer.focus(id);
       buildGalaxyList();
@@ -10692,6 +11443,8 @@
       galaxyRenderer.selected = null;
       updateGalaxyInspector();
     };
+    $('centauri-enter').onclick = () =>
+      openPlanetarySystem(getStarCatalog().alpha_centauri.components.C.id);
     $('galaxy-enter-system').onclick = () => openPlanetarySystem(galaxyRenderer.selected);
 
     canvas.addEventListener('contextmenu', (e) => {
@@ -10716,8 +11469,7 @@
       $('galaxy-step').disabled = galaxyState.galaxyBusy;
       $('galaxy-sun').disabled = galaxyState.galaxyBusy;
       if (document.activeElement !== $('galaxy-speed'))
-        $('galaxy-speed').value =
-          (Math.log(simulationSession.snapshot.speed / 0.1) / Math.log(3650)) * 100;
+        $('galaxy-speed').value = speedPercent(simulationSession.snapshot.speed);
     }
     $('galaxy-pause').onclick = () => {
       if (simulationSession.snapshot && !galaxyState.galaxyBusy)
@@ -10727,8 +11479,8 @@
     };
     $('galaxy-speed').oninput = (e) => {
       if (!galaxyState.galaxyBusy)
-        return api('control', { speed: 0.1 * Math.pow(3650, Number(e.target.value) / 100) }).catch(
-          (e) => toast(e.message),
+        return api('control', { speed: speedFromPercent(Number(e.target.value)) }).catch((e) =>
+          toast(e.message),
         );
     };
     $('galaxy-step').onclick = async () => {
@@ -10865,7 +11617,7 @@
     };
 
     $('speed').oninput = (e) => {
-      const speed = 0.1 * Math.pow(3650, e.target.value / 100);
+      const speed = speedFromPercent(Number(e.target.value));
       $('speed-value').textContent = `${number(speed, 1)} dias / s`;
       clearTimeout(simulationSession.speedTimer);
       simulationSession.speedTimer = setTimeout(
@@ -10964,7 +11716,9 @@
         const savedGalaxyDays = data.exploration?.galaxy_days;
         if (
           savedGalaxyDays != null &&
-          (!Number.isFinite(savedGalaxyDays) || savedGalaxyDays < 0 || savedGalaxyDays > 1e10)
+          (!Number.isFinite(savedGalaxyDays) ||
+            savedGalaxyDays < 0 ||
+            savedGalaxyDays > MAX_SCENARIO_DAYS)
         )
           throw new Error('Tempo galáctico inválido.');
         await api('load', data);
@@ -11954,7 +12708,10 @@
 
     const galaxyDays = () => (simulationSession.snapshot?.time || 0) + galaxyState.galaxyTimeOffset;
     const exoplanetSystem = (id) => getExoplanets()?.get(id);
-    const currentSystemName = () => exoplanetSystem(simulationSession.snapshot?.system_id)?.name;
+    const currentSystemName = () =>
+      isCentauri(simulationSession.snapshot)
+        ? 'Alfa Centauri'
+        : exoplanetSystem(simulationSession.snapshot?.system_id)?.name;
     const galaxyViewOptions = { labels: true, orbits: false };
 
     const number = (n, digits = 2) =>
@@ -12125,6 +12882,7 @@
     });
 
     const { renderSurface, ringExtent, observeSite, observatoryFrame } = createObservatoryController({
+      sceneState,
       skyHost,
       surfaceState,
       simulationSession,

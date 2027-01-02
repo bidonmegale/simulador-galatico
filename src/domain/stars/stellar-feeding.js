@@ -7,7 +7,7 @@ import {
 } from '../../core/physics/units.js';
 import { drainDays, accretionAt, encounterLimits, schwarzschildKm } from './accretion.js';
 import { stellarMembers } from './stellar-pair.js';
-import { luminositySolar } from './model.js';
+import { donorStructure, overflowPerDay, updateDonor } from './donor.js';
 
 const windSpeed = kmPerSecondToAuPerDay(400);
 const solarWindPerDay = 1e-14 / DAYS_PER_JULIAN_YEAR;
@@ -40,9 +40,7 @@ function feedingRate(donor, hole) {
   const focusAu = (2 * G * hole.mass) / relativeSpeed ** 2;
   const fraction = Math.min(1, ((focusAu / (2 * distanceAu)) ** 2 * relativeSpeed) / windSpeed);
   const wind = donor.mass * solarWindPerDay * fraction;
-  // Escala de jogo para o transbordamento. A taxa cresce suavemente e
-  // fica limitada a 0,1% da massa por dia até a ruptura.
-  const overflow = donor.mass * Math.min(0.001, 0.01 * Math.max(0, filling - 1) ** 2);
+  const overflow = overflowPerDay(donor, filling);
   return { donor, hole, onsetAu, filling, rate: wind + overflow, overflow };
 }
 
@@ -106,19 +104,22 @@ export function advanceStellarFeeding(bodies, time, days, includePlanets = true)
   if (includePlanets) flows.push(...planetaryFeeding(bodies));
   for (const { donor, hole, rate, overflow, filling } of flows) {
     const planet = donor.kind !== 'star';
+    const structure = planet ? null : donorStructure(donor);
     const minimum = planet
       ? donor.mass * Math.max(Number.EPSILON, (0.001 / donor.radius) ** (1 / planetExponent))
-      : 0.001;
+      : Math.max(0.001, structure && overflow ? structure.core : 0);
     const quantum = 2 ** (Math.floor(Math.log2(Math.max(hole.mass, donor.mass))) - 52);
     // Reservar apenas incrementos representáveis. Sem este limite, uma
     // lua menor que o último bit do receptor poderia abastecê-lo sem encolher.
     const capacity =
       Math.floor(Math.min(donor.mass - minimum, 600 - hole.mass) / quantum) * quantum;
     // Nos saltos, limitar a perda à contração necessária para encerrar o
-    // transbordamento. A resposta R ∝ M^0,8 é apenas ilustrativa.
+    // transbordamento com o lóbulo instantâneo.
     const available = Math.min(
       capacity,
-      !planet && overflow ? donor.mass * (1 - filling ** (-1 / 0.8)) : donor.mass,
+      structure && overflow
+        ? donor.mass * (1 - filling ** (-1 / structure.radiusPower))
+        : donor.mass,
     );
     const supplied = Math.min(
       available,
@@ -132,17 +133,19 @@ export function advanceStellarFeeding(bodies, time, days, includePlanets = true)
     const credit = supplied + (hole.accretion?.pending ?? 0);
     const amount = Math.floor(Math.min(credit, capacity) / quantum) * quantum;
     if (amount > 0) {
-      const ratio = (donor.mass - amount) / donor.mass;
+      const previousMass = donor.mass;
       for (let k = 0; k < 3; k++)
         hole.velocity[k] +=
           ((donor.velocity[k] - hole.velocity[k]) * amount) / (hole.mass + amount);
       hole.mass += amount;
       donor.mass -= amount;
       if (planet) {
-        donor.radius = Math.max(0.001, donor.radius * ratio ** planetExponent);
-      } else if (overflow) {
-        donor.radius = Math.max(0.001, donor.radius * ratio ** 0.8);
-        donor.luminosity_solar = luminositySolar(donor) * ratio ** 1.6;
+        donor.radius = Math.max(
+          0.001,
+          donor.radius * (donor.mass / previousMass) ** planetExponent,
+        );
+      } else if (structure && overflow) {
+        updateDonor(donor, structure, previousMass);
       }
     }
     // Aproximar a oferta como contínua durante o intervalo. A parcela

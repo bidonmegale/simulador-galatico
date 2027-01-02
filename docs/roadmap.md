@@ -4,10 +4,11 @@
 
 [Entrada atmosférica de meteoros](historico/entrada-atmosferica.md) concluída com aquecimento e [cauda de plasma](images/cauda-meteoros.png) na trajetória do próprio meteoro, sem desacelerar a simulação.
 
-Revisão de 01/01/2027. As contagens refletem as tarefas marcadas em cada plano. Elas não estimam o tempo restante.
+Revisão de 02/01/2027. As contagens refletem as tarefas marcadas em cada plano. Elas não estimam o tempo restante.
 
 | Plano | Estado | Tarefas concluídas | Próximo passo |
 | --- | --- | --- | --- |
+| [Sistemas estelares múltiplos no catálogo](planos/sistemas-estelares-multiplos.md) | Ritmo aprovado pelo usuário em Alfa Centauri | 7 de 8 | Concluir a avaliação do zoom e do céu no Observatório. Expandir somente após aprovação explícita. |
 | [Redução do download](planos/reducao-do-download.md) | HTML único de 32,36 MB, redução de 40,7% sem perdas | 9 de 13 | Avaliar outros formatos sem perdas e validar offline no navegador quando solicitado. |
 | [Laboratório Estelar](planos/laboratorio-estelar.md) | Etapa 6 em andamento | 38 de 47 | Adicionar combustível à estrela selecionada, apagá-la e reacendê-la artificialmente. |
 | [Arquitetura](planos/arquitetura.md) | Etapas 8 e 10 em aberto | 29 de 37 | Testar a compatibilidade de cenários salvos antes de alterar a persistência. |
@@ -36,7 +37,7 @@ Revisão de 01/01/2027. As contagens refletem as tarefas marcadas em cada plano.
 - As [consultas no Graphify](tecnica/consultas-graphify.md) usam um índice local e trechos de fonte. O [benchmark](historico/consultas-graphify.md) registra a redução de 62,77% na entrada para a pergunta sobre propriedades estelares.
 - [Efeitos e histórico dos mundos](manual/README.md#efeitos-e-histórico-dos-mundos) mostra a chegada da radiação e da matéria, as mudanças na superfície, a fuga orbital e as consequências para a vida. Os [testes](../tests/stellar-effects.cjs) conferem a persistência das mudanças e dos cinturões.
 - [Energia e temperatura](manual/README.md#energia-e-temperatura) mostra o fluxo de cada fonte, a energia acumulada e a curva de aquecimento ou resfriamento de planetas e luas. [Teste com duas fontes e reabertura do cenário](../tests/stellar-energy.cjs).
-- Em [Sistema binário e múltiplo](manual/README.md#sistema-binário), estrelas de nêutrons e buracos negros podem integrar o grupo. A bancada estima mudanças de trajetória, órbita, escape, colisão, vento estelar, transbordamento e [captura de matéria](manual/README.md#buracos-negros-e-captura-de-matéria). [Testes de previsão e integração](../tests/stellar-binary.cjs).
+- Em [Sistema binário e múltiplo](manual/README.md#sistema-binário), estrelas de nêutrons e buracos negros podem integrar o grupo. O cenário permite acumular 1 bilhão de anos em saltos de até 10 milhões. O painel acompanha o [tipo atual](astronomia/energia-estelar.md#ajustes-da-sequência-principal) e a [perda de massa e a resposta da estrela](astronomia/buracos-negros.md#alimentação-contínua). A bancada estima mudanças de trajetória, órbita, escape, colisão, vento estelar, transbordamento e [captura de matéria](manual/README.md#buracos-negros-e-captura-de-matéria). [Testes de previsão e integração](../tests/stellar-binary.cjs).
 - O tempo adaptativo acompanha [órbitas binárias e múltiplas](manual/README.md#sistema-binário) na bancada e na vista orbital. Uma volta circular em destaque leva pelo menos 24 segundos reais.
 
 - O [Laboratório Estelar](manual/README.md#laboratório-estelar) mostra os dados da estrela à esquerda, oferece barras de massa, raio, temperatura e luminosidade com margem para ajustes independentes e reúne o relatório e os controles em **Dados e ajustes da estrela**, acima de **Gênese · colisão estelar**. A [supernova](manual/README.md#provocar-supernova) pode ser disparada diretamente ou no próximo impacto. A [onda de choque](images/explosao-estelar.png) e a [nebulosa](images/nebulosa-estelar.png) acompanham a intensidade escolhida. Os [testes estelares](../tests/stellar.cjs) cobrem essas intervenções.
